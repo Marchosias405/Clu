@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "@/components/ScreenHeader";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -309,8 +310,8 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
     }
   };
 
-  return <View style={styles.screen}>
-    <ScreenHeader>
+  return <CoursePage nativeID="clu-course-page-review" style={styles.screen}>
+    <ScreenHeader rowID="clu-course-header-review">
       <Pressable style={styles.iconButton} accessibilityLabel="Back to courses" accessibilityRole="button" hitSlop={12}
         onPress={() => router.canGoBack() ? router.back() : router.replace("/courses/review-directory")}>
         <Ionicons name="arrow-back" size={24} color={COLORS.white} />
@@ -321,7 +322,7 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
       </Pressable>
     </ScreenHeader>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView ref={scroll} contentContainerStyle={[styles.content, { paddingBottom: Math.max(24, insets.bottom + 20) }]} keyboardShouldPersistTaps="handled">
+      <ScrollView nativeID="clu-course-scroll-review" ref={scroll} contentContainerStyle={[styles.content, { paddingBottom: Math.max(24, insets.bottom + 20) }]} keyboardShouldPersistTaps="handled">
         {loadError && <View style={styles.messageBox} accessibilityLiveRegion="polite">
           <Text style={styles.errorText}>{loadError}</Text>
           <Pressable style={styles.textButton} disabled={loading || busy} accessibilityRole="button" onPress={() => void load()}><Text style={styles.actionText}>Retry loading reviews</Text></Pressable>
@@ -329,30 +330,31 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
         {notice && <View style={styles.messageBox} accessibilityLiveRegion="polite"><Text style={styles.noticeText}>{notice}</Text></View>}
         {loading && !loadError && !summary && <LoadingSkeleton variant="reviews" label="Loading course reviews…" />}
         {summary && <>
-          <View style={styles.intro}>
+          <View nativeID="clu-review-intro" style={styles.intro}>
             <Text style={styles.eyebrow}>REVIEWS FROM ALL TERMS</Text>
-            <Text style={styles.courseCode}>{summary.courseCode}</Text>
+            <Text accessibilityRole="header" aria-level={1} style={styles.courseCode}>{summary.courseCode}</Text>
             {summary.title !== summary.courseCode && <Text style={styles.courseTitle}>{summary.title}</Text>}
             <Text style={styles.body}>Reviews are anonymous to other students.</Text>
-            {(availableTerms.length > 0 || hasPastTerm) && !editor && <Pressable style={styles.primaryButton} accessibilityRole="button" disabled={busy} onPress={() => openEditor()}><Text style={styles.primaryButtonText}>Write a review</Text></Pressable>}
+            {(availableTerms.length > 0 || hasPastTerm) && !editor && <Pressable nativeID="clu-write-review" style={styles.primaryButton} accessibilityRole="button" disabled={busy} onPress={() => openEditor()}><Text style={styles.primaryButtonText}>Write a review</Text></Pressable>}
             {!hasPastTerm && !availableTerms.length && !summary.myReviews.length && <Text style={styles.caption}>You can read reviews without adding this course.</Text>}
           </View>
 
-          <View style={styles.card}>
-            <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>At a glance</Text><Text style={styles.count}>{summary.reviewCount} {summary.reviewCount === 1 ? "review" : "reviews"}</Text></View>
-            <View style={styles.metrics}>
-              <Metric label="Difficulty" value={summary.averageDifficulty === null ? "—" : `${summary.averageDifficulty.toFixed(1)}/5`} />
-              <Metric label="Workload" value={summary.averageWorkload === null ? "—" : `${summary.averageWorkload.toFixed(1)}/5`} />
-              <Metric label="Recommend" value={summary.recommendPercent === null ? "—" : `${Math.round(summary.recommendPercent)}%`} />
+          <View nativeID="clu-review-overview" style={styles.flow}>
+            <View style={styles.card}>
+              <View style={styles.sectionHeading}><Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>At a glance</Text><Text style={styles.count}>{summary.reviewCount} {summary.reviewCount === 1 ? "review" : "reviews"}</Text></View>
+              <View style={styles.metrics}>
+                <Metric label="Difficulty" value={summary.averageDifficulty === null ? "—" : `${summary.averageDifficulty.toFixed(1)}/5`} />
+                <Metric label="Workload" value={summary.averageWorkload === null ? "—" : `${summary.averageWorkload.toFixed(1)}/5`} />
+                <Metric label="Recommend" value={summary.recommendPercent === null ? "—" : `${Math.round(summary.recommendPercent)}%`} />
+              </View>
+              {summary.reviewCount === 0 ? <Text style={styles.body}>No reviews yet. Share your experience to help other students.</Text> : <Text style={styles.caption}>Higher scores mean a harder course or a heavier workload.</Text>}
+              {summary.topTags.length > 0 && <View style={styles.tags}>{summary.topTags.map(({ tag, count }) => <View key={tag} style={styles.tag}><Text style={styles.tagText}>{tag} ({count})</Text></View>)}</View>}
             </View>
-            {summary.reviewCount === 0 ? <Text style={styles.body}>No reviews yet. Share your experience to help other students.</Text> : <Text style={styles.caption}>Higher scores mean a harder course or a heavier workload.</Text>}
-            {summary.topTags.length > 0 && <View style={styles.tags}>{summary.topTags.map(({ tag, count }) => <View key={tag} style={styles.tag}><Text style={styles.tagText}>{tag} ({count})</Text></View>)}</View>}
+
+            <GradeChart grades={summary.gradeCounts} />
           </View>
-
-          <GradeChart grades={summary.gradeCounts} />
-
-          {summary.myReviews.length > 0 && <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Your reviews</Text>
+          {summary.myReviews.length > 0 && <View nativeID="clu-review-own" style={styles.card}>
+            <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>Your reviews</Text>
             {summary.myReviews.map((review) => <View key={review.id} style={styles.ownReview}>
               <View style={{ flexShrink: 1 }}><Text style={styles.ownTerm}>{review.termName}</Text><Text style={styles.caption}>Your review from {reviewDate(review.updatedAt)}</Text>
                 {review.isHidden && <Text style={styles.caption}>Hidden by moderation. Edit to publish a revision, or delete and start again.</Text>}
@@ -362,22 +364,22 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
             </View>)}
           </View>}
 
-          {pendingDelete && <View style={styles.messageBox} accessibilityLiveRegion="polite">
+          {pendingDelete && <View nativeID="clu-review-deletion" style={styles.messageBox} accessibilityLiveRegion="polite">
             <Text style={styles.ownTerm}>Delete your {pendingDelete.termName} review?</Text>
             <Text style={styles.body}>{pendingDelete.isHidden ? "Delete this hidden review and start again? Moderators keep the original record." : "Its ratings and grade will also be removed from the course summary."}</Text>
             {deleteError && <Text style={styles.errorText}>{deleteError}</Text>}
-            <View style={styles.actions}>
+            <View nativeID="clu-review-delete-actions" style={styles.actions}>
               <Pressable style={styles.secondaryButton} disabled={busy} accessibilityRole="button" onPress={() => setPendingDelete(null)}><Text style={styles.actionText}>Keep review</Text></Pressable>
               <Pressable style={styles.primaryButton} disabled={busy} accessibilityRole="button" onPress={() => void confirmDelete()}>{busy ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.primaryButtonText}>Delete review</Text>}</Pressable>
             </View>
           </View>}
 
-          {editor && <View style={styles.card} onLayout={(event) => {
+          {editor && <View nativeID="clu-review-editor" style={styles.card} onLayout={(event) => {
             if (!scrollToEditor.current) return;
             scrollToEditor.current = false;
             scroll.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - 12), animated: true });
           }}>
-            <Text style={styles.sectionTitle}>{editor.reviewId ? "Edit your review" : "Write a review"}</Text>
+            <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{editor.reviewId ? "Edit your review" : "Write a review"}</Text>
             <Text style={styles.body}>Your name is hidden from other students. Avoid identifying details in your review.</Text>
             {editor.isHidden && <Text style={styles.body}>Address the moderation feedback. Your revision will be public; the original stays hidden.</Text>}
             <Text style={styles.label}>Term taken</Text>
@@ -416,24 +418,26 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
               return <Choice key={tag} label={tag} selected={selected} disabled={busy || (!selected && editor.draft.tags.length >= 3)} onPress={() => updateDraft({ tags: selected ? editor.draft.tags.filter((item) => item !== tag) : [...editor.draft.tags, tag] })} />;
             })}</View>
             {formError && <Text style={styles.errorText} accessibilityLiveRegion="polite">{formError}</Text>}
-            <View style={styles.actions}>
+            <View nativeID="clu-review-editor-actions" style={styles.actions}>
               <Pressable style={styles.secondaryButton} accessibilityRole="button" disabled={busy} onPress={() => { setEditor(null); setFormError(null); }}><Text style={styles.actionText}>Cancel</Text></Pressable>
               <Pressable style={styles.primaryButton} accessibilityRole="button" disabled={busy} onPress={() => void save()}>{busy ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.primaryButtonText}>Save review</Text>}</Pressable>
             </View>
           </View>}
 
-          <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Reviews from all terms</Text></View>
-          {reviews.length === 0 ? <View style={styles.card}><Ionicons name="chatbubble-ellipses-outline" size={28} color={COLORS.primary} /><Text style={styles.body}>No reviews yet. Experiences from current and past terms will appear here.</Text></View> : reviews.map((review) => <ReviewCard key={review.id} review={review}
-            reportDisabled={!active || busy} onReport={() => openReviewReport(review.id)}
-            onModerate={admin.allowed && !review.isMine ? () => {
-              if (focused.current && foreground.current && !mutationBusy.current && currentReviews.current.some(item => item.id === review.id && !item.isMine)) admin.open('course_review', review.id);
-            } : undefined} />)}
-          {olderError && <Text style={styles.errorText} accessibilityLiveRegion="polite">{olderError}</Text>}
-          {nextCursor && <Pressable style={styles.secondaryButton} accessibilityRole="button" disabled={loading || loadingOlder || busy} onPress={() => void loadOlder()}>{loadingOlder ? <ActivityIndicator color={COLORS.primary} /> : <Text style={styles.actionText}>{olderError ? "Retry older reviews" : "Load older reviews"}</Text>}</Pressable>}
+          <View nativeID="clu-review-feed" style={styles.flow}>
+            <View style={styles.sectionHeading}><Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>Reviews from all terms</Text></View>
+            {reviews.length === 0 ? <View style={styles.card}><Ionicons name="chatbubble-ellipses-outline" size={28} color={COLORS.primary} /><Text style={styles.body}>No reviews yet. Experiences from current and past terms will appear here.</Text></View> : reviews.map((review) => <ReviewCard key={review.id} review={review}
+              reportDisabled={!active || busy} onReport={() => openReviewReport(review.id)}
+              onModerate={admin.allowed && !review.isMine ? () => {
+                if (focused.current && foreground.current && !mutationBusy.current && currentReviews.current.some(item => item.id === review.id && !item.isMine)) admin.open('course_review', review.id);
+              } : undefined} />)}
+            {olderError && <Text style={styles.errorText} accessibilityLiveRegion="polite">{olderError}</Text>}
+            {nextCursor && <Pressable style={styles.secondaryButton} accessibilityRole="button" disabled={loading || loadingOlder || busy} onPress={() => void loadOlder()}>{loadingOlder ? <ActivityIndicator color={COLORS.primary} /> : <Text style={styles.actionText}>{olderError ? "Retry older reviews" : "Load older reviews"}</Text>}</Pressable>}
+          </View>
         </>}
       </ScrollView>
     </KeyboardAvoidingView>
-  </View>;
+  </CoursePage>;
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
@@ -457,7 +461,7 @@ function GradeChart({ grades }: { grades: CourseReviewSummary["gradeCounts"] }) 
 
   return <View style={styles.card} testID="grade-distribution">
     <View style={styles.sectionHeading}>
-      <Text style={styles.sectionTitle} accessibilityRole="header">Grade distribution</Text>
+      <Text style={styles.sectionTitle} accessibilityRole="header" aria-level={2}>Grade distribution</Text>
       {total > 0 && <Text style={styles.count}>{total} {total === 1 ? "reported grade" : "reported grades"}</Text>}
     </View>
     {total > 0 ? <View style={styles.gradeChart}>
@@ -576,6 +580,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   headerTitle: { flex: 1, minWidth: 0, textAlign: "center", fontSize: 20, fontWeight: "900", color: COLORS.white },
   iconButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  flow: { gap: 16 },
   content: { padding: 20, gap: 16 },
   intro: { gap: 5, paddingVertical: 4 },
   eyebrow: { color: COLORS.primary, fontSize: 10, fontWeight: "800", letterSpacing: 0.8 },

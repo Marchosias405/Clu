@@ -117,17 +117,40 @@ async function targetFits(page, control, name) {
   assert.ok(box.x >= -1 && box.x + box.width <= 321, name + ' fits at 320px');
 }
 
+async function checkResponsiveCoursePair(page, first, second) {
+  const original = page.viewportSize();
+  try {
+    for (const width of [390, 896, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const [left, right] = await Promise.all([first.boundingBox(), second.boundingBox()]);
+      assert.ok(left && right, 'Both course controls are visible');
+      if (width < 896) {
+        assert.ok(right.y >= left.y + left.height - 1, 'Course content stacks on phones');
+      } else {
+        assert.ok(right.x >= left.x + left.width - 1, 'Course content sits side by side on desktop');
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+  } finally {
+    await page.setViewportSize(original);
+  }
+}
+
 async function checkStudentScreens(page, origin, code) {
   await page.setViewportSize({ width: 320, height: 760 });
   await page.getByRole('tab', { name: 'Courses', exact: true }).click();
   const reviews = page.getByRole('button', { name: new RegExp('^Read reviews for ' + code + ',') });
   await reviews.waitFor();
+  await checkResponsiveCoursePair(page, page.getByRole('button', { name: 'Browse course reviews' }),
+    page.getByRole('textbox', { name: 'Search your courses' }));
   for (const control of [reviews, page.getByRole('button', { name: 'Find classmates in ' + code, exact: true }),
     page.getByRole('button', { name: 'Remove ' + code, exact: true }), page.getByRole('button', { name: 'Add a course', exact: true })]) {
     await targetFits(page, control, await control.getAttribute('aria-label'));
   }
   await reviews.click();
   await page.getByText('Reviews from all terms', { exact: true }).waitFor();
+  await checkResponsiveCoursePair(page, page.getByRole('heading', { name: 'At a glance' }),
+    page.getByTestId('grade-distribution'));
   const writeReview = page.getByRole('button', { name: 'Write a review', exact: true });
   await targetFits(page, writeReview, 'Write a review');
   await writeReview.click();
@@ -157,6 +180,7 @@ async function checkCourseReviewBack(page, origin) {
   const back = page.getByRole('button', { name: 'Back', exact: true });
   await page.goto(origin + '/courses/review-directory');
   await search.waitFor();
+  await checkResponsiveCoursePair(page, search, page.locator('#clu-directory-results'));
   await back.click();
   await page.getByRole('tab', { name: 'Home', selected: true }).waitFor();
 

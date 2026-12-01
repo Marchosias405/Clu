@@ -18,6 +18,7 @@ import {
   View,
 } from "react-native";
 
+import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "../../components/ScreenHeader";
 
 import { useAuth } from "@/context/AuthContext";
@@ -303,8 +304,8 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
 
   return (
     <View style={styles.safeArea}>
-      <View style={styles.screen}>
-        <ScreenHeader>
+      <CoursePage nativeID="clu-course-page-people" style={styles.screen}>
+        <ScreenHeader rowID="clu-course-header-people">
           <Pressable
             style={styles.backRow}
             accessibilityRole="button"
@@ -327,11 +328,11 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
         </ScreenHeader>
 
         {isLoading && visibleClassmates.length === 0 && !errorMessage ? (
-          <ScrollView contentContainerStyle={styles.scrollContent}>
+          <ScrollView nativeID="clu-course-scroll-people" contentContainerStyle={styles.scrollContent}>
             <LoadingSkeleton variant="people" label="Loading classmates…" />
           </ScrollView>
         ) : errorMessage ? (
-          <ScrollView contentContainerStyle={styles.stateContainer} accessibilityLiveRegion="polite">
+          <ScrollView nativeID="clu-course-scroll-people" contentContainerStyle={styles.stateContainer} accessibilityLiveRegion="polite">
             <Ionicons
               name="alert-circle-outline"
               size={56}
@@ -362,7 +363,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
             </Pressable>
           </ScrollView>
         ) : (
-          <ScrollView
+          <ScrollView nativeID="clu-course-scroll-people"
             style={styles.scrollView}
             contentContainerStyle={
               styles.scrollContent
@@ -400,7 +401,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
                 </Text>
               </View>
             ) : (
-              <View style={styles.studentsList}>
+              <View nativeID="clu-classmate-cards" style={styles.studentsList}>
                 {visibleClassmates.map(
                   (item) => {
                     const initials =
@@ -648,7 +649,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
             )}
           </ScrollView>
         )}
-      </View>
+      </CoursePage>
     </View>
   );
 }

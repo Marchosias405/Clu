@@ -76,6 +76,7 @@ function harness(initial = {}) {
   }
   const AppState = { currentState: 'active', addEventListener: (_event, listener) => { events.add(listener); return { remove: () => events.delete(listener) }; } };
   const modules = {
+    '@/components/CoursePage': { default: 'View', __esModule: true },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     react,
     'react-native': { AppState, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text',

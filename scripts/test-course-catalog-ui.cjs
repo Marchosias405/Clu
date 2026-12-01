@@ -89,6 +89,7 @@ function harness(screen = 'add', initial = {}) {
       item.units == null ? null : `${item.units} units`].filter(Boolean).join(separator),
   };
   const modules = {
+    '@/components/CoursePage': { default: 'View', __esModule: true },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/motion': require('./motion-test-mock.cjs'),
     react,

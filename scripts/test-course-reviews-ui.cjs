@@ -79,6 +79,7 @@ function harness(adminAllowed = false) {
   }
   const record = target => (...args) => { const pending = deferred(); target.push({ args, ...pending }); return pending.promise; };
   const modules = {
+    '@/components/CoursePage': { default: 'View', __esModule: true },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/motion': require('./motion-test-mock.cjs'),
     '../../lib/useDirectAdmin': { useDirectAdmin: () => ({ allowed: adminAllowed, open: (targetType, targetId) => navigation.push({ pathname: '/moderation/direct', params: { targetType, targetId } }) }) },

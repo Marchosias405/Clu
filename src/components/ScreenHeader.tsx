@@ -6,6 +6,7 @@ const PRIMARY = "#9B1C31";
 
 type ScreenHeaderProps = {
   children: React.ReactNode;
+  rowID?: string;
 };
 
 /**
@@ -13,12 +14,12 @@ type ScreenHeaderProps = {
  * so it sits flush with the top of the screen. Header content (text/icons)
  * should be white to stay legible on the red background.
  */
-export default function ScreenHeader({ children }: ScreenHeaderProps) {
+export default function ScreenHeader({ children, rowID }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
 
   return (
     <View style={[styles.header, { paddingTop: insets.top }]}>
-      <View style={styles.row}>{children}</View>
+      <View nativeID={rowID} style={styles.row}>{children}</View>
     </View>
   );
 }

@@ -6,6 +6,7 @@ import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "../../components/ScreenHeader";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -181,17 +182,17 @@ function AddCourseScreen({ userId }: { userId: string }) {
   };
 
   return (
-    <View style={styles.screen}>
-      <ScreenHeader>
+    <CoursePage nativeID="clu-course-page-catalog" style={styles.screen}>
+      <ScreenHeader rowID="clu-course-header-catalog">
         <Pressable style={styles.backRow} accessibilityRole="button" hitSlop={10} onPress={() => router.back()} accessibilityLabel="Back to My Courses">
           <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
           <Text style={styles.headerTitle}>Add a Course</Text>
         </Pressable>
         <View />
       </ScreenHeader>
-      <ScrollView style={styles.scrollView} contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 24 }]}
+      <ScrollView nativeID="clu-course-scroll-catalog" style={styles.scrollView} contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 24 }]}
         showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <View style={styles.searchBar}>
+        <View nativeID="clu-catalog-search" style={styles.searchBar}>
           <Ionicons name="search" size={19} color={COLORS.inactiveGray} />
           <TextInput value={query} onChangeText={changeQuery} editable={!isSubmitting}
             placeholder="Search courses" placeholderTextColor={COLORS.inactiveGray}
@@ -225,7 +226,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
             {query.trim() ? `No courses match "${query.trim()}".` : selectedTerm
               ? `No active courses are available for ${selectedTerm.displayName}.` : "No courses are available."}
           </Text>}
-          <View style={styles.resultList}>
+          <View nativeID="clu-catalog-cards" style={styles.resultList}>
             {courses.map((course) => {
               const membership = myCourses.find((item) => item.id === course.id);
               const adding = isSubmitting && actionCourseId === course.id;
@@ -283,7 +284,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
           </Pressable>}
         </>}
       </ScrollView>
-    </View>
+    </CoursePage>
   );
 }
 const styles = StyleSheet.create({

@@ -18,6 +18,7 @@ import {
   View,
 } from "react-native";
 
+import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "../../components/ScreenHeader";
 import NotificationBell from "../../components/NotificationBell";
 import { useAuth } from "@/context/AuthContext";
@@ -238,8 +239,8 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
 
   return (
     <View style={styles.safeArea}>
-      <View style={styles.screen}>
-        <ScreenHeader>
+      <CoursePage nativeID="clu-course-page-mine" style={styles.screen}>
+        <ScreenHeader rowID="clu-course-header-mine">
           <Text style={styles.headerTitle}>Courses</Text>
 
           <View style={styles.headerActions}>
@@ -264,91 +265,94 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
         </ScreenHeader>
 
         <ScrollView
+          nativeID="clu-course-scroll-mine"
           ref={scrollView}
           style={styles.scrollView}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <Pressable accessibilityRole="button" accessibilityLabel="Browse course reviews"
-            style={styles.directoryLink} onPress={() => router.push("/courses/review-directory" as Href)}>
-            <Ionicons name="chatbubbles-outline" size={22} color={COLORS.primary} />
-            <Text style={styles.directoryLabel}>Browse course reviews</Text>
-            <Ionicons name="chevron-forward" size={18} color={COLORS.primary} />
-          </Pressable>
-          <View style={styles.searchBar}>
-            <Ionicons
-              name="search"
-              size={18}
-              color={COLORS.inactiveGray}
-            />
+          <View nativeID="clu-course-tools">
+            <Pressable accessibilityRole="button" accessibilityLabel="Browse course reviews"
+              nativeID="clu-course-browse" style={styles.directoryLink} onPress={() => router.push("/courses/review-directory" as Href)}>
+              <Ionicons name="chatbubbles-outline" size={22} color={COLORS.primary} />
+              <Text style={styles.directoryLabel}>Browse course reviews</Text>
+              <Ionicons name="chevron-forward" size={18} color={COLORS.primary} />
+            </Pressable>
+            <View nativeID="clu-enrolled-search" style={styles.searchBar}>
+              <Ionicons
+                name="search"
+                size={18}
+                color={COLORS.inactiveGray}
+              />
 
-            <TextInput
-              accessibilityLabel="Search your courses"
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search your courses"
-              placeholderTextColor={COLORS.inactiveGray}
-              style={styles.searchInput}
-              returnKeyType="search"
-              autoCorrect={false}
-            />
+              <TextInput
+                accessibilityLabel="Search your courses"
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search your courses"
+                placeholderTextColor={COLORS.inactiveGray}
+                style={styles.searchInput}
+                returnKeyType="search"
+                autoCorrect={false}
+              />
 
-            {search.length > 0 && (
-              <Pressable
-                style={styles.iconButton}
-                accessibilityRole="button"
-                accessibilityLabel="Clear course search"
-                hitSlop={10}
-                onPress={() => setSearch("")}
-              >
-                <Ionicons
-                  name="close-circle"
-                  size={18}
-                  color={COLORS.inactiveGray}
-                />
-              </Pressable>
-            )}
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filtersRow}
-            keyboardShouldPersistTaps="handled"
-          >
-            {filters.map((filter) => {
-              const isActive =
-                selectedFilter === filter.id;
-
-              return (
+              {search.length > 0 && (
                 <Pressable
-                  key={filter.id}
+                  style={styles.iconButton}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: isActive }}
-                  style={[
-                    styles.filterPill,
-                    isActive &&
-                      styles.activeFilterPill,
-                  ]}
-                  onPress={() =>
-                    setSelectedFilter(filter.id)
-                  }
+                  accessibilityLabel="Clear course search"
+                  hitSlop={10}
+                  onPress={() => setSearch("")}
                 >
-                  <Text
-                    style={[
-                      styles.filterText,
-                      isActive &&
-                        styles.activeFilterText,
-                    ]}
-                  >
-                    {filter.label}
-                  </Text>
+                  <Ionicons
+                    name="close-circle"
+                    size={18}
+                    color={COLORS.inactiveGray}
+                  />
                 </Pressable>
-              );
-            })}
-          </ScrollView>
+              )}
+            </View>
 
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              nativeID="clu-term-filters"
+              contentContainerStyle={styles.filtersRow}
+              keyboardShouldPersistTaps="handled"
+            >
+              {filters.map((filter) => {
+                const isActive =
+                  selectedFilter === filter.id;
+
+                return (
+                  <Pressable
+                    key={filter.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
+                    style={[
+                      styles.filterPill,
+                      isActive &&
+                        styles.activeFilterPill,
+                    ]}
+                    onPress={() =>
+                      setSelectedFilter(filter.id)
+                    }
+                  >
+                    <Text
+                      style={[
+                        styles.filterText,
+                        isActive &&
+                          styles.activeFilterText,
+                      ]}
+                    >
+                      {filter.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
           {pendingRemoval && <View style={styles.removalBox}>
             <Text style={styles.courseTitle}>Remove {pendingRemoval.code} ({pendingRemoval.term.displayName}) from your Clu courses?</Text>
             {removeError && <Text style={styles.removalError}>{removeError}</Text>}
@@ -393,7 +397,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
           {(courses.length > 0 || (!isLoading && !errorMessage)) && (
             <>
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>
+                <Text accessibilityRole="header" aria-level={1} style={styles.sectionTitle}>
                   {selectedFilter === "current"
                     ? currentTermLabel
                     : selectedFilter === "upcoming" ? "Upcoming Courses" : "Previous Courses"}
@@ -415,7 +419,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
                   {emptyMessage}
                 </Text>
               ) : selectedFilter !== "previous" ? (
-                <View style={styles.courseList}>
+                <View nativeID="clu-enrolled-cards" style={styles.courseList}>
                   {filteredCourses.map((course) => (
                     <View
                       key={course.id}
@@ -491,7 +495,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
                   ))}
                 </View>
               ) : (
-                <View style={styles.previousList}>
+                <View nativeID="clu-previous-cards" style={styles.previousList}>
                   {filteredCourses.map((course) => (
                     <View
                       key={course.id}
@@ -561,7 +565,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
             </>
           )}
         </ScrollView>
-      </View>
+      </CoursePage>
     </View>
   );
 }
