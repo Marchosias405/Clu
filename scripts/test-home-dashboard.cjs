@@ -38,6 +38,7 @@ function home() {
     },
   };
   const modules = {
+    '../../components/HomeContent': 'HomeContent',
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     react,
     'react-native': {

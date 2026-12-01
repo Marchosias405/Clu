@@ -35,7 +35,29 @@ async function enroll(page, offering) {
   return label;
 }
 
+async function checkHomeColumns(page, courseAction) {
+  const requests = page.getByRole('button', { name: 'Find a campus request', exact: true });
+  await courseAction.waitFor();
+  for (const width of [390, 768, 1024, 1366, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    const course = await courseAction.boundingBox();
+    const request = await requests.boundingBox();
+    assert.ok(course && request);
+    if (width < 896) {
+      assert.ok(request.y >= course.y + course.height, 'Courses precede requests on narrow screens');
+    } else {
+      assert.ok(request.x >= course.x + course.width, 'Requests sit beside current courses');
+      assert.ok(Math.abs(request.y - course.y) <= 2, 'First actions align across columns');
+      assert.ok(course.width > request.width, 'Courses get the wider column');
+      assert.ok(request.x + request.width - course.x <= 1100, 'Desktop content stays readable');
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await page.setViewportSize({ width: 320, height: 760 });
+}
+
 async function checkHomeLayout(page, name) {
+  await checkHomeColumns(page, page.getByRole('button', { name: 'Add a course', exact: true }));
   await page.setViewportSize({ width: 320, height: 760 });
   for (const label of ['View points', 'View all courses', 'Add a course', 'Find a campus request']) {
     const control = page.getByRole('button', { name: label, exact: true });
@@ -226,6 +248,7 @@ async function run() {
 
     const offering = await enroll(poster.page);
     await openRoute(poster.page, origin);
+    await checkHomeColumns(poster.page, poster.page.getByRole('button', { name: /View classmates$/ }).first());
     await checkHomeRetry(poster.page, offering.split(',')[0]);
     console.log('PASS Home retains current courses through failed refresh and reconnects with Retry');
     await checkStudentScreens(poster.page, origin, offering.split(',')[0]);
