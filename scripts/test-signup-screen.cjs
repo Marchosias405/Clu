@@ -25,6 +25,7 @@ function harness(params = {}, appEnvironment = 'preview') {
     },
   };
   const mocks = {
+    '@/components/AuthPanel': { AuthPanel: 'Fragment', AuthBrand: 'Fragment' },
     '@/assets/images/splash-icon.png': 1,
     '@/lib/env': { env: { appEnvironment } },
     '@/components/motion': require('./motion-test-mock.cjs'),

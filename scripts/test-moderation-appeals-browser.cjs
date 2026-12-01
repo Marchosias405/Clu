@@ -36,7 +36,7 @@ async function student(name) {
 async function rpc(user, name, args) { const { data, error } = await user.client.rpc(name, args); assert.ifError(error); return data; }
 function grant(user, enabled = true) { sql(`select safety_private.assign_staff_role('${user.id}','admin',${enabled},'Disposable local browser test assignment')`); }
 async function login(page, user) {
-  await page.getByRole('textbox', { name: 'student@example.com', exact: true }).fill(user.credentials.email);
+  await page.getByRole('textbox', { name: 'Email address', exact: true }).fill(user.credentials.email);
   await page.getByPlaceholder('Enter your password').fill(user.credentials.password);
   await page.getByText('Sign In', { exact: true }).click();
   await page.getByText('Hi, ' + user.name, { exact: true }).waitFor();

@@ -6,6 +6,21 @@ const { chromium } = require('playwright-core');
 const serveStatic = require('serve-static');
 const { localClientConfig, createStudentFixture, cleanupStudentFixtures } = require('./local-student-fixtures.cjs');
 const { readMailLink, cleanupMail } = require('./email-link-test-helpers.cjs');
+async function checkFormLayout(page, action) {
+  const email = page.getByRole('textbox', { name: 'Email address', exact: true });
+  const button = page.getByRole('button', { name: action, exact: true });
+  for (const width of [1280, 1920, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await email.waitFor();
+    const field = await email.boundingBox();
+    const submit = await button.boundingBox();
+    assert.ok(field && submit);
+    assert.ok(field.width >= 300 && field.width <= 460, 'Form controls fit a readable column at ' + width);
+    assert.ok(Math.abs(field.x + field.width / 2 - width / 2) <= 8, 'Form is centered');
+    assert.ok(Math.abs(field.x - submit.x) < 1 && Math.abs(field.width - submit.width) < 1, 'Controls align');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+}
 async function run() {
   localClientConfig();
   const files = serveStatic(path.resolve(process.argv[2] || '.expo/email-verification-web'), { extensions: ['html'] });
@@ -17,8 +32,10 @@ async function run() {
     browser = await chromium.launch({ channel: 'chrome', headless: true });
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
     let page = await phone.newPage(); await page.goto(origin);
+    await checkFormLayout(page, 'Sign In');
     await page.getByText('New to Clu? Create Account', { exact: true }).click();
-    await page.getByRole('textbox', { name: 'student@example.com', exact: true }).fill(student.email);
+    await checkFormLayout(page, 'Create Account');
+    await page.getByRole('textbox', { name: 'Email address', exact: true }).fill(student.email);
     await page.getByPlaceholder('At least 8 characters').fill(student.password);
     await page.getByPlaceholder('Enter your password again').fill(student.password);
     await page.getByText('Create Account', { exact: true }).click();
@@ -36,12 +53,12 @@ async function run() {
         await reader.getByText(/Email verification complete/).waitFor();
     assert.equal(await reader.evaluate(() => localStorage.length), 0, 'Reading the link does not save an app session on the other device');
     await page.getByRole('button', { name: 'Return to Sign In', exact: true }).click();
-    assert.equal(await page.getByRole('textbox', { name: 'student@example.com', exact: true }).inputValue(), student.email);
+    assert.equal(await page.getByRole('textbox', { name: 'Email address', exact: true }).inputValue(), student.email);
     assert.equal(await page.locator('input[placeholder="Enter your password"]:visible').inputValue(), '');
     await phone.close();
     const restarted = await browser.newContext({ viewport: { width: 390, height: 844 } });
     page = await restarted.newPage(); await page.goto(origin);
-    await page.getByRole('textbox', { name: 'student@example.com', exact: true }).fill(student.email);
+    await page.getByRole('textbox', { name: 'Email address', exact: true }).fill(student.email);
     await page.getByPlaceholder('Enter your password').fill(student.password);
     await page.getByRole('button', { name: 'Sign In', exact: true }).click();
     await page.getByPlaceholder('Alex Rivera').waitFor();

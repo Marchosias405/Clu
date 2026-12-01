@@ -1,3 +1,4 @@
+import { AuthBrand, AuthPanel } from "@/components/AuthPanel";
 import { MotionPressable as Pressable } from '@/components/motion';
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -75,6 +76,7 @@ export default function ForgotPasswordScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <ScrollView
+        nativeID="clu-auth-page-forgot-password"
         contentContainerStyle={[
           styles.scrollContent,
           {
@@ -85,81 +87,88 @@ export default function ForgotPasswordScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.brandIcon}>
-          <Ionicons name="key-outline" size={34} color="#FFFFFF" />
-        </View>
+        <AuthPanel>
+          <AuthBrand>
+            <View style={styles.brandIcon}>
+              <Ionicons name="key-outline" size={34} color="#FFFFFF" />
+            </View>
+          </AuthBrand>
 
-        <Text style={styles.title}>Reset your password</Text>
+          <Text accessibilityRole="header" aria-level={1} style={styles.title}>Reset your password</Text>
 
-        <Text style={styles.subtitle}>
-          Enter the email address connected to your Clu account.
-        </Text>
-
-        <Text style={styles.label}>Email address</Text>
-
-        <TextInput
-          style={styles.input}
-          value={email}
-          onChangeText={setEmail}
-          placeholder="student@example.com"
-          placeholderTextColor={COLORS.mutedText}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="email-address"
-          textContentType="emailAddress"
-          autoComplete="email"
-          editable={!isSubmitting}
-          returnKeyType="done"
-          onSubmitEditing={() => {
-            void handleResetRequest();
-          }}
-        />
-
-        {message ? (
-          <View style={styles.messageBox}>
-            <Text style={styles.messageText}>{message}</Text>
-          </View>
-        ) : null}
-
-        {errorMessage ? (
-          <View style={styles.errorBox}>
-            <Ionicons
-              name="alert-circle-outline"
-              size={18}
-              color={COLORS.errorText}
-            />
-            <Text style={styles.errorText}>{errorMessage}</Text>
-          </View>
-        ) : null}
-
-        <Pressable
-          style={[
-            styles.primaryButton,
-            isSubmitting && styles.primaryButtonDisabled,
-          ]}
-          onPress={() => {
-            void handleResetRequest();
-          }}
-          disabled={isSubmitting}
-        >
-          {isSubmitting ? (
-            <ActivityIndicator color="#FFFFFF" />
-          ) : (
-            <Text style={styles.primaryButtonText}>
-              Send Reset Link
-            </Text>
-          )}
-        </Pressable>
-
-        <Pressable
-          style={styles.secondaryButton}
-          onPress={() => router.replace({ pathname: "/sign-in", params: { email: email.trim() } } as never)}
-          disabled={isSubmitting}
-        >
-          <Text style={styles.secondaryButtonText}>
-            Return to Sign In
+          <Text style={styles.subtitle}>
+            Enter the email address connected to your Clu account.
           </Text>
-        </Pressable>
+
+          <Text style={styles.label}>Email address</Text>
+
+          <TextInput
+            style={styles.input}
+            accessibilityLabel="Email address"
+            value={email}
+            onChangeText={setEmail}
+            placeholder="student@example.com"
+            placeholderTextColor={COLORS.mutedText}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            autoComplete="email"
+            editable={!isSubmitting}
+            returnKeyType="done"
+            onSubmitEditing={() => {
+              void handleResetRequest();
+            }}
+          />
+
+          {message ? (
+            <View style={styles.messageBox} accessibilityLiveRegion="polite">
+              <Text style={styles.messageText}>{message}</Text>
+            </View>
+          ) : null}
+
+          {errorMessage ? (
+            <View style={styles.errorBox} accessibilityRole="alert">
+              <Ionicons
+                name="alert-circle-outline"
+                size={18}
+                color={COLORS.errorText}
+              />
+              <Text style={styles.errorText}>{errorMessage}</Text>
+            </View>
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            style={[
+              styles.primaryButton,
+              isSubmitting && styles.primaryButtonDisabled,
+            ]}
+            onPress={() => {
+              void handleResetRequest();
+            }}
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.primaryButtonText}>
+                Send Reset Link
+              </Text>
+            )}
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            style={styles.secondaryButton}
+            onPress={() => router.replace({ pathname: "/sign-in", params: { email: email.trim() } } as never)}
+            disabled={isSubmitting}
+          >
+            <Text style={styles.secondaryButtonText}>
+              Return to Sign In
+            </Text>
+          </Pressable>
+        </AuthPanel>
       </ScrollView>
     </KeyboardAvoidingView>
   );

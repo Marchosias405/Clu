@@ -13,7 +13,7 @@ const { localClientConfig, createStudentFixture, cleanupStudentFixtures } = requ
 async function register(page, origin, credentials, name) {
   await page.goto(origin);
   await page.getByText('New to Clu? Create Account', { exact: true }).click();
-  await page.getByRole('textbox', { name: 'student@example.com', exact: true }).fill(credentials.email);
+  await page.getByRole('textbox', { name: 'Email address', exact: true }).fill(credentials.email);
   await page.getByPlaceholder('At least 8 characters').fill(credentials.password);
   await page.getByPlaceholder('Enter your password again').fill(credentials.password);
   await page.getByText('Create Account', { exact: true }).click();
@@ -196,7 +196,7 @@ async function run() {
 
     await poster.page.getByText('Profile', { exact: true }).last().click();
     await poster.page.getByText('Log Out', { exact: true }).click();
-    await poster.page.getByRole('textbox', { name: 'student@example.com', exact: true }).fill(accounts[0].email);
+    await poster.page.getByRole('textbox', { name: 'Email address', exact: true }).fill(accounts[0].email);
     await poster.page.getByPlaceholder('Enter your password').fill(accounts[0].password);
     await poster.page.getByText('Sign In', { exact: true }).click();
     await poster.page.getByText('Hi, ' + poster.name).waitFor();
@@ -239,7 +239,7 @@ async function run() {
     const sharedProfile = helper.page.url();
     await openRoute(helper.page, origin + '/profile');
     await helper.page.getByRole('button', { name: 'Log Out', exact: true }).click();
-    const emailField = helper.page.getByRole('textbox', { name: 'student@example.com', exact: true });
+    const emailField = helper.page.getByRole('textbox', { name: 'Email address', exact: true });
     await emailField.waitFor();
     await helper.page.goto(sharedProfile);
     await emailField.waitFor();
