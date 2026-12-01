@@ -13,6 +13,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -439,26 +440,57 @@ function Metric({ label, value }: { label: string; value: string }) {
   return <View style={styles.metric}><Text style={styles.metricValue}>{value}</Text><Text style={styles.caption}>{label}</Text></View>;
 }
 
+const GRADE_PLOT_HEIGHT = 144;
+
 function GradeChart({ grades }: { grades: CourseReviewSummary["gradeCounts"] }) {
+  const { fontScale } = useWindowDimensions();
   const counts = new Map(grades.map((item) => [item.grade, item.count]));
   const total = grades.reduce((sum, item) => sum + item.count, 0);
-  const maximum = Math.max(1, ...grades.map((item) => item.count));
-  return <View style={styles.card}>
-    <Text style={styles.sectionTitle}>Grade distribution</Text>
-    <Text style={styles.body}>Student-reported grades, not official SFU results.</Text>
-    {total > 0 ? <>
-      <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={styles.chart}>
-        {COURSE_GRADES.map((grade) => {
-          const count = counts.get(grade) ?? 0;
-          return <View key={grade} style={styles.gradeColumn} accessible accessibilityLabel={`${grade}: ${count} ${count === 1 ? "review" : "reviews"}`}>
-            <Text style={styles.gradeCount}>{count}</Text>
-            <View style={styles.gradeTrack}><View style={[styles.gradeBar, { height: (count / maximum) * 112 }]} /></View>
-            <Text style={styles.gradeLabel}>{grade}</Text>
-          </View>;
-        })}
-      </ScrollView>
-      <Text style={styles.caption}>{total} {total === 1 ? "reported grade" : "reported grades"}. Reviews without a grade are excluded.</Text>
-    </> : <View style={styles.chartEmpty}><Ionicons name="bar-chart-outline" size={28} color={COLORS.primary} /><Text style={styles.body}>No grades shared yet. This chart updates as students add or edit their reviews.</Text></View>}
+  const peak = Math.max(0, ...counts.values());
+  // A common starting scale makes small samples comparable. Headroom lets even the leading bar grow.
+  const ceiling = Math.max(10, peak + 5);
+  const magnitude = 10 ** Math.floor(Math.log10(ceiling / 4));
+  const tickStep = magnitude * ([1, 2, 5].find(step => step * magnitude >= ceiling / 4) ?? 10);
+  const ticks = Array.from({ length: Math.floor(ceiling / tickStep) + 1 }, (_, i) => i * tickStep);
+  const labelSpace = Math.ceil(22 * fontScale);
+  const columnWidth = Math.ceil(Math.max(20, String(peak).length * 8 + 4) * fontScale);
+
+  return <View style={styles.card} testID="grade-distribution">
+    <View style={styles.sectionHeading}>
+      <Text style={styles.sectionTitle} accessibilityRole="header">Grade distribution</Text>
+      {total > 0 && <Text style={styles.count}>{total} {total === 1 ? "reported grade" : "reported grades"}</Text>}
+    </View>
+    {total > 0 ? <View style={styles.gradeChart}>
+      <Text style={styles.axisTitle}>Reviews</Text>
+      <View style={styles.chartRow}>
+        <View aria-hidden style={{ width: Math.ceil((String(ceiling).length * 7 + 8) * fontScale), height: GRADE_PLOT_HEIGHT + labelSpace }}>
+          {ticks.map(tick => <Text key={tick} style={[styles.axisTick, {
+            bottom: GRADE_PLOT_HEIGHT * tick / ceiling - 8 * fontScale,
+          }]}>{tick}</Text>)}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator style={styles.gradeScroll} contentContainerStyle={styles.gradeScrollContent}>
+          <View style={{ flex: 1, minWidth: columnWidth * COURSE_GRADES.length }}>
+            <View style={[styles.barRow, { height: GRADE_PLOT_HEIGHT + labelSpace }]}>
+              {ticks.map(tick => <View key={tick} aria-hidden style={[styles.gridLine, {
+                bottom: GRADE_PLOT_HEIGHT * tick / ceiling,
+              }, tick === 0 && styles.baseline]} />)}
+              {COURSE_GRADES.map(grade => {
+                const count = counts.get(grade) ?? 0;
+                return <View key={grade} style={styles.gradeColumn} accessible accessibilityRole="image"
+                  accessibilityLabel={`${grade}: ${count} ${count === 1 ? "review" : "reviews"}`}>
+                  <Text style={[styles.gradeCount, count === 0 && styles.zeroCount]}>{count}</Text>
+                  <View style={[styles.gradeBar, { height: GRADE_PLOT_HEIGHT * count / ceiling }]} />
+                </View>;
+              })}
+            </View>
+            <View aria-hidden style={styles.gradeLabels}>
+              {COURSE_GRADES.map(grade => <Text key={grade} style={styles.gradeLabel}>{grade}</Text>)}
+            </View>
+          </View>
+        </ScrollView>
+      </View>
+    </View> : <View style={styles.chartEmpty}><Ionicons name="bar-chart-outline" size={28} color={COLORS.primary} /><Text style={styles.body}>No grades shared yet. This chart updates as students add or edit their reviews.</Text></View>}
+    <Text style={styles.caption}>Student-reported grades, not official SFU results.{total > 0 && " Reviews without a grade are excluded."}</Text>
   </View>;
 }
 
@@ -562,12 +594,21 @@ const styles = StyleSheet.create({
   tags: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 3 },
   tag: { maxWidth: "100%", backgroundColor: COLORS.pale, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6 },
   tagText: { fontSize: 11, fontWeight: "700", color: COLORS.primary },
-  chart: { flexDirection: "row", flexGrow: 1, alignItems: "flex-end", gap: 4, paddingVertical: 10 },
-  gradeColumn: { flexGrow: 1, minWidth: 44, gap: 5, alignItems: "center" },
-  gradeTrack: { width: 18, height: 112, backgroundColor: COLORS.pale, justifyContent: "flex-end", borderRadius: 4, overflow: "hidden" },
-  gradeBar: { backgroundColor: COLORS.primary, width: "100%", borderTopLeftRadius: 4, borderTopRightRadius: 4 },
-  gradeCount: { color: COLORS.muted, fontSize: 10, fontWeight: "700" },
-  gradeLabel: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
+  gradeChart: { paddingVertical: 4 },
+  axisTitle: { color: COLORS.muted, fontSize: 12, fontWeight: "600" },
+  chartRow: { flexDirection: "row", alignItems: "flex-start" },
+  axisTick: { position: "absolute", right: 6, color: COLORS.muted, fontSize: 11, lineHeight: 16, fontVariant: ["tabular-nums"] },
+  gradeScroll: { flex: 1, minWidth: 0 },
+  gradeScrollContent: { flexGrow: 1 },
+  barRow: { flexDirection: "row", alignItems: "flex-end" },
+  gridLine: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: COLORS.border },
+  baseline: { backgroundColor: "#998F90" },
+  gradeColumn: { flex: 1, alignItems: "center" },
+  gradeBar: { backgroundColor: COLORS.primary, width: "78%", borderTopLeftRadius: 3, borderTopRightRadius: 3 },
+  gradeCount: { color: COLORS.text, fontSize: 12, fontWeight: "700", marginBottom: 3, fontVariant: ["tabular-nums"] },
+  zeroCount: { color: COLORS.muted, fontWeight: "400" },
+  gradeLabels: { flexDirection: "row", paddingTop: 6, paddingBottom: 2 },
+  gradeLabel: { flex: 1, textAlign: "center", color: COLORS.text, fontSize: 12, fontWeight: "600" },
   chartEmpty: { borderRadius: 12, backgroundColor: COLORS.pale, padding: 16, gap: 8 },
   ownReview: { alignItems: "stretch", gap: 8, borderTopColor: COLORS.border, borderTopWidth: 1, paddingTop: 10 },
   ownTerm: { color: COLORS.text, fontSize: 13, fontWeight: "800", lineHeight: 20 },

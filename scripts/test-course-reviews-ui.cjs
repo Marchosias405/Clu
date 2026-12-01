@@ -85,7 +85,7 @@ function harness(adminAllowed = false) {
     react,
     'react-native': { ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text',
       TextInput: 'TextInput', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',
-      Platform: { OS: 'android' }, StyleSheet: { create: value => value },
+      Platform: { OS: 'android' }, StyleSheet: { create: value => value }, useWindowDimensions: () => ({ fontScale: 1 }),
       AppState: { get currentState() { return appState; }, addEventListener: (name, listener) => {
         assert.equal(name, 'change'); appStateListeners.add(listener); return { remove: () => appStateListeners.delete(listener) };
       } } },
@@ -173,6 +173,47 @@ async function test(name, run) { await run(); checks += 1; console.log('PASS ' +
     assert.match(app.content(), /Student-reported grades, not official SFU results/);
     assert.match(app.content(), /Reviews are anonymous to other students/);
     assert.equal(app.exists('Write a review'), true);
+  });
+  await test('each letter shows its count and proportional height, including after the leading count grows', async () => {
+    const distribution = counts => summary({
+      gradeCounts: grades.map(grade => ({ grade, count: counts[grade] ?? 0 })),
+      reviewCount: Object.values(counts).reduce((sum, count) => sum + count, 2), // Two reviews omit their grade.
+    });
+    const app = await ready(distribution({ B: 1 }));
+    function barHeight(grade, count) {
+      const label = grade + ': ' + count + (count === 1 ? ' review' : ' reviews');
+      const column = app.allNodes().find(node => node.props.accessibilityLabel === label);
+      assert.ok(column, 'Missing grade and count: ' + label);
+      assert.equal(textOf(column), String(count));
+      const bar = nodes(column).find(node => node !== column && node.type === 'View');
+      return Object.assign({}, ...bar.props.style).height;
+    }
+    async function refresh(counts) {
+      app.press('Refresh course reviews');
+      app.summaries.at(-1).resolve(distribution(counts));
+      app.pages.at(-1).resolve(page());
+      await app.settle();
+    }
+    const single = barHeight('B', 1);
+    assert.ok(single > 0);
+    assert.equal(barHeight('A+', 0), 0);
+    assert.match(app.content(), /1 reported grade/);
+    assert.deepEqual(app.allNodes().filter(node => node.props.accessibilityRole === 'image' && node.props.accessible)
+      .map(node => node.props.accessibilityLabel.split(':')[0]), grades);
+
+    await refresh({ B: 2, C: 1 });
+    assert.equal(barHeight('B', 2), 2 * single);
+    assert.equal(barHeight('C', 1), single);
+    assert.match(app.content(), /3 reported grades/);
+    await refresh({ B: 5 });
+    const five = barHeight('B', 5);
+    await refresh({ B: 6, A: 3 });
+    assert.ok(barHeight('B', 6) > five);
+    assert.equal(barHeight('A', 3) * 2, barHeight('B', 6));
+    await refresh({ B: 200, A: 100 });
+    assert.equal(barHeight('A', 100) * 2, barHeight('B', 200));
+    await refresh({});
+    assert.match(app.content(), /No grades shared yet/);
   });
   await test('a server without historical terms keeps upcoming-only memberships read-only', async () => {
     const other = review({ isMine: false, termId: summer.id, termName: summer.displayName });
