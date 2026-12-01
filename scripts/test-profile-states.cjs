@@ -226,6 +226,7 @@ function ownTab(profile, auth, signAvatar = async () => null) {
     'expo-router': { useRouter: () => ({ push: route => navigation.push(route) }) },
     'react-native': native,
     '../../components/ScreenHeader': 'Header', '../../components/ProfileInterests': 'Interests',
+    '@/components/ProfileRegion': 'ProfileRegion',
     '../../components/PointsBalance': 'Points', '../../components/RatingSummary': 'Rating',
     '../../components/ModerationEntry': 'ModerationEntry',
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
@@ -275,6 +276,7 @@ function rootProfile(profile, auth) {
     '@/context/UnreadMessagesContext': { UnreadMessagesProvider: 'Unread' },
     '@/lib/useAndroidPush': { useAndroidPush() {} }, '@/lib/messagingFeatures': { GROUP_MESSAGING_ENABLED: false },
     '@/components/AccountStandingGate': { default: 'AccountStandingGate', __esModule: true },
+    '@/components/SharedWebLink': { default: 'SharedWebLink', __esModule: true },
   }, module => {
     const boundary = nodes(module.default()).find(n => typeof n.type === 'function');
     assert.ok(boundary);

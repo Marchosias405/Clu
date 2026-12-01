@@ -92,6 +92,7 @@ function harness(kind, { initialUser = A, initialRoute = B, dependencies = {} } 
     '@/lib/profiles': { getProfileById: async id => { calls.push([id]); return state.profiles ? profile(id) : null; },
       getCampuses: async () => [], getProfileInterests: async () => [], getProfileSocialLinks: async () => ({}) },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
+    '@/components/ProfileRegion': { default: 'ProfileRegion', __esModule: true },
     '../../components/RatingSummary': { default: 'RatingSummary', __esModule: true },
     '../../components/BlockStudentControl': { default: 'BlockStudentControl', __esModule: true },
     '../../constants/mockData': { mockStudents: [{ id: 'demo', name: 'Demo student', sharedInterests: [] }] },

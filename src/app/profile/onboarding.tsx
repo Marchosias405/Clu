@@ -1,3 +1,4 @@
+import ProfileRegion from "@/components/ProfileRegion";
 import LegalLinks from "@/components/LegalLinks";
 import { MotionPressable as Pressable } from '@/components/motion';
 import { DeleteAccountButton } from "@/context/AccountDeletionProvider";
@@ -397,7 +398,7 @@ function ProfileForm() {
       style={styles.screen}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
-      <ScrollView
+      <ScrollView nativeID="clu-profile-scroll-onboarding"
         contentContainerStyle={[
           styles.scrollContent,
           {
@@ -408,390 +409,400 @@ function ProfileForm() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.brandIcon}>
-          <Ionicons name="person" size={34} color="#FFFFFF" />
-        </View>
-
-        <Text style={styles.title}>Set up your profile</Text>
-
-        <Text style={styles.subtitle}>
-          Tell other students a little about yourself. You can change these
-          details later.
-        </Text>
-        <View style={styles.avatarSection}>
-          <View style={styles.avatarPreview}>
-            {selectedAvatar?.uri || avatarSignedUrl ? (
-              <Image
-                source={{
-                  uri: selectedAvatar?.uri ?? avatarSignedUrl ?? "",
-                }}
-                style={styles.avatarImage}
-                contentFit="cover"
-              />
-            ) : isLoadingAvatar ? (
-              <ActivityIndicator color={COLORS.primary} />
-            ) : (
-              <Ionicons
-                name="person"
-                size={42}
-                color={COLORS.mutedText}
-              />
-            )}
+        <ProfileRegion area="intro">
+          <View style={styles.brandIcon}>
+            <Ionicons name="person" size={34} color="#FFFFFF" />
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            style={styles.avatarButton}
-            accessibilityLabel="Choose profile photo"
-            accessibilityState={{ disabled: isSubmitting }}
-            onPress={() => {
-              void handleChooseAvatar();
-            }}
-            disabled={isSubmitting}
-          >
-            <Ionicons
-              name="image-outline"
-              size={18}
-              color={COLORS.primary}
-            />
+          <Text style={styles.title}>Set up your profile</Text>
 
-            <Text style={styles.avatarButtonText}>
-              {profile?.avatarPath || selectedAvatar
-                ? "Change profile photo"
-                : "Choose profile photo"}
-            </Text>
-          </Pressable>
-
-          <Text style={styles.avatarHelperText}>
-            JPEG, PNG, or WebP. Maximum 5 MB.
+          <Text style={styles.subtitle}>
+            Tell other students a little about yourself. You can change these
+            details later.
           </Text>
+        </ProfileRegion>
 
-          {avatarError ? (
-            <Text style={styles.avatarErrorText}>
-              {avatarError}
-            </Text>
-          ) : null}
-        </View>
-        <Text style={[styles.label, { fontSize: 22, marginBottom: 8 }]}>The basics</Text>
-        <Text style={[styles.helperText, { marginBottom: 18 }]}>Only your display name is required. Add what you’d like other students to know.</Text>
-        <Text style={styles.label}>Display name *</Text>
-
-        <TextInput
-          accessibilityLabel="Display name"
-          style={styles.input}
-          value={displayName}
-          onChangeText={setDisplayName}
-          placeholder="Alex Rivera"
-          placeholderTextColor={COLORS.mutedText}
-          autoCapitalize="words"
-          autoCorrect={false}
-          maxLength={80}
-          editable={!isSubmitting}
-        />
-
-        <Text style={[styles.label, styles.spacedLabel]}>Major (optional)</Text>
-
-        <TextInput
-          accessibilityLabel="Major (optional)"
-          style={styles.input}
-          value={major}
-          onChangeText={setMajor}
-          placeholder="Computing Science"
-          placeholderTextColor={COLORS.mutedText}
-          autoCapitalize="words"
-          maxLength={120}
-          editable={!isSubmitting}
-        />
-
-        <Text style={[styles.label, styles.spacedLabel]}>
-          Year of study (optional)
-        </Text>
-
-        <View style={styles.optionsWrap}>
-          {YEARS.map((year) => {
-            const isSelected = yearOfStudy === year;
-
-            return (
-              <Pressable
-                key={year}
-                accessibilityRole="button"
-                accessibilityLabel={`Year ${year}`}
-                accessibilityState={{ selected: isSelected, disabled: isSubmitting }}
-                style={[
-                  styles.optionButton,
-                  isSelected && styles.optionButtonSelected,
-                ]}
-                onPress={() =>
-                  setYearOfStudy((current) =>
-                    current === year ? null : year
-                  )
-                }
-                disabled={isSubmitting}
-              >
-                <Text
-                  style={[
-                    styles.optionText,
-                    isSelected && styles.optionTextSelected,
-                  ]}
-                >
-                  {year}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Text style={[styles.label, styles.spacedLabel]}>Interests</Text>
-
-        <Text style={styles.helperText}>
-          Find your people through shared hobbies and everyday favorites.
-        </Text>
-
-        {isLoadingInterests ? (
-          <View style={styles.inlineLoading}>
-            <ActivityIndicator color={COLORS.primary} />
-            <Text style={styles.inlineLoadingText}>
-              Loading interests...
-            </Text>
-          </View>
-        ) : interestError ? (
-          <View>
-            <View style={styles.errorBox}>
-              <Ionicons
-                name="alert-circle-outline"
-                size={18}
-                color={COLORS.errorText}
-              />
-              <Text accessibilityLiveRegion="polite" style={styles.errorText}>{interestError}</Text>
+        <ProfileRegion area="basics">
+          <View style={styles.avatarSection}>
+            <View style={styles.avatarPreview}>
+              {selectedAvatar?.uri || avatarSignedUrl ? (
+                <Image
+                  source={{
+                    uri: selectedAvatar?.uri ?? avatarSignedUrl ?? "",
+                  }}
+                  style={styles.avatarImage}
+                  contentFit="cover"
+                />
+              ) : isLoadingAvatar ? (
+                <ActivityIndicator color={COLORS.primary} />
+              ) : (
+                <Ionicons
+                  name="person"
+                  size={42}
+                  color={COLORS.mutedText}
+                />
+              )}
             </View>
 
             <Pressable
               accessibilityRole="button"
-              style={styles.retryButton}
+              style={styles.avatarButton}
+              accessibilityLabel="Choose profile photo"
+              accessibilityState={{ disabled: isSubmitting }}
               onPress={() => {
-                void loadInterests();
+                void handleChooseAvatar();
               }}
+              disabled={isSubmitting}
             >
-              <Text style={styles.retryText}>Retry</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <InterestPicker interests={interests} selectedIds={selectedInterestIds}
-            onToggle={toggleInterest} disabled={isSubmitting} />
-        )}
-
-        <Text style={[styles.label, styles.spacedLabel]}>
-          Social profiles
-        </Text>
-
-        <Text style={styles.helperText}>
-          Optional. Choose whether other students can see each account.
-        </Text>
-
-        {isLoadingSocialLinks ? (
-          <View style={styles.inlineLoading}>
-            <ActivityIndicator color={COLORS.primary} />
-            <Text style={styles.inlineLoadingText}>
-              Loading social profiles...
-            </Text>
-          </View>
-        ) : socialLinksError ? (
-          <View>
-            <View style={styles.errorBox}>
               <Ionicons
-                name="alert-circle-outline"
+                name="image-outline"
                 size={18}
-                color={COLORS.errorText}
+                color={COLORS.primary}
               />
-              <Text accessibilityLiveRegion="polite" style={styles.errorText}>
-                {socialLinksError}
+
+              <Text style={styles.avatarButtonText}>
+                {profile?.avatarPath || selectedAvatar
+                  ? "Change profile photo"
+                  : "Choose profile photo"}
+              </Text>
+            </Pressable>
+
+            <Text style={styles.avatarHelperText}>
+              JPEG, PNG, or WebP. Maximum 5 MB.
+            </Text>
+
+            {avatarError ? (
+              <Text style={styles.avatarErrorText}>
+                {avatarError}
+              </Text>
+            ) : null}
+          </View>
+          <Text style={[styles.label, { fontSize: 22, marginBottom: 8 }]}>The basics</Text>
+          <Text style={[styles.helperText, { marginBottom: 18 }]}>Only your display name is required. Add what you’d like other students to know.</Text>
+          <Text style={styles.label}>Display name *</Text>
+
+          <TextInput
+            accessibilityLabel="Display name"
+            style={styles.input}
+            value={displayName}
+            onChangeText={setDisplayName}
+            placeholder="Alex Rivera"
+            placeholderTextColor={COLORS.mutedText}
+            autoCapitalize="words"
+            autoCorrect={false}
+            maxLength={80}
+            editable={!isSubmitting}
+          />
+
+          <Text style={[styles.label, styles.spacedLabel]}>Major (optional)</Text>
+
+          <TextInput
+            accessibilityLabel="Major (optional)"
+            style={styles.input}
+            value={major}
+            onChangeText={setMajor}
+            placeholder="Computing Science"
+            placeholderTextColor={COLORS.mutedText}
+            autoCapitalize="words"
+            maxLength={120}
+            editable={!isSubmitting}
+          />
+
+          <Text style={[styles.label, styles.spacedLabel]}>
+            Year of study (optional)
+          </Text>
+
+          <View nativeID="clu-profile-onboarding-years" style={styles.optionsWrap}>
+            {YEARS.map((year) => {
+              const isSelected = yearOfStudy === year;
+
+              return (
+                <Pressable
+                  key={year}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Year ${year}`}
+                  accessibilityState={{ selected: isSelected, disabled: isSubmitting }}
+                  style={[
+                    styles.optionButton,
+                    isSelected && styles.optionButtonSelected,
+                  ]}
+                  onPress={() =>
+                    setYearOfStudy((current) =>
+                      current === year ? null : year
+                    )
+                  }
+                  disabled={isSubmitting}
+                >
+                  <Text
+                    style={[
+                      styles.optionText,
+                      isSelected && styles.optionTextSelected,
+                    ]}
+                  >
+                    {year}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </ProfileRegion>
+
+        <ProfileRegion area="interests">
+          <Text style={[styles.label, styles.spacedLabel]}>Interests</Text>
+
+          <Text style={styles.helperText}>
+            Find your people through shared hobbies and everyday favorites.
+          </Text>
+
+          {isLoadingInterests ? (
+            <View style={styles.inlineLoading}>
+              <ActivityIndicator color={COLORS.primary} />
+              <Text style={styles.inlineLoadingText}>
+                Loading interests...
+              </Text>
+            </View>
+          ) : interestError ? (
+            <View>
+              <View style={styles.errorBox}>
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={18}
+                  color={COLORS.errorText}
+                />
+                <Text accessibilityLiveRegion="polite" style={styles.errorText}>{interestError}</Text>
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                style={styles.retryButton}
+                onPress={() => {
+                  void loadInterests();
+                }}
+              >
+                <Text style={styles.retryText}>Retry</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <InterestPicker interests={interests} selectedIds={selectedInterestIds}
+              onToggle={toggleInterest} disabled={isSubmitting} />
+          )}
+        </ProfileRegion>
+
+        <ProfileRegion area="social">
+          <Text style={[styles.label, styles.spacedLabel]}>
+            Social profiles
+          </Text>
+
+          <Text style={styles.helperText}>
+            Optional. Choose whether other students can see each account.
+          </Text>
+
+          {isLoadingSocialLinks ? (
+            <View style={styles.inlineLoading}>
+              <ActivityIndicator color={COLORS.primary} />
+              <Text style={styles.inlineLoadingText}>
+                Loading social profiles...
+              </Text>
+            </View>
+          ) : socialLinksError ? (
+            <View>
+              <View style={styles.errorBox}>
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={18}
+                  color={COLORS.errorText}
+                />
+                <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+                  {socialLinksError}
+                </Text>
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                style={styles.retryButton}
+                onPress={() => {
+                  void loadSocialLinks();
+                }}
+              >
+                <Text style={styles.retryText}>Retry</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <Text style={styles.socialLabel}>LinkedIn URL</Text>
+
+              <TextInput
+                accessibilityLabel="LinkedIn URL"
+                style={styles.input}
+                value={linkedinValue}
+                onChangeText={(value) => {
+                  setLinkedinValue(value);
+
+                  if (!value.trim()) {
+                    setLinkedinVisible(false);
+                  }
+                }}
+                placeholder="LinkedIn profile URL"
+                placeholderTextColor={COLORS.mutedText}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                maxLength={255}
+                editable={!isSubmitting}
+              />
+
+              <View style={styles.socialVisibilityRow}>
+                <View style={styles.socialVisibilityText}>
+                  <Text style={styles.socialVisibilityTitle}>
+                    Show my LinkedIn
+                  </Text>
+
+                  <Text style={styles.socialVisibilitySubtitle}>
+                    Visible only when your overall profile is discoverable.
+                  </Text>
+                </View>
+
+                <Switch
+                  accessibilityLabel="Show my LinkedIn"
+                  style={styles.switchControl}
+                  value={
+                    Boolean(linkedinValue.trim()) && linkedinVisible
+                  }
+                  onValueChange={setLinkedinVisible}
+                  disabled={
+                    isSubmitting || !linkedinValue.trim()
+                  }
+                  trackColor={{
+                    false: "#D8D0D1",
+                    true: "#C98B95",
+                  }}
+                  thumbColor={
+                    linkedinVisible
+                      ? COLORS.primary
+                      : "#FFFFFF"
+                  }
+                />
+              </View>
+
+              <Text style={[styles.socialLabel, styles.socialLabelSpaced]}>
+                Instagram username
+              </Text>
+
+              <TextInput
+                accessibilityLabel="Instagram username"
+                style={styles.input}
+                value={instagramValue}
+                onChangeText={(value) => {
+                  setInstagramValue(value);
+
+                  if (!value.trim()) {
+                    setInstagramVisible(false);
+                  }
+                }}
+                placeholder="username"
+                placeholderTextColor={COLORS.mutedText}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={30}
+                editable={!isSubmitting}
+              />
+
+              <View style={styles.socialVisibilityRow}>
+                <View style={styles.socialVisibilityText}>
+                  <Text style={styles.socialVisibilityTitle}>
+                    Show my Instagram
+                  </Text>
+
+                  <Text style={styles.socialVisibilitySubtitle}>
+                    Visible only when your overall profile is discoverable.
+                  </Text>
+                </View>
+
+                <Switch
+                  accessibilityLabel="Show my Instagram"
+                  style={styles.switchControl}
+                  value={
+                    Boolean(instagramValue.trim()) && instagramVisible
+                  }
+                  onValueChange={setInstagramVisible}
+                  disabled={
+                    isSubmitting || !instagramValue.trim()
+                  }
+                  trackColor={{
+                    false: "#D8D0D1",
+                    true: "#C98B95",
+                  }}
+                  thumbColor={
+                    instagramVisible
+                      ? COLORS.primary
+                      : "#FFFFFF"
+                  }
+                />
+              </View>
+            </>
+          )}
+
+          <View style={styles.discoverabilityRow}>
+            <View style={styles.discoverabilityText}>
+              <Text style={styles.discoverabilityTitle}>
+                Show me to other students
+              </Text>
+
+              <Text style={styles.discoverabilitySubtitle}>
+                You can change this setting later.
               </Text>
             </View>
 
+            <Switch
+              accessibilityLabel="Show me to other students"
+              style={styles.switchControl}
+              value={isDiscoverable}
+              onValueChange={setIsDiscoverable}
+              disabled={isSubmitting}
+              trackColor={{
+                false: "#D8D0D1",
+                true: "#C98B95",
+              }}
+              thumbColor={isDiscoverable ? COLORS.primary : "#FFFFFF"}
+            />
+          </View>
+
+          {errorMessage ? (
+            <View style={styles.errorBox}>
+              <Ionicons
+                name="alert-circle-outline"
+                size={18}
+                color={COLORS.errorText}
+              />
+              <Text accessibilityLiveRegion="polite" style={styles.errorText}>{errorMessage}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
-              style={styles.retryButton}
+              accessibilityLabel="Continue"
+              accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
+              style={[
+                styles.primaryButton,
+                isSubmitting && styles.primaryButtonDisabled,
+              ]}
               onPress={() => {
-                void loadSocialLinks();
+                void handleSubmit();
               }}
+              disabled={isSubmitting}
             >
-              <Text style={styles.retryText}>Retry</Text>
+              {isSubmitting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryButtonText}>Continue</Text>
+              )}
             </Pressable>
+            <DeleteAccountButton />
           </View>
-        ) : (
-          <>
-            <Text style={styles.socialLabel}>LinkedIn URL</Text>
+          <LegalLinks disabled={isSubmitting} />
+        </ProfileRegion>
 
-            <TextInput
-              accessibilityLabel="LinkedIn URL"
-              style={styles.input}
-              value={linkedinValue}
-              onChangeText={(value) => {
-                setLinkedinValue(value);
-
-                if (!value.trim()) {
-                  setLinkedinVisible(false);
-                }
-              }}
-              placeholder="LinkedIn profile URL"
-              placeholderTextColor={COLORS.mutedText}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              maxLength={255}
-              editable={!isSubmitting}
-            />
-
-            <View style={styles.socialVisibilityRow}>
-              <View style={styles.socialVisibilityText}>
-                <Text style={styles.socialVisibilityTitle}>
-                  Show my LinkedIn
-                </Text>
-
-                <Text style={styles.socialVisibilitySubtitle}>
-                  Visible only when your overall profile is discoverable.
-                </Text>
-              </View>
-
-              <Switch
-                accessibilityLabel="Show my LinkedIn"
-                style={styles.switchControl}
-                value={
-                  Boolean(linkedinValue.trim()) && linkedinVisible
-                }
-                onValueChange={setLinkedinVisible}
-                disabled={
-                  isSubmitting || !linkedinValue.trim()
-                }
-                trackColor={{
-                  false: "#D8D0D1",
-                  true: "#C98B95",
-                }}
-                thumbColor={
-                  linkedinVisible
-                    ? COLORS.primary
-                    : "#FFFFFF"
-                }
-              />
-            </View>
-
-            <Text style={[styles.socialLabel, styles.socialLabelSpaced]}>
-              Instagram username
-            </Text>
-
-            <TextInput
-              accessibilityLabel="Instagram username"
-              style={styles.input}
-              value={instagramValue}
-              onChangeText={(value) => {
-                setInstagramValue(value);
-
-                if (!value.trim()) {
-                  setInstagramVisible(false);
-                }
-              }}
-              placeholder="username"
-              placeholderTextColor={COLORS.mutedText}
-              autoCapitalize="none"
-              autoCorrect={false}
-              maxLength={30}
-              editable={!isSubmitting}
-            />
-
-            <View style={styles.socialVisibilityRow}>
-              <View style={styles.socialVisibilityText}>
-                <Text style={styles.socialVisibilityTitle}>
-                  Show my Instagram
-                </Text>
-
-                <Text style={styles.socialVisibilitySubtitle}>
-                  Visible only when your overall profile is discoverable.
-                </Text>
-              </View>
-
-              <Switch
-                accessibilityLabel="Show my Instagram"
-                style={styles.switchControl}
-                value={
-                  Boolean(instagramValue.trim()) && instagramVisible
-                }
-                onValueChange={setInstagramVisible}
-                disabled={
-                  isSubmitting || !instagramValue.trim()
-                }
-                trackColor={{
-                  false: "#D8D0D1",
-                  true: "#C98B95",
-                }}
-                thumbColor={
-                  instagramVisible
-                    ? COLORS.primary
-                    : "#FFFFFF"
-                }
-              />
-            </View>
-          </>
-        )}
-
-        <View style={styles.discoverabilityRow}>
-          <View style={styles.discoverabilityText}>
-            <Text style={styles.discoverabilityTitle}>
-              Show me to other students
-            </Text>
-
-            <Text style={styles.discoverabilitySubtitle}>
-              You can change this setting later.
-            </Text>
-          </View>
-
-          <Switch
-            accessibilityLabel="Show me to other students"
-            style={styles.switchControl}
-            value={isDiscoverable}
-            onValueChange={setIsDiscoverable}
-            disabled={isSubmitting}
-            trackColor={{
-              false: "#D8D0D1",
-              true: "#C98B95",
-            }}
-            thumbColor={isDiscoverable ? COLORS.primary : "#FFFFFF"}
-          />
-        </View>
-
-        {errorMessage ? (
-          <View style={styles.errorBox}>
-            <Ionicons
-              name="alert-circle-outline"
-              size={18}
-              color={COLORS.errorText}
-            />
-            <Text accessibilityLiveRegion="polite" style={styles.errorText}>{errorMessage}</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Continue"
-            accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
-            style={[
-              styles.primaryButton,
-              isSubmitting && styles.primaryButtonDisabled,
-            ]}
-            onPress={() => {
-              void handleSubmit();
-            }}
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.primaryButtonText}>Continue</Text>
-            )}
-          </Pressable>
-          <DeleteAccountButton />
-        </View>
-        <LegalLinks disabled={isSubmitting} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

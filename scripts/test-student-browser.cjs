@@ -145,17 +145,17 @@ async function targetFits(page, control, name) {
   assert.ok(box.x >= -1 && box.x + box.width <= 321, name + ' fits at 320px');
 }
 
-async function checkResponsiveCoursePair(page, first, second) {
+async function checkResponsivePair(page, first, second) {
   const original = page.viewportSize();
   try {
     for (const width of [390, 896, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       const [left, right] = await Promise.all([first.boundingBox(), second.boundingBox()]);
-      assert.ok(left && right, 'Both course controls are visible');
+      assert.ok(left && right, 'Both controls are visible');
       if (width < 896) {
-        assert.ok(right.y >= left.y + left.height - 1, 'Course content stacks on phones');
+        assert.ok(right.y >= left.y + left.height - 1, 'Content stacks on phones');
       } else {
-        assert.ok(right.x >= left.x + left.width - 1, 'Course content sits side by side on desktop');
+        assert.ok(right.x >= left.x + left.width - 1, 'Content sits side by side on desktop');
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
@@ -169,7 +169,7 @@ async function checkStudentScreens(page, origin, code) {
   await page.getByRole('tab', { name: 'Courses', exact: true }).click();
   const reviews = page.getByRole('button', { name: new RegExp('^Read reviews for ' + code + ',') });
   await reviews.waitFor();
-  await checkResponsiveCoursePair(page, page.getByRole('button', { name: 'Browse course reviews' }),
+  await checkResponsivePair(page, page.getByRole('button', { name: 'Browse course reviews' }),
     page.getByRole('textbox', { name: 'Search your courses' }));
   for (const control of [reviews, page.getByRole('button', { name: 'Find classmates in ' + code, exact: true }),
     page.getByRole('button', { name: 'Remove ' + code, exact: true }), page.getByRole('button', { name: 'Add a course', exact: true })]) {
@@ -177,7 +177,7 @@ async function checkStudentScreens(page, origin, code) {
   }
   await reviews.click();
   await page.getByText('Reviews from all terms', { exact: true }).waitFor();
-  await checkResponsiveCoursePair(page, page.getByRole('heading', { name: 'At a glance' }),
+  await checkResponsivePair(page, page.getByRole('heading', { name: 'At a glance' }),
     page.getByTestId('grade-distribution'));
   const writeReview = page.getByRole('button', { name: 'Write a review', exact: true });
   await targetFits(page, writeReview, 'Write a review');
@@ -188,9 +188,12 @@ async function checkStudentScreens(page, origin, code) {
   await page.getByRole('button', { name: 'Back to courses', exact: true }).click();
   await page.getByRole('tab', { name: 'Profile', exact: true }).click();
   const edit = page.getByRole('button', { name: 'Edit profile', exact: true });
+  await checkResponsivePair(page, page.getByText('Your points', { exact: true }),
+    page.getByRole('heading', { name: 'Your account' }));
   await targetFits(page, edit, 'Edit profile');
   await edit.click();
   const major = page.getByRole('textbox', { name: 'Major (optional)', exact: true });
+  await checkResponsivePair(page, major, page.getByLabel('Search interests', { exact: true }));
   await major.fill('Computing Science and Interactive Arts');
   await targetFits(page, page.getByRole('button', { name: 'Save Changes', exact: true }), 'Save profile');
   await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
@@ -208,7 +211,7 @@ async function checkCourseReviewBack(page, origin) {
   const back = page.getByRole('button', { name: 'Back', exact: true });
   await page.goto(origin + '/courses/review-directory');
   await search.waitFor();
-  await checkResponsiveCoursePair(page, search, page.locator('#clu-directory-results'));
+  await checkResponsivePair(page, search, page.locator('#clu-directory-results'));
   await back.click();
   await page.getByRole('tab', { name: 'Home', selected: true }).waitFor();
 
@@ -311,6 +314,8 @@ async function run() {
     await targetFits(helper.page, helper.page.getByLabel("View " + poster.name + "'s profile", { exact: true }), 'Classmate profile');
     await helper.page.getByLabel("View " + poster.name + "'s profile", { exact: true }).click();
     await helper.page.waitForURL(/\/students\//);
+    await checkResponsivePair(helper.page, helper.page.getByRole('button', { name: 'Report student', exact: true }),
+      helper.page.getByText('Student Details', { exact: true }));
     const sharedProfile = helper.page.url();
     await openRoute(helper.page, origin + '/profile');
     await helper.page.getByRole('button', { name: 'Log Out', exact: true }).click();

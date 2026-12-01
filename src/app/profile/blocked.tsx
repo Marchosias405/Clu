@@ -62,14 +62,14 @@ function BlockedStudents({ userId }: { userId: string }) {
     return () => subscription.remove();
   }, [load]);
   return <View style={styles.page}>
-    <ScreenHeader>
+    <ScreenHeader rowID="clu-profile-header-blocked">
       <Pressable accessibilityRole="button" accessibilityLabel="Back from blocked students" style={styles.back}
         onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/profile')}>
         <Ionicons name="arrow-back" size={24} color="white" />
       </Pressable>
       <Text style={styles.header}>Blocked students</Text>
     </ScreenHeader>
-    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(24, insets.bottom + 20) }]}>
+    <ScrollView nativeID="clu-profile-scroll-blocked" contentContainerStyle={[styles.content, { paddingBottom: Math.max(24, insets.bottom + 20) }]}>
       <Text style={styles.body}>Blocking stops new messages and offers between you. Jobs and points stay unchanged.</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Refresh blocked students" style={styles.button}
         disabled={loading} accessibilityState={{ disabled: loading, busy: loading }} onPress={() => void load()}>

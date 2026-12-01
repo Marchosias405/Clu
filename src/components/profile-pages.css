@@ -1,0 +1,130 @@
+.clu-profile-region { display: contents; }
+
+@media (min-width: 56rem) {
+  [id^="clu-profile-scroll-"] {
+    --profile-gap: clamp(1rem, 2.2vw, 1.75rem);
+    --profile-pad: clamp(1.25rem, 2.4vw, 2rem);
+    --profile-rule: #ded6d5;
+    background: #f7f5f3;
+  }
+
+  [id^="clu-profile-header-"] {
+    width: 100%;
+    max-width: 68rem;
+    margin-inline: auto;
+  }
+
+  #clu-profile-header-legal { max-width: 42.5rem; }
+  #clu-profile-header-blocked { max-width: 46rem; }
+
+  #clu-profile-edit {
+    flex-direction: row;
+    gap: 0.5rem;
+    padding-inline: 1rem;
+    border: 1px solid #ffffff70;
+    border-radius: 0.75rem;
+    color: white;
+    font: 700 1rem system-ui, sans-serif;
+  }
+  #clu-profile-edit::after { content: attr(aria-label); }
+  #clu-profile-edit:hover { background-color: #ffffff18; }
+
+  [id^="clu-profile-scroll-"] > div {
+    box-sizing: border-box;
+    width: calc(100% - 3rem);
+    max-width: 68rem;
+    margin-inline: auto;
+    padding: clamp(1.5rem, 3vw, 2.5rem) 0 3rem;
+    overflow-wrap: anywhere;
+  }
+
+  #clu-profile-scroll-own > div, #clu-profile-scroll-student > div,
+  #clu-profile-scroll-settings > div, #clu-profile-scroll-onboarding > div {
+    display: grid;
+    align-items: start;
+    align-content: start;
+    gap: var(--profile-gap);
+  }
+
+  #clu-profile-scroll-own > div { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  #clu-profile-scroll-student > div { grid-template-columns: minmax(16rem, 0.8fr) minmax(0, 1.5fr); }
+
+  .clu-profile-region {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .clu-profile-overview, .clu-profile-account, .clu-profile-student, .clu-profile-details {
+    gap: 1rem;
+  }
+
+  .clu-profile-overview > div, .clu-profile-account > div,
+  .clu-profile-student > div, .clu-profile-details > div,
+  .clu-profile-basics, .clu-profile-social, .clu-profile-interests {
+    box-sizing: border-box;
+    min-width: 0;
+    margin-block: 0;
+    padding: var(--profile-pad);
+    border: 1px solid var(--profile-rule);
+    border-radius: 1rem;
+    background-color: white;
+  }
+
+  #clu-profile-identity {
+    border-top: 3px solid #9b1c31;
+    background-color: #fffafb;
+  }
+
+  #clu-profile-scroll-settings > div, #clu-profile-scroll-onboarding > div {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
+    grid-template-areas: "basics interests" "social interests";
+    grid-template-rows: max-content 1fr;
+  }
+
+  #clu-profile-scroll-onboarding > div {
+    grid-template-areas: "intro intro" "basics interests" "social interests";
+    grid-template-rows: auto max-content 1fr;
+  }
+
+  .clu-profile-intro { grid-area: intro; align-items: center; }
+  .clu-profile-intro > :last-child { margin-bottom: 0; }
+  .clu-profile-basics { grid-area: basics; }
+  .clu-profile-interests { grid-area: interests; }
+  .clu-profile-social { grid-area: social; }
+  #clu-profile-edit-years, #clu-profile-onboarding-years {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .clu-profile-interests > :first-child, .clu-profile-social > :first-child {
+    margin-top: 0;
+    font-size: 1.375rem;
+  }
+
+  #clu-profile-interest-categories > div {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  #clu-profile-scroll-blocked > div, #clu-profile-scroll-appeals > div,
+  #clu-profile-scroll-deletion > div {
+    max-width: 46rem;
+    margin-block: var(--profile-pad);
+    padding: var(--profile-pad);
+    border: 1px solid var(--profile-rule);
+    border-radius: 1rem;
+    background: white;
+  }
+
+  #clu-profile-scroll-state > div { max-width: 40rem; }
+  #clu-profile-scroll-blocked > div > [role="button"],
+  #clu-profile-scroll-appeals > div > [role="button"] {
+    align-self: flex-start;
+    min-width: 7rem;
+  }
+  [id^="clu-profile-scroll-"] :focus-visible, [id^="clu-profile-header-"] :focus-visible {
+    outline: 3px solid #9b1c31;
+    outline-offset: 2px;
+  }
+  [id^="clu-profile-header-"] :focus-visible { outline-color: white; }
+}
