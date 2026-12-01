@@ -58,6 +58,7 @@ function harness(options = {}) {
       FlatList: 'FlatList', Pressable: 'Pressable', RefreshControl: 'RefreshControl', StyleSheet: { create: value => value }, Text: 'Text', View: 'View' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
     '../components/ScreenHeader': { __esModule: true, default: 'ScreenHeader' },
+    '../components/NotificationLayout': { NotificationPage: 'View' },
     '../context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '../context/NotificationsContext': { useNotifications: () => ({ refreshUnread: async () => { calls.push(['badge']); },
       subscribeNotifications: listener => { changed = listener; return () => {}; } }) },

@@ -201,7 +201,9 @@ async function checkStudentScreens(page, origin, code) {
   await page.getByRole('button', { name: 'Back from Edit Profile', exact: true }).click();
   await edit.waitFor();
   await openRoute(page, origin + '/notification-preferences');
-  await page.getByRole('switch', { name: 'Allow push notifications', exact: true }).waitFor();
+  const pushSwitch = page.getByRole('switch', { name: 'Allow push notifications', exact: true });
+  await pushSwitch.waitFor();
+  await checkResponsivePair(page, page.getByRole('heading', { name: 'Alerts outside the app' }), pushSwitch);
   await targetFits(page, page.getByRole('button', { name: 'Back', exact: true }), 'Push settings Back');
   await openRoute(page, origin);
 }
@@ -379,7 +381,9 @@ async function run() {
     await openRoute(poster.page, origin);
     await poster.page.getByRole('tab', { name: 'Messages, 1 unread messages', exact: true }).waitFor();
     await poster.page.getByRole('button', { name: /^Notifications,/ }).click();
-    await poster.page.getByRole('button', { name: /^New message\./ }).click();
+    const messageNotice = poster.page.getByRole('button', { name: /^New message\./ });
+    await checkResponsivePair(poster.page, messageNotice.getByTestId('notification-title'), messageNotice.getByTestId('notification-time'));
+    await messageNotice.click();
     await poster.page.getByText(body, { exact: true }).waitFor();
     console.log('PASS the notification opens the conversation containing the new message');
 
