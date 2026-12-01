@@ -173,6 +173,7 @@ function feedScreen() {
     },
   };
   const modules = {
+    '@/components/RequestLayout': { __esModule: true, default: "View" },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     react,
     'react-native': {

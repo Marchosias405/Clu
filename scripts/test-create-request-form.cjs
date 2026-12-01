@@ -83,6 +83,7 @@ function makeForm(save = async () => 'created-id', {
     },
   };
   const mocks = {
+    '@/components/RequestLayout': { __esModule: true, default: "View" },
     '@/components/motion': require('./motion-test-mock.cjs'),
     react,
     'react-native': {

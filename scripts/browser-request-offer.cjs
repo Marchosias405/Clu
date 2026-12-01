@@ -11,6 +11,22 @@ async function checkVisibleBounds(locator, screenWidth, minimumHeight = 0) {
     'Text should wrap without being cut off');
 }
 
+async function checkRequestColumns(page, first, second) {
+  const original = page.viewportSize();
+  try {
+    for (const width of [390, 896, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const [a, b] = await Promise.all([first.boundingBox(), second.boundingBox()]);
+      assert.ok(a && b, 'Both request controls are present');
+      if (width < 896) assert.ok(b.y >= a.y + a.height - 1, 'Request controls stack on phones');
+      else assert.ok(b.x >= a.x + a.width - 1, 'Request controls sit beside each other on desktop');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+  } finally {
+    await page.setViewportSize(original);
+  }
+}
+
 async function checkRequestOffer(poster, helper, title) {
   const origin = new URL(poster.url()).origin;
   await poster.getByText('Requests', { exact: true }).click();
@@ -27,6 +43,7 @@ async function checkRequestOffer(poster, helper, title) {
   const roomInput = poster.getByLabel('Room or specific location', { exact: true });
   const campus = poster.getByRole('button', { name: 'Campus, Burnaby', exact: true });
   const originalViewport = poster.viewportSize();
+  await checkRequestColumns(poster, titleInput, poster.getByLabel('Description', { exact: true }));
   await poster.getByRole('button', { name: 'Post Request', exact: true }).click();
   await poster.getByRole('alert').filter({ hasText: /title/i }).waitFor();
   await titleInput.fill(title);
@@ -66,6 +83,17 @@ async function checkRequestOffer(poster, helper, title) {
   await helper.setViewportSize({ width: 320, height: originalViewport.height });
   await helper.getByText('Requests', { exact: true }).click();
   const viewRequest = helper.getByRole('button', { name: 'View ' + title, exact: true });
+  await viewRequest.waitFor();
+  await checkRequestColumns(helper, helper.getByRole('button', { name: 'My offers', exact: true }), viewRequest);
+  await helper.setViewportSize({ width: 896, height: originalViewport.height });
+  const categories = helper.locator('#clu-request-categories');
+  const categoryBounds = await categories.boundingBox();
+  for (const category of await categories.getByRole('tab').all()) {
+    const bounds = await category.boundingBox();
+    assert.ok(bounds.x >= categoryBounds.x && bounds.x + bounds.width <= categoryBounds.x + categoryBounds.width + 1,
+      'Every desktop category is available without horizontal scrolling');
+  }
+  await helper.setViewportSize({ width: 320, height: originalViewport.height });
   await checkVisibleBounds(viewRequest, 320, 48);
   await checkVisibleBounds(helper.getByRole('button', { name: 'My offers', exact: true }), 320, 48);
   const requestQuery = '**/rest/v1/requests?*';
@@ -90,6 +118,7 @@ async function checkRequestOffer(poster, helper, title) {
   const note = 'I can help with these derivatives.';
   await helper.getByLabel('Optional offer message').fill(note);
   const offer = helper.getByRole('button', { name: 'Offer Help', exact: true });
+  await checkRequestColumns(helper, helper.getByText(title, { exact: true }).filter({ visible: true }), offer);
   for (const accept of [false, true]) {
     await Promise.all([
       helper.waitForEvent('dialog', { timeout: 10000 }).then(async dialog => {
@@ -106,6 +135,13 @@ async function checkRequestOffer(poster, helper, title) {
     }
   }
   await helper.getByText('Pending', { exact: true }).waitFor({ state: 'visible' });
+  await helper.getByRole('button', { name: 'Back', exact: true }).click();
+  await helper.getByRole('button', { name: 'My offers', exact: true }).click();
+  const refreshOffers = helper.getByRole('button', { name: 'Refresh offers', exact: true });
+  await refreshOffers.waitFor();
+  await checkRequestColumns(helper, helper.getByRole('heading', { name: 'My offers', exact: true }), refreshOffers);
+  await helper.getByRole('button', { name: 'View request', exact: true }).click();
+  await helper.waitForURL(url => url.pathname === requestPath);
   await openRoute(poster, origin + '/');
   await poster.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click();
   await poster.getByRole('button', { name: /^New offer to help\./ }).first().click();

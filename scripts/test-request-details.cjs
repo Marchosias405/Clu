@@ -58,6 +58,7 @@ function screen({ userId = 'owner', requestId = 'r1' } = {}) {
     return new Promise((resolve, reject) => { list.push({ kind, args, resolve, reject }); });
   }
   const modules = {
+    '@/components/RequestLayout': { __esModule: true, default: "View" },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '../../lib/useDirectAdmin': { useDirectAdmin: () => ({ allowed: false, open() {} }) },
     react,

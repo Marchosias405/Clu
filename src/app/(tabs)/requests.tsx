@@ -10,6 +10,7 @@ import {
   Text,
   View,
 } from "react-native";
+import RequestLayout from "@/components/RequestLayout";
 import ScreenHeader from "../../components/ScreenHeader";
 import NotificationBell from "../../components/NotificationBell";
 import { useAuth } from "../../context/AuthContext";
@@ -135,220 +136,221 @@ export default function RequestsFeedScreen() {
 
   return (
     <View style={styles.safeArea}>
-      <View style={styles.screen}>
-        <ScreenHeader>
+      <View nativeID="clu-request-page-feed" style={styles.screen}>
+        <ScreenHeader rowID="clu-request-header-feed">
           <Text style={styles.headerTitle}>Requests</Text>
 
           <NotificationBell />
         </ScreenHeader>
 
         <ScrollView
+          nativeID="clu-request-scroll-feed"
           refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void fetchPage(); }} />}
           style={styles.scrollView}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.feedTabs}>
-            <Pressable
-              accessibilityRole="tab"
-              accessibilityState={{ selected: !mine }}
-              style={[styles.feedTab, !mine && styles.activeFilterPill]}
-              onPress={() => setMine(false)}
-            >
-              <Text style={[styles.filterText, !mine && styles.activeFilterText]}>Campus feed</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="tab"
-              accessibilityState={{ selected: mine }}
-              style={[styles.feedTab, mine && styles.activeFilterPill]}
-              onPress={() => setMine(true)}
-            >
-              <Text style={[styles.filterText, mine && styles.activeFilterText]}>My requests</Text>
-            </Pressable>
-          </View>
-          {mine && (
-            <View>
-            <Text style={styles.feedDescription}>
-              Open and accepted requests count toward your limit of 3. You can archive expired, cancelled, or completed requests from their details.
-            </Text>
+          <RequestLayout area="filters">
             <View style={styles.feedTabs}>
-              <Pressable accessibilityRole="tab" accessibilityState={{ selected: !archived }} style={[styles.feedTab, !archived && styles.activeFilterPill]} onPress={() => setArchived(false)}>
-                <Text style={[styles.filterText, !archived && styles.activeFilterText]}>Unarchived</Text>
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: !mine }}
+                style={[styles.feedTab, !mine && styles.activeFilterPill]}
+                onPress={() => setMine(false)}
+              >
+                <Text style={[styles.filterText, !mine && styles.activeFilterText]}>Campus feed</Text>
               </Pressable>
-              <Pressable accessibilityRole="tab" accessibilityState={{ selected: archived }} style={[styles.feedTab, archived && styles.activeFilterPill]} onPress={() => setArchived(true)}>
-                <Text style={[styles.filterText, archived && styles.activeFilterText]}>Archived</Text>
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: mine }}
+                style={[styles.feedTab, mine && styles.activeFilterPill]}
+                onPress={() => setMine(true)}
+              >
+                <Text style={[styles.filterText, mine && styles.activeFilterText]}>My requests</Text>
               </Pressable>
             </View>
-            </View>
-          )}
-          <Pressable accessibilityRole="button" style={[styles.filterPill, styles.feedToggle]} onPress={() => router.push('/requests/offers')}>
-            <Text style={styles.filterText}>My offers</Text>
-          </Pressable>
-          {!!error && <Pressable accessibilityRole="button" accessibilityLabel="Retry requests" style={styles.retryButton} onPress={() => { void fetchPage(); }}><Text accessibilityRole="alert" style={styles.retryText}>{error} Tap to retry.</Text></Pressable>}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filtersRow}
-          >
-            {filters.map((filter) => {
-              const isActive = selectedFilter === filter;
-              const label = filter === "ALL" ? "All" : filter;
-
-              return (
-                <Pressable
-                  key={filter}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: isActive }}
-                  style={[
-                    styles.filterPill,
-                    isActive && styles.activeFilterPill,
-                  ]}
-                  onPress={() => handleFilterChange(filter)}
-                >
-                  <Text
-                    style={[
-                      styles.filterText,
-                      isActive && styles.activeFilterText,
-                    ]}
-                  >
-                    {label}
-                  </Text>
+            {mine && (
+              <View>
+              <Text style={styles.feedDescription}>
+                Open and accepted requests count toward your limit of 3. You can archive expired, cancelled, or completed requests from their details.
+              </Text>
+              <View style={styles.feedTabs}>
+                <Pressable accessibilityRole="tab" accessibilityState={{ selected: !archived }} style={[styles.feedTab, !archived && styles.activeFilterPill]} onPress={() => setArchived(false)}>
+                  <Text style={[styles.filterText, !archived && styles.activeFilterText]}>Unarchived</Text>
                 </Pressable>
-              );
-            })}
-          </ScrollView>
-
-
-
-
-          <View style={styles.requestList}>
-            {loading && visibleRequests.length === 0 && !error && <LoadingSkeleton variant="requests" label="Loading requests…" />}
-            {visibleRequests.length === 0 && !loading && !error ? (
-              <View style={styles.emptyState}>
-                <View style={styles.emptyStateIcon}>
-                  <Ionicons
-                    name="document-text-outline"
-                    size={34}
-                    color={COLORS.primary}
-                  />
-                </View>
-
-                <Text style={styles.emptyStateTitle}>
-                  {mine && archived ? 'No archived requests' : 'No requests found'}
-                </Text>
-
-                <Text style={styles.emptyStateText}>
-                  {mine && archived ? 'Archived requests will appear here. Open one to restore it to your list.' : 'There are currently no requests in this category.'}
-                </Text>
-
-                <Pressable
-                  style={styles.emptyStateButton}
-                  onPress={handleCreateRequest}
-                >
-                  <Ionicons
-                    name="add"
-                    size={19}
-                    color={COLORS.cardWhite}
-                  />
-
-                  <Text style={styles.emptyStateButtonText}>
-                    Create Request
-                  </Text>
+                <Pressable accessibilityRole="tab" accessibilityState={{ selected: archived }} style={[styles.feedTab, archived && styles.activeFilterPill]} onPress={() => setArchived(true)}>
+                  <Text style={[styles.filterText, archived && styles.activeFilterText]}>Archived</Text>
                 </Pressable>
               </View>
-            ) : (
-              visibleRequests.map((item) => (
-                <Pressable
-                  key={item.id}
-                  style={styles.requestCard}
-                  onPress={() => handleOpenRequest(item.id)}
-                >
-                  <View style={styles.cardTopRow}>
-                    <View style={styles.badgesRow}>
-                      <View style={styles.categoryBadge}>
-                        <Text style={styles.categoryBadgeText}>
-                          {item.category}
-                        </Text>
-                      </View>
+              </View>
+            )}
+            <Pressable accessibilityRole="button" style={[styles.filterPill, styles.feedToggle]} onPress={() => router.push('/requests/offers')}>
+              <Text style={styles.filterText}>My offers</Text>
+            </Pressable>
+            {!!error && <Pressable accessibilityRole="button" accessibilityLabel="Retry requests" style={styles.retryButton} onPress={() => { void fetchPage(); }}><Text accessibilityRole="alert" style={styles.retryText}>{error} Tap to retry.</Text></Pressable>}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              nativeID="clu-request-categories"
+              contentContainerStyle={styles.filtersRow}
+            >
+              {filters.map((filter) => {
+                const isActive = selectedFilter === filter;
+                const label = filter === "ALL" ? "All" : filter;
 
-                      {item.secondaryCategory && (
+                return (
+                  <Pressable
+                    key={filter}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: isActive }}
+                    style={[
+                      styles.filterPill,
+                      isActive && styles.activeFilterPill,
+                    ]}
+                    onPress={() => handleFilterChange(filter)}
+                  >
+                    <Text
+                      style={[
+                        styles.filterText,
+                        isActive && styles.activeFilterText,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </RequestLayout>
+          <RequestLayout area="results">
+            <View nativeID={visibleRequests.length ? "clu-request-cards" : "clu-request-feed-state"} style={styles.requestList}>
+              {loading && visibleRequests.length === 0 && !error && <LoadingSkeleton variant="requests" label="Loading requests…" />}
+              {visibleRequests.length === 0 && !loading && !error ? (
+                <View style={styles.emptyState}>
+                  <View style={styles.emptyStateIcon}>
+                    <Ionicons
+                      name="document-text-outline"
+                      size={34}
+                      color={COLORS.primary}
+                    />
+                  </View>
+
+                  <Text style={styles.emptyStateTitle}>
+                    {mine && archived ? 'No archived requests' : 'No requests found'}
+                  </Text>
+
+                  <Text style={styles.emptyStateText}>
+                    {mine && archived ? 'Archived requests will appear here. Open one to restore it to your list.' : 'There are currently no requests in this category.'}
+                  </Text>
+
+                  <Pressable
+                    style={styles.emptyStateButton}
+                    onPress={handleCreateRequest}
+                  >
+                    <Ionicons
+                      name="add"
+                      size={19}
+                      color={COLORS.cardWhite}
+                    />
+
+                    <Text style={styles.emptyStateButtonText}>
+                      Create Request
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : (
+                visibleRequests.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    style={styles.requestCard}
+                    onPress={() => handleOpenRequest(item.id)}
+                  >
+                    <View style={styles.cardTopRow}>
+                      <View style={styles.badgesRow}>
                         <View style={styles.categoryBadge}>
                           <Text style={styles.categoryBadgeText}>
-                            ! {item.secondaryCategory}
+                            {item.category}
                           </Text>
                         </View>
-                      )}
 
-                      {mine && (
-                        <View style={styles.statusBadge}>
-                          <Text style={styles.statusBadgeText}>
-                            {statusLabels[item.status ?? "open"]}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
+                        {item.secondaryCategory && (
+                          <View style={styles.categoryBadge}>
+                            <Text style={styles.categoryBadgeText}>
+                              ! {item.secondaryCategory}
+                            </Text>
+                          </View>
+                        )}
 
-                    <Text style={styles.pointsText}>
-                      {item.points} pts
-                    </Text>
-                  </View>
-
-                  <Text style={styles.requestTitle} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-
-                  <Text
-                    style={styles.requestDescription}
-                    numberOfLines={2}
-                  >
-                    {item.description}
-                  </Text>
-
-                  <View style={styles.cardBottomRow}>
-                    <View style={styles.metaRow}>
-                      <View style={styles.metaItem}>
-                        <Ionicons
-                          name="location-sharp"
-                          size={14}
-                          color="#747474"
-                        />
-
-                        <Text style={styles.metaText}>
-                          {item.location}
-                        </Text>
+                        {mine && (
+                          <View style={styles.statusBadge}>
+                            <Text style={styles.statusBadgeText}>
+                              {statusLabels[item.status ?? "open"]}
+                            </Text>
+                          </View>
+                        )}
                       </View>
 
-                      <View style={styles.metaItem}>
-                        <Ionicons
-                          name="time"
-                          size={14}
-                          color="#747474"
-                        />
-
-                        <Text style={styles.metaText}>
-                          {item.timeLabel}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <Pressable
-                      style={styles.offerButton}
-                      onPress={(event) => {
-                        event.stopPropagation();
-                        handleOfferHelp(item.id);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={`View ${item.title}`}
-                    >
-                      <Text style={styles.offerButtonText}>
-                        View Details
+                      <Text style={styles.pointsText}>
+                        {item.points} pts
                       </Text>
-                    </Pressable>
-                  </View>
-                </Pressable>
-              ))
-            )}
-          </View>
+                    </View>
+
+                    <Text style={styles.requestTitle} numberOfLines={1}>
+                      {item.title}
+                    </Text>
+
+                    <Text
+                      style={styles.requestDescription}
+                      numberOfLines={2}
+                    >
+                      {item.description}
+                    </Text>
+
+                    <View style={styles.cardBottomRow}>
+                      <View style={styles.metaRow}>
+                        <View style={styles.metaItem}>
+                          <Ionicons
+                            name="location-sharp"
+                            size={14}
+                            color="#747474"
+                          />
+
+                          <Text style={styles.metaText}>
+                            {item.location}
+                          </Text>
+                        </View>
+
+                        <View style={styles.metaItem}>
+                          <Ionicons
+                            name="time"
+                            size={14}
+                            color="#747474"
+                          />
+
+                          <Text style={styles.metaText}>
+                            {item.timeLabel}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Pressable
+                        style={styles.offerButton}
+                        onPress={(event) => {
+                          event.stopPropagation();
+                          handleOfferHelp(item.id);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`View ${item.title}`}
+                      >
+                        <Text style={styles.offerButtonText}>
+                          View Details
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </Pressable>
+                ))
+              )}
+            </View>
 
 
 
@@ -360,11 +362,13 @@ export default function RequestsFeedScreen() {
 
 
 
-          {hasMore && <Pressable disabled={loading} style={styles.emptyStateButton} onPress={() => { void fetchPage(true); }}><Text style={styles.emptyStateButtonText}>Load more</Text></Pressable>}
+            {hasMore && <Pressable accessibilityRole="button" disabled={loading} style={styles.emptyStateButton} onPress={() => { void fetchPage(true); }}><Text style={styles.emptyStateButtonText}>Load more</Text></Pressable>}
+          </RequestLayout>
         </ScrollView>
 
-        <Pressable accessibilityRole="button" accessibilityLabel="Post a request" style={styles.fab} onPress={handleCreateRequest}>
+        <Pressable nativeID="clu-request-post" accessibilityRole="button" accessibilityLabel="Post a request" style={styles.fab} onPress={handleCreateRequest}>
           <Ionicons name="add" size={28} color={COLORS.cardWhite} />
+          <Text nativeID="clu-request-post-label" style={styles.desktopPostLabel}>Post a request</Text>
         </Pressable>
       </View>
     </View>
@@ -672,6 +676,7 @@ const styles = StyleSheet.create({
     color: COLORS.cardWhite,
   },
 
+  desktopPostLabel: { display: "none", color: COLORS.cardWhite, fontSize: 15, fontWeight: "700" },
   fab: {
     position: "absolute",
     right: 20,

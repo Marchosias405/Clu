@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { useAuth } from "../../context/AuthContext";
 import { loadRequest, requestError } from "../../lib/requests";
+import RequestLayout from "@/components/RequestLayout";
 import ScreenHeader from "../../components/ScreenHeader";
 import { useRequests } from "../../context/RequestsContext";
 import type { CampusRequest } from "../../types";
@@ -663,8 +664,8 @@ const formatCalendarMonthLabel = (date: Date) => {
 
   return (
     <View style={styles.safeArea}>
-      <View style={styles.screen}>
-        <ScreenHeader>
+      <View nativeID="clu-request-page-form" style={styles.screen}>
+        <ScreenHeader rowID="clu-request-header-form">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back"
@@ -687,6 +688,7 @@ const formatCalendarMonthLabel = (date: Date) => {
           keyboardVerticalOffset={0}
         >
           <ScrollView
+            nativeID="clu-request-scroll-form"
             style={styles.scrollView}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
@@ -695,14 +697,15 @@ const formatCalendarMonthLabel = (date: Date) => {
               Platform.OS === "ios" ? "interactive" : "on-drag"
             }
           >
-          <View pointerEvents={editReady && submissionState === "idle" ? "auto" : "none"}
+          <View nativeID="clu-request-form" pointerEvents={editReady && submissionState === "idle" ? "auto" : "none"}
             importantForAccessibility={editReady ? "auto" : "no-hide-descendants"}
             accessibilityElementsHidden={!editReady}>
-          <Text style={styles.sectionTitle}>Request Type</Text>
+          <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>Request Type</Text>
 
           <ScrollView
             horizontal
             accessibilityRole="radiogroup"
+            nativeID="clu-request-types"
             accessibilityLabel="Request type"
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.requestTypesRow}
@@ -743,565 +746,550 @@ const formatCalendarMonthLabel = (date: Date) => {
             })}
           </ScrollView>
 
-          <View style={styles.formGroup}>
-            <Text style={styles.inputLabel}>Request Title</Text>
-            <TextInput
-              value={requestTitle}
-              onChangeText={value => handleTextFieldChange("requestTitle", value)}
-              accessibilityLabel="Request title"
-              placeholder="e.g., Coffee delivery"
-              placeholderTextColor={COLORS.inactiveGray}
-              style={[
-                styles.textInput,
-                invalidField === "requestTitle" && styles.invalidInput,
-              ]}
-            />
-          </View>
-
-          <View style={styles.twoColumnRow}>
-
-
-
-
-
-
-
-            <View style={fieldColumn}>
-              <Text style={styles.inputLabel}>Campus</Text>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Campus, ${campus}`}
-                aria-expanded={showCampusOptions}
-                style={[
-                  styles.selectorInput,
-                  invalidField === "campus" && styles.invalidInput,
-                ]}
-                onPress={handleToggleCampusOptions}
-              >
-                <Text style={styles.selectorText}>{campus}</Text>
-
-                <Ionicons
-                  name={showCampusOptions ? "chevron-up" : "chevron-down"}
-                  size={18}
-                  color={COLORS.inactiveGray}
-                />
-              </Pressable>
-
-              {showCampusOptions && (
-                <View accessibilityRole="radiogroup" accessibilityLabel="Campus options" style={styles.campusOptionsCard}>
-                  {campusOptions.map((campusOption) => {
-                    const isSelected = campus === campusOption;
-
-                    return (
-                      <Pressable
-                        key={campusOption}
-                        accessibilityRole="radio"
-                        accessibilityLabel={campusOption}
-                        aria-checked={isSelected}
-                        style={[
-                          styles.campusOption,
-                          isSelected && styles.selectedCampusOption,
-                        ]}
-                        onPress={() => handleCampusSelect(campusOption)}
-                      >
-                        <Text
-                          style={[
-                            styles.campusOptionText,
-                            isSelected && styles.selectedCampusOptionText,
-                          ]}
-                        >
-                          {campusOption}
-                        </Text>
-
-                        {isSelected && (
-                          <Ionicons
-                            name="checkmark"
-                            size={18}
-                            color={COLORS.primary}
-                          />
-                        )}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              )}
-            </View>
-
-
-
-
-
-
-
-
-
-
-
-            <View style={fieldColumn}>
-              <Text style={styles.inputLabel}>Room/Specific Location</Text>
-
+          <RequestLayout area="form-main">
+            <View style={styles.formGroup}>
+              <Text style={styles.inputLabel}>Request Title</Text>
               <TextInput
-                value={roomLocation}
-                onChangeText={value => handleTextFieldChange("roomLocation", value)}
-                accessibilityLabel="Room or specific location"
-                placeholder="e.g., 3002"
+                value={requestTitle}
+                onChangeText={value => handleTextFieldChange("requestTitle", value)}
+                accessibilityLabel="Request title"
+                placeholder="e.g., Coffee delivery"
                 placeholderTextColor={COLORS.inactiveGray}
                 style={[
                   styles.textInput,
-                  invalidField === "roomLocation" && styles.invalidInput,
+                  invalidField === "requestTitle" && styles.invalidInput,
                 ]}
               />
             </View>
-          </View>
+
+            <View style={styles.twoColumnRow}>
 
 
 
 
 
-          {(selectedRequestType === "Delivery" ||
-            selectedRequestType === "Pickup") && (
-            <View style={styles.detailsCard}>
-              <View style={styles.detailsHeader}>
-                <Ionicons
-                  name="information-circle"
-                  size={18}
-                  color={COLORS.primary}
-                />
 
-                <Text style={styles.detailsTitle}>
-                  {selectedRequestType === "Delivery"
-                    ? "Delivery Details"
-                    : "Pickup Details"}
-                </Text>
-              </View>
 
-              <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Pickup Location</Text>
+              <View style={fieldColumn}>
+                <Text style={styles.inputLabel}>Campus</Text>
 
-                <View
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Campus, ${campus}`}
+                  aria-expanded={showCampusOptions}
                   style={[
-                    styles.iconInputWrap,
-                    invalidField === "pickupLocation" && styles.invalidInput,
+                    styles.selectorInput,
+                    invalidField === "campus" && styles.invalidInput,
                   ]}
+                  onPress={handleToggleCampusOptions}
                 >
+                  <Text style={styles.selectorText}>{campus}</Text>
+
                   <Ionicons
-                    name="location-sharp"
-                    size={20}
-                    color={COLORS.mutedText}
-                    style={styles.inputLeftIcon}
+                    name={showCampusOptions ? "chevron-up" : "chevron-down"}
+                    size={18}
+                    color={COLORS.inactiveGray}
                   />
+                </Pressable>
 
-                  <TextInput
-                    accessibilityLabel="Pickup location"
-                    value={pickupLocation}
-                    onChangeText={value => handleTextFieldChange("pickupLocation", value)}
-                    placeholder={
-                      selectedRequestType === "Delivery"
-                        ? "e.g., AQ Tim Hortons"
-                        : "e.g., Belzberg Library"
-                    }
-                    placeholderTextColor={COLORS.inactiveGray}
-                    style={styles.iconTextInput}
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formGroupLast}>
-                <Text style={styles.inputLabel}>
-                  {selectedRequestType === "Delivery"
-                    ? "Drop-off Location"
-                    : "Destination"}
-                </Text>
-
-                  <View
-                    style={[
-                      styles.iconInputWrap,
-                      invalidField === "dropoffLocation" && styles.invalidInput,
-                    ]}
-                  >
-                  <Ionicons
-                    name="navigate"
-                    size={20}
-                    color={COLORS.primary}
-                    style={styles.inputLeftIcon}
-                  />
-
-                  <TextInput
-                    accessibilityLabel={selectedRequestType === "Delivery" ? "Drop-off location" : "Destination"}
-                    value={dropoffLocation}
-                    onChangeText={value => handleTextFieldChange("dropoffLocation", value)}
-                    placeholder={
-                      selectedRequestType === "Delivery"
-                        ? "e.g., WMC Study Area"
-                        : "e.g., Burnaby Campus"
-                    }
-                    placeholderTextColor={COLORS.inactiveGray}
-                    style={styles.iconTextInput}
-                  />
-                </View>
-              </View>
-            </View>
-          )}
-
-          {selectedRequestType === "Event Help" && (
-            <View style={styles.detailsCard}>
-              <View style={styles.detailsHeader}>
-                <FontAwesome5
-                  name="hands-helping"
-                  size={17}
-                  color={COLORS.primary}
-                />
-
-                <Text style={styles.detailsTitle}>Event Details</Text>
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Event Name</Text>
-
-                  <View
-                    style={[
-                      styles.iconInputWrap,
-                      invalidField === "eventName" && styles.invalidInput,
-                    ]}
-                  >
-                  <Ionicons
-                    name="calendar"
-                    size={19}
-                    color={COLORS.mutedText}
-                    style={styles.inputLeftIcon}
-                  />
-
-                  <TextInput
-                    accessibilityLabel="Event name"
-                    value={eventName}
-                    onChangeText={value => handleTextFieldChange("eventName", value)}
-                    placeholder="e.g., Student Union Gala"
-                    placeholderTextColor={COLORS.inactiveGray}
-                    style={styles.iconTextInput}
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formGroupLast}>
-                <Text style={styles.inputLabel}>Help Needed</Text>
-
-                <View
-                  style={[
-                    styles.iconInputWrap,
-                    invalidField === "eventTask" && styles.invalidInput,
-                  ]}
-                >
-                  <Ionicons
-                    name="people"
-                    size={20}
-                    color={COLORS.primary}
-                    style={styles.inputLeftIcon}
-                  />
-
-                  <TextInput
-                    accessibilityLabel="Help needed"
-                    value={eventTask}
-                    onChangeText={value => handleTextFieldChange("eventTask", value)}
-                    placeholder="e.g., Set up chairs and tables"
-                    placeholderTextColor={COLORS.inactiveGray}
-                    style={styles.iconTextInput}
-                  />
-                </View>
-              </View>
-            </View>
-          )}
-
-          {selectedRequestType === "Study Help" && (
-            <View style={styles.detailsCard}>
-              <View style={styles.detailsHeader}>
-                <FontAwesome5
-                  name="graduation-cap"
-                  size={17}
-                  color={COLORS.primary}
-                />
-
-                <Text style={styles.detailsTitle}>Study Details</Text>
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Course or Subject</Text>
-
-                <View
-                  style={[
-                    styles.iconInputWrap,
-                    invalidField === "courseOrSubject" && styles.invalidInput,
-                  ]}
-                >
-                  <Ionicons
-                    name="book"
-                    size={19}
-                    color={COLORS.mutedText}
-                    style={styles.inputLeftIcon}
-                  />
-
-                  <TextInput
-                    accessibilityLabel="Course or subject"
-                    value={courseOrSubject}
-                    onChangeText={value => handleTextFieldChange("courseOrSubject", value)}
-                    placeholder="e.g., MATH 151"
-                    placeholderTextColor={COLORS.inactiveGray}
-                    style={styles.iconTextInput}
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formGroupLast}>
-                <Text style={styles.inputLabel}>Topic</Text>
-
-                <View
-                  style={[
-                    styles.iconInputWrap,
-                    invalidField === "studyTopic" && styles.invalidInput,
-                  ]}
-                >
-                  <Ionicons
-                    name="school"
-                    size={20}
-                    color={COLORS.primary}
-                    style={styles.inputLeftIcon}
-                  />
-
-                  <TextInput
-                    accessibilityLabel="Topic"
-                    value={studyTopic}
-                    onChangeText={value => handleTextFieldChange("studyTopic", value)}
-                    placeholder="e.g., Derivative rules"
-                    placeholderTextColor={COLORS.inactiveGray}
-                    style={styles.iconTextInput}
-                  />
-                </View>
-              </View>
-            </View>
-          )}
-
-
-
-
-
-
-
-          <View style={styles.formGroup}>
-            <Text style={styles.inputLabel}>Description</Text>
-
-            <TextInput
-              accessibilityLabel="Description"
-              value={description}
-              onChangeText={value => handleTextFieldChange("description", value)}
-              placeholder="Tell us more about what you need..."
-              placeholderTextColor={COLORS.inactiveGray}
-              style={[
-                styles.descriptionInput,
-                invalidField === "description" && styles.invalidInput,
-              ]}
-              multiline
-              textAlignVertical="top"
-            />
-          </View>
-
-          <View style={styles.twoColumnRow}>
-
-
-            
-            <View style={[fieldColumn, showWebCalendar && styles.fullColumn]}>
-              <Text style={styles.inputLabel}>Deadline (end of day)</Text>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Deadline (end of day), ${deadline || "Pick date"}`}
-                aria-expanded={showWebCalendar || showDeadlinePicker}
-                style={[
-                  styles.iconInputWrapSmall,
-                  invalidField === "deadline" && styles.invalidInput,
-                ]}
-                onPress={handleOpenDeadlinePicker}
-              >
-                <Text
-                  style={[
-                    styles.deadlineText,
-                    !deadline && styles.deadlinePlaceholderText,
-                  ]}
-                >
-                  {deadline || "Pick date"}
-                </Text>
-
-                <Ionicons
-                  name="calendar"
-                  size={19}
-                  color={COLORS.mutedText}
-                  style={styles.inputRightIcon}
-                />
-              </Pressable>
-
-              {Platform.OS === "web" && showWebCalendar && (
-                <View style={styles.webCalendarCard}>
-                  <View style={styles.webCalendarHeader}>
-                    <Pressable
-                      style={styles.calendarNavButton}
-                      accessibilityRole="button"
-                      accessibilityLabel="Previous month"
-                      onPress={handlePreviousCalendarMonth}
-                    >
-                      <Ionicons name="chevron-back" size={18} color={COLORS.primary} />
-                    </Pressable>
-
-                    <Text style={styles.webCalendarMonthText}>
-                      {formatCalendarMonthLabel(calendarMonth)}
-                    </Text>
-
-                    <Pressable
-                      style={styles.calendarNavButton}
-                      accessibilityRole="button"
-                      accessibilityLabel="Next month"
-                      onPress={handleNextCalendarMonth}
-                    >
-                      <Ionicons name="chevron-forward" size={18} color={COLORS.primary} />
-                    </Pressable>
-                  </View>
-
-                  <View style={styles.webCalendarWeekRow}>
-                    {weekDayLabels.map((dayLabel) => (
-                      <Text key={dayLabel} style={styles.webCalendarWeekText}>
-                        {dayLabel}
-                      </Text>
-                    ))}
-                  </View>
-
-                  <View style={styles.webCalendarGrid}>
-                    {getCalendarDays().map((date, index) => {
-                      if (!date) {
-                        return <View key={`empty-${index}`} style={styles.calendarDayCell} />;
-                      }
-
-                      const isSelected = deadlineDate
-                        ? isSameCalendarDate(date, deadlineDate)
-                        : false;
-
-                      const isDisabled = isDateBeforeToday(date);
+                {showCampusOptions && (
+                  <View accessibilityRole="radiogroup" accessibilityLabel="Campus options" style={styles.campusOptionsCard}>
+                    {campusOptions.map((campusOption) => {
+                      const isSelected = campus === campusOption;
 
                       return (
                         <Pressable
-                          key={date.toISOString()}
-                          accessibilityRole="button"
-                          accessibilityLabel={formatDeadlineDate(date)}
-                          aria-selected={isSelected}
+                          key={campusOption}
+                          accessibilityRole="radio"
+                          accessibilityLabel={campusOption}
+                          aria-checked={isSelected}
                           style={[
-                            styles.calendarDayCell,
-                            styles.calendarDayButton,
-                            isSelected && styles.calendarDaySelected,
-                            isDisabled && styles.calendarDayDisabled,
+                            styles.campusOption,
+                            isSelected && styles.selectedCampusOption,
                           ]}
-                          onPress={() => handleSelectDeadlineDate(date)}
-                          disabled={isDisabled}
+                          onPress={() => handleCampusSelect(campusOption)}
                         >
                           <Text
                             style={[
-                              styles.calendarDayText,
-                              isSelected && styles.calendarDaySelectedText,
-                              isDisabled && styles.calendarDayDisabledText,
+                              styles.campusOptionText,
+                              isSelected && styles.selectedCampusOptionText,
                             ]}
                           >
-                            {date.getDate()}
+                            {campusOption}
                           </Text>
+
+                          {isSelected && (
+                            <Ionicons
+                              name="checkmark"
+                              size={18}
+                              color={COLORS.primary}
+                            />
+                          )}
                         </Pressable>
                       );
                     })}
                   </View>
-                </View>
-              )}
-
-              {Platform.OS !== "web" && showDeadlinePicker && (
-                <DateTimePicker
-                  value={deadlineDate ?? new Date()}
-                  mode="date"
-                  display={Platform.OS === "ios" ? "spinner" : "default"}
-                  minimumDate={new Date()}
-                  onChange={handleDeadlineChange}
-                />
-              )}
-
-              {showDeadlinePicker && Platform.OS === "ios" && (
-                <Pressable
-                  accessibilityRole="button"
-                  style={styles.doneDateButton}
-                  onPress={handleCloseDeadlinePicker}
-                >
-                  <Text style={styles.doneDateButtonText}>Done</Text>
-                </Pressable>
-              )}
-            </View>
+                )}
+              </View>
 
 
 
 
 
 
-            <View style={fieldColumn}>
-              <Text style={styles.inputLabel}>Points Offered</Text>
 
-              <View
-                style={[
-                  styles.iconInputWrapSmall,
-                  invalidField === "pointsOffered" && styles.invalidInput,
-                ]}
-              >
-                <FontAwesome5
-                  name="coins"
-                  size={16}
-                  color={COLORS.coinGold}
-                  style={styles.coinIcon}
-                />
+
+
+
+
+              <View style={fieldColumn}>
+                <Text style={styles.inputLabel}>Room/Specific Location</Text>
 
                 <TextInput
-                  accessibilityLabel="Points offered"
-                  value={pointsOffered}
-                  onChangeText={handlePointsOfferedChange}
-                  keyboardType="number-pad"
-                  inputMode="numeric"
-                  placeholder="50"
+                  value={roomLocation}
+                  onChangeText={value => handleTextFieldChange("roomLocation", value)}
+                  accessibilityLabel="Room or specific location"
+                  placeholder="e.g., 3002"
                   placeholderTextColor={COLORS.inactiveGray}
-                  style={styles.pointsInput}
+                  style={[
+                    styles.textInput,
+                    invalidField === "roomLocation" && styles.invalidInput,
+                  ]}
                 />
               </View>
             </View>
-          </View>
 
-          <Text style={{ color: COLORS.mutedText, fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
-            {!editId ? 'You can have up to 3 active requests across all categories. Open and accepted requests count toward this limit. Completed, cancelled, and expired requests free a slot.\n\n' : ''}
-            You cannot offer more than your available points. Your balance is checked when you post or edit, and again when you accept a helper. Points are reserved only on acceptance; check Profile for your balance.
-            {editId ? ' Changing points closes earlier offers and requires helpers to confirm the new reward before you can accept them.' : ''}
-          </Text>
-          <View style={styles.safetyBox}>
-            <Ionicons
-              name="shield-checkmark"
-              size={18}
-              color="#8D6F6F"
-              style={styles.safetyIcon}
-            />
 
-            <Text style={styles.safetyText}>
-              Always meet in well-lit, public campus areas. SFU security is
-              available 24/7 if you feel unsafe. Never share personal sensitive
-              information.
+
+
+
+            {(selectedRequestType === "Delivery" ||
+              selectedRequestType === "Pickup") && (
+              <View style={styles.detailsCard}>
+                <View style={styles.detailsHeader}>
+                  <Ionicons
+                    name="information-circle"
+                    size={18}
+                    color={COLORS.primary}
+                  />
+
+                  <Text style={styles.detailsTitle}>
+                    {selectedRequestType === "Delivery"
+                      ? "Delivery Details"
+                      : "Pickup Details"}
+                  </Text>
+                </View>
+
+                <View style={styles.formGroup}>
+                  <Text style={styles.inputLabel}>Pickup Location</Text>
+
+                  <View
+                    style={[
+                      styles.iconInputWrap,
+                      invalidField === "pickupLocation" && styles.invalidInput,
+                    ]}
+                  >
+                    <Ionicons
+                      name="location-sharp"
+                      size={20}
+                      color={COLORS.mutedText}
+                      style={styles.inputLeftIcon}
+                    />
+
+                    <TextInput
+                      accessibilityLabel="Pickup location"
+                      value={pickupLocation}
+                      onChangeText={value => handleTextFieldChange("pickupLocation", value)}
+                      placeholder={
+                        selectedRequestType === "Delivery"
+                          ? "e.g., AQ Tim Hortons"
+                          : "e.g., Belzberg Library"
+                      }
+                      placeholderTextColor={COLORS.inactiveGray}
+                      style={styles.iconTextInput}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.formGroupLast}>
+                  <Text style={styles.inputLabel}>
+                    {selectedRequestType === "Delivery"
+                      ? "Drop-off Location"
+                      : "Destination"}
+                  </Text>
+
+                    <View
+                      style={[
+                        styles.iconInputWrap,
+                        invalidField === "dropoffLocation" && styles.invalidInput,
+                      ]}
+                    >
+                    <Ionicons
+                      name="navigate"
+                      size={20}
+                      color={COLORS.primary}
+                      style={styles.inputLeftIcon}
+                    />
+
+                    <TextInput
+                      accessibilityLabel={selectedRequestType === "Delivery" ? "Drop-off location" : "Destination"}
+                      value={dropoffLocation}
+                      onChangeText={value => handleTextFieldChange("dropoffLocation", value)}
+                      placeholder={
+                        selectedRequestType === "Delivery"
+                          ? "e.g., WMC Study Area"
+                          : "e.g., Burnaby Campus"
+                      }
+                      placeholderTextColor={COLORS.inactiveGray}
+                      style={styles.iconTextInput}
+                    />
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {selectedRequestType === "Event Help" && (
+              <View style={styles.detailsCard}>
+                <View style={styles.detailsHeader}>
+                  <FontAwesome5
+                    name="hands-helping"
+                    size={17}
+                    color={COLORS.primary}
+                  />
+
+                  <Text style={styles.detailsTitle}>Event Details</Text>
+                </View>
+
+                <View style={styles.formGroup}>
+                  <Text style={styles.inputLabel}>Event Name</Text>
+
+                    <View
+                      style={[
+                        styles.iconInputWrap,
+                        invalidField === "eventName" && styles.invalidInput,
+                      ]}
+                    >
+                    <Ionicons
+                      name="calendar"
+                      size={19}
+                      color={COLORS.mutedText}
+                      style={styles.inputLeftIcon}
+                    />
+
+                    <TextInput
+                      accessibilityLabel="Event name"
+                      value={eventName}
+                      onChangeText={value => handleTextFieldChange("eventName", value)}
+                      placeholder="e.g., Student Union Gala"
+                      placeholderTextColor={COLORS.inactiveGray}
+                      style={styles.iconTextInput}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.formGroupLast}>
+                  <Text style={styles.inputLabel}>Help Needed</Text>
+
+                  <View
+                    style={[
+                      styles.iconInputWrap,
+                      invalidField === "eventTask" && styles.invalidInput,
+                    ]}
+                  >
+                    <Ionicons
+                      name="people"
+                      size={20}
+                      color={COLORS.primary}
+                      style={styles.inputLeftIcon}
+                    />
+
+                    <TextInput
+                      accessibilityLabel="Help needed"
+                      value={eventTask}
+                      onChangeText={value => handleTextFieldChange("eventTask", value)}
+                      placeholder="e.g., Set up chairs and tables"
+                      placeholderTextColor={COLORS.inactiveGray}
+                      style={styles.iconTextInput}
+                    />
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {selectedRequestType === "Study Help" && (
+              <View style={styles.detailsCard}>
+                <View style={styles.detailsHeader}>
+                  <FontAwesome5
+                    name="graduation-cap"
+                    size={17}
+                    color={COLORS.primary}
+                  />
+
+                  <Text style={styles.detailsTitle}>Study Details</Text>
+                </View>
+
+                <View style={styles.formGroup}>
+                  <Text style={styles.inputLabel}>Course or Subject</Text>
+
+                  <View
+                    style={[
+                      styles.iconInputWrap,
+                      invalidField === "courseOrSubject" && styles.invalidInput,
+                    ]}
+                  >
+                    <Ionicons
+                      name="book"
+                      size={19}
+                      color={COLORS.mutedText}
+                      style={styles.inputLeftIcon}
+                    />
+
+                    <TextInput
+                      accessibilityLabel="Course or subject"
+                      value={courseOrSubject}
+                      onChangeText={value => handleTextFieldChange("courseOrSubject", value)}
+                      placeholder="e.g., MATH 151"
+                      placeholderTextColor={COLORS.inactiveGray}
+                      style={styles.iconTextInput}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.formGroupLast}>
+                  <Text style={styles.inputLabel}>Topic</Text>
+
+                  <View
+                    style={[
+                      styles.iconInputWrap,
+                      invalidField === "studyTopic" && styles.invalidInput,
+                    ]}
+                  >
+                    <Ionicons
+                      name="school"
+                      size={20}
+                      color={COLORS.primary}
+                      style={styles.inputLeftIcon}
+                    />
+
+                    <TextInput
+                      accessibilityLabel="Topic"
+                      value={studyTopic}
+                      onChangeText={value => handleTextFieldChange("studyTopic", value)}
+                      placeholder="e.g., Derivative rules"
+                      placeholderTextColor={COLORS.inactiveGray}
+                      style={styles.iconTextInput}
+                    />
+                  </View>
+                </View>
+              </View>
+            )}
+          </RequestLayout>
+          <RequestLayout area="form-aside">
+            <View style={styles.formGroup}>
+              <Text style={styles.inputLabel}>Description</Text>
+
+              <TextInput
+                accessibilityLabel="Description"
+                value={description}
+                onChangeText={value => handleTextFieldChange("description", value)}
+                placeholder="Tell us more about what you need..."
+                placeholderTextColor={COLORS.inactiveGray}
+                style={[
+                  styles.descriptionInput,
+                  invalidField === "description" && styles.invalidInput,
+                ]}
+                multiline
+                textAlignVertical="top"
+              />
+            </View>
+
+            <View style={styles.twoColumnRow}>
+
+
+
+              <View style={[fieldColumn, showWebCalendar && styles.fullColumn]}>
+                <Text style={styles.inputLabel}>Deadline (end of day)</Text>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Deadline (end of day), ${deadline || "Pick date"}`}
+                  aria-expanded={showWebCalendar || showDeadlinePicker}
+                  style={[
+                    styles.iconInputWrapSmall,
+                    invalidField === "deadline" && styles.invalidInput,
+                  ]}
+                  onPress={handleOpenDeadlinePicker}
+                >
+                  <Text
+                    style={[
+                      styles.deadlineText,
+                      !deadline && styles.deadlinePlaceholderText,
+                    ]}
+                  >
+                    {deadline || "Pick date"}
+                  </Text>
+
+                  <Ionicons
+                    name="calendar"
+                    size={19}
+                    color={COLORS.mutedText}
+                    style={styles.inputRightIcon}
+                  />
+                </Pressable>
+
+                {Platform.OS === "web" && showWebCalendar && (
+                  <View style={styles.webCalendarCard}>
+                    <View style={styles.webCalendarHeader}>
+                      <Pressable
+                        style={styles.calendarNavButton}
+                        accessibilityRole="button"
+                        accessibilityLabel="Previous month"
+                        onPress={handlePreviousCalendarMonth}
+                      >
+                        <Ionicons name="chevron-back" size={18} color={COLORS.primary} />
+                      </Pressable>
+
+                      <Text style={styles.webCalendarMonthText}>
+                        {formatCalendarMonthLabel(calendarMonth)}
+                      </Text>
+
+                      <Pressable
+                        style={styles.calendarNavButton}
+                        accessibilityRole="button"
+                        accessibilityLabel="Next month"
+                        onPress={handleNextCalendarMonth}
+                      >
+                        <Ionicons name="chevron-forward" size={18} color={COLORS.primary} />
+                      </Pressable>
+                    </View>
+
+                    <View style={styles.webCalendarWeekRow}>
+                      {weekDayLabels.map((dayLabel) => (
+                        <Text key={dayLabel} style={styles.webCalendarWeekText}>
+                          {dayLabel}
+                        </Text>
+                      ))}
+                    </View>
+
+                    <View style={styles.webCalendarGrid}>
+                      {getCalendarDays().map((date, index) => {
+                        if (!date) {
+                          return <View key={`empty-${index}`} style={styles.calendarDayCell} />;
+                        }
+
+                        const isSelected = deadlineDate
+                          ? isSameCalendarDate(date, deadlineDate)
+                          : false;
+
+                        const isDisabled = isDateBeforeToday(date);
+
+                        return (
+                          <Pressable
+                            key={date.toISOString()}
+                            accessibilityRole="button"
+                            accessibilityLabel={formatDeadlineDate(date)}
+                            aria-selected={isSelected}
+                            style={[
+                              styles.calendarDayCell,
+                              styles.calendarDayButton,
+                              isSelected && styles.calendarDaySelected,
+                              isDisabled && styles.calendarDayDisabled,
+                            ]}
+                            onPress={() => handleSelectDeadlineDate(date)}
+                            disabled={isDisabled}
+                          >
+                            <Text
+                              style={[
+                                styles.calendarDayText,
+                                isSelected && styles.calendarDaySelectedText,
+                                isDisabled && styles.calendarDayDisabledText,
+                              ]}
+                            >
+                              {date.getDate()}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
+
+                {Platform.OS !== "web" && showDeadlinePicker && (
+                  <DateTimePicker
+                    value={deadlineDate ?? new Date()}
+                    mode="date"
+                    display={Platform.OS === "ios" ? "spinner" : "default"}
+                    minimumDate={new Date()}
+                    onChange={handleDeadlineChange}
+                  />
+                )}
+
+                {showDeadlinePicker && Platform.OS === "ios" && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.doneDateButton}
+                    onPress={handleCloseDeadlinePicker}
+                  >
+                    <Text style={styles.doneDateButtonText}>Done</Text>
+                  </Pressable>
+                )}
+              </View>
+
+
+
+
+
+
+              <View style={fieldColumn}>
+                <Text style={styles.inputLabel}>Points Offered</Text>
+
+                <View
+                  style={[
+                    styles.iconInputWrapSmall,
+                    invalidField === "pointsOffered" && styles.invalidInput,
+                  ]}
+                >
+                  <FontAwesome5
+                    name="coins"
+                    size={16}
+                    color={COLORS.coinGold}
+                    style={styles.coinIcon}
+                  />
+
+                  <TextInput
+                    accessibilityLabel="Points offered"
+                    value={pointsOffered}
+                    onChangeText={handlePointsOfferedChange}
+                    keyboardType="number-pad"
+                    inputMode="numeric"
+                    placeholder="50"
+                    placeholderTextColor={COLORS.inactiveGray}
+                    style={styles.pointsInput}
+                  />
+                </View>
+              </View>
+            </View>
+
+            <Text style={{ color: COLORS.mutedText, fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
+              {!editId ? 'You can have up to 3 active requests across all categories. Open and accepted requests count toward this limit. Completed, cancelled, and expired requests free a slot.\n\n' : ''}
+              You cannot offer more than your available points. Your balance is checked when you post or edit, and again when you accept a helper. Points are reserved only on acceptance; check Profile for your balance.
+              {editId ? ' Changing points closes earlier offers and requires helpers to confirm the new reward before you can accept them.' : ''}
             </Text>
-          </View>
+            <View style={styles.safetyBox}>
+              <Ionicons
+                name="shield-checkmark"
+                size={18}
+                color="#8D6F6F"
+                style={styles.safetyIcon}
+              />
 
-
-
-
-
-
-
-
-
-
-
-
+              <Text style={styles.safetyText}>
+                Always meet in well-lit, public campus areas. SFU security is
+                available 24/7 if you feel unsafe. Never share personal sensitive
+                information.
+              </Text>
+            </View>
+          </RequestLayout>
           </View>
           {storageWarning && <Text accessibilityRole="alert" style={styles.validationText}>Device storage is unavailable. Your draft may not be recovered correctly.</Text>}
           {isLoadingEdit && <Text accessibilityLiveRegion="polite" style={styles.validationText}>{editId ? 'Loading request…' : 'Opening draft…'}</Text>}
@@ -1336,6 +1324,7 @@ const formatCalendarMonthLabel = (date: Date) => {
             onPress={handleSubmit}
             disabled={isSubmitDisabled}
             accessibilityRole="button"
+            nativeID="clu-request-submit"
             accessibilityLabel={submitLabel}
             accessibilityState={{
               disabled: isSubmitDisabled,

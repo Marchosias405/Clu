@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useRequests } from '../context/RequestsContext';
 import { decideOffer, loadOfferPage, offerError, renewOffer, submitOffer, type OfferAction, type RequestOffer } from '../lib/offers';
 import type { CampusRequest } from '../types';
+import RequestLayout from "@/components/RequestLayout";
 import RatingSummary from './RatingSummary';
 import RequestContact from './RequestContact';
 
@@ -138,9 +139,9 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
     );
   };
 
-  return <View style={styles.section}>
-    <Text style={styles.heading}>{requestId ? owner ? 'Offers to help' : 'Your offer' : 'My offers'}</Text>
-    <Pressable accessibilityRole="button" style={styles.secondary} disabled={loading || saving} onPress={() => { void fetchPage().then(ok => { if (ok) void changed.current?.(); }); }}>
+  return <View nativeID={requestId ? undefined : "clu-my-offers"} style={styles.section}>
+    <Text accessibilityRole="header" aria-level={requestId ? 2 : 1} style={styles.heading}>{requestId ? owner ? 'Offers to help' : 'Your offer' : 'My offers'}</Text>
+    <Pressable nativeID={requestId ? undefined : "clu-offers-refresh"} accessibilityRole="button" style={styles.secondary} disabled={loading || saving} onPress={() => { void fetchPage().then(ok => { if (ok) void changed.current?.(); }); }}>
       <Text style={styles.secondaryText}>{loading ? 'Refreshing offers…' : 'Refresh offers'}</Text>
     </Pressable>
     {loading && <ActivityIndicator color="#9B1C31" />}
@@ -162,40 +163,42 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
         <Pressable accessibilityRole="button" disabled={!ready} style={[styles.primary, !ready && styles.disabled]} onPress={() => confirmOffer()}><Text style={styles.primaryText}>Offer Help</Text></Pressable>
       </> : <Text style={styles.text}>This request is no longer accepting offers.</Text>}
     </View>}
-    {visible.map(offer => {
-      const open = offer.request_status === 'open' && Date.parse(offer.request_deadline_at) > Date.now();
-      const currentRound = offer.offer_round === offer.request_offer_round;
-      const actionable = ready && open && currentRound && offer.status === 'pending';
-      const canRenew = open && !currentRound && offer.offering_user_id === userId && ['rejected', 'withdrawn'].includes(offer.status);
-      return <View key={offer.id} style={styles.card}>
-        <Text style={styles.title}>{requestId ? owner ? offer.helper_display_name || 'Campus helper' : 'Your offer' : offer.request_title}</Text>
-        <Text style={styles.status}>{open && !currentRound ? 'Confirmation needed' : labels[offer.status]}</Text>
-        <Text style={styles.label}>Current reward: {offer.request_points} points</Text>
-        {!currentRound && <Text style={styles.text}>The reward changed or the request reopened. Helpers must offer again at the current points.</Text>}
-        {!open && <Text style={styles.text}>Request {offer.request_status === 'open' ? 'expired' : offer.request_status}.</Text>}
-        {owner && <View>
-          {!!offer.helper_major && <Text style={styles.text}>{offer.helper_major}</Text>}
-          {!!offer.helper_year && <Text style={styles.text}>Year {offer.helper_year}</Text>}
-        </View>}
-        {owner && <RatingSummary key={`helper-rating:${offer.offering_user_id}:${ratingsRevision}`} profileId={offer.offering_user_id} requestId={offer.request_id} />}
-        {owner && <RequestContact requestId={offer.request_id} profileId={offer.offering_user_id} role="helper" compact revision={`${offer.request_offer_round}:${offer.request_status}`} />}
-        {!!offer.message && <Text style={styles.text}>{offer.message}</Text>}
-        <Text style={styles.text}>First offered {new Date(offer.created_at).toLocaleString()}</Text>
-        {owner && offer.status === 'pending' && open && currentRound && <>
-          <Pressable accessibilityRole="button" disabled={!actionable} style={[styles.primary, !actionable && styles.disabled]} onPress={() => confirm('accepted', offer)}><Text style={styles.primaryText}>Accept helper</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={!actionable} style={[styles.secondary, !actionable && styles.disabled]} onPress={() => confirm('rejected', offer)}><Text style={styles.secondaryText}>Decline offer</Text></Pressable>
-        </>}
-        {offer.offering_user_id === userId && offer.status === 'pending' && open && currentRound && <Pressable accessibilityRole="button" disabled={!actionable} style={[styles.secondary, !actionable && styles.disabled]} onPress={() => confirm('withdrawn', offer)}><Text style={styles.secondaryText}>Withdraw offer</Text></Pressable>}
-        {canRenew && <>
-          <Text style={styles.label}>New message (optional)</Text>
-          <TextInput accessibilityLabel={`New offer message for ${offer.request_title}`} style={styles.input} multiline maxLength={1000} value={renewMessages[offer.id] ?? ''} editable={!saving} onChangeText={value => setRenewMessages(previous => ({ ...previous, [offer.id]: value }))} placeholder="Confirm you are available to help" textAlignVertical="top" />
-          <Pressable accessibilityRole="button" disabled={!ready} style={[styles.primary, !ready && styles.disabled]} onPress={() => confirmOffer(offer)}><Text style={styles.primaryText}>Offer again</Text></Pressable>
-        </>}
-        {!requestId && (open || offer.status === 'accepted' || offer.has_assignment_history) && <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.push({ pathname: '/requests/[id]', params: { id: offer.request_id } })}><Text style={styles.secondaryText}>View request</Text></Pressable>}
-        {offer.has_assignment_history && <Text style={styles.text}>Open request details to see past jobs and rate the other person.</Text>}
-        {offer.status === 'accepted' && <Text style={styles.text}>{offer.request_status === 'completed' ? 'Request completed. Open its details to rate the other participant.' : 'Accepted. Find this job in My offers (helper) or My requests (poster).'}</Text>}
-      </View>;
-    })}
+    <RequestLayout area="offer-cards">
+      {visible.map(offer => {
+        const open = offer.request_status === 'open' && Date.parse(offer.request_deadline_at) > Date.now();
+        const currentRound = offer.offer_round === offer.request_offer_round;
+        const actionable = ready && open && currentRound && offer.status === 'pending';
+        const canRenew = open && !currentRound && offer.offering_user_id === userId && ['rejected', 'withdrawn'].includes(offer.status);
+        return <View key={offer.id} style={styles.card}>
+          <Text style={styles.title}>{requestId ? owner ? offer.helper_display_name || 'Campus helper' : 'Your offer' : offer.request_title}</Text>
+          <Text style={styles.status}>{open && !currentRound ? 'Confirmation needed' : labels[offer.status]}</Text>
+          <Text style={styles.label}>Current reward: {offer.request_points} points</Text>
+          {!currentRound && <Text style={styles.text}>The reward changed or the request reopened. Helpers must offer again at the current points.</Text>}
+          {!open && <Text style={styles.text}>Request {offer.request_status === 'open' ? 'expired' : offer.request_status}.</Text>}
+          {owner && <View>
+            {!!offer.helper_major && <Text style={styles.text}>{offer.helper_major}</Text>}
+            {!!offer.helper_year && <Text style={styles.text}>Year {offer.helper_year}</Text>}
+          </View>}
+          {owner && <RatingSummary key={`helper-rating:${offer.offering_user_id}:${ratingsRevision}`} profileId={offer.offering_user_id} requestId={offer.request_id} />}
+          {owner && <RequestContact requestId={offer.request_id} profileId={offer.offering_user_id} role="helper" compact revision={`${offer.request_offer_round}:${offer.request_status}`} />}
+          {!!offer.message && <Text style={styles.text}>{offer.message}</Text>}
+          <Text style={styles.text}>First offered {new Date(offer.created_at).toLocaleString()}</Text>
+          {owner && offer.status === 'pending' && open && currentRound && <>
+            <Pressable accessibilityRole="button" disabled={!actionable} style={[styles.primary, !actionable && styles.disabled]} onPress={() => confirm('accepted', offer)}><Text style={styles.primaryText}>Accept helper</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={!actionable} style={[styles.secondary, !actionable && styles.disabled]} onPress={() => confirm('rejected', offer)}><Text style={styles.secondaryText}>Decline offer</Text></Pressable>
+          </>}
+          {offer.offering_user_id === userId && offer.status === 'pending' && open && currentRound && <Pressable accessibilityRole="button" disabled={!actionable} style={[styles.secondary, !actionable && styles.disabled]} onPress={() => confirm('withdrawn', offer)}><Text style={styles.secondaryText}>Withdraw offer</Text></Pressable>}
+          {canRenew && <>
+            <Text style={styles.label}>New message (optional)</Text>
+            <TextInput accessibilityLabel={`New offer message for ${offer.request_title}`} style={styles.input} multiline maxLength={1000} value={renewMessages[offer.id] ?? ''} editable={!saving} onChangeText={value => setRenewMessages(previous => ({ ...previous, [offer.id]: value }))} placeholder="Confirm you are available to help" textAlignVertical="top" />
+            <Pressable accessibilityRole="button" disabled={!ready} style={[styles.primary, !ready && styles.disabled]} onPress={() => confirmOffer(offer)}><Text style={styles.primaryText}>Offer again</Text></Pressable>
+          </>}
+          {!requestId && (open || offer.status === 'accepted' || offer.has_assignment_history) && <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.push({ pathname: '/requests/[id]', params: { id: offer.request_id } })}><Text style={styles.secondaryText}>View request</Text></Pressable>}
+          {offer.has_assignment_history && <Text style={styles.text}>Open request details to see past jobs and rate the other person.</Text>}
+          {offer.status === 'accepted' && <Text style={styles.text}>{offer.request_status === 'completed' ? 'Request completed. Open its details to rate the other participant.' : 'Accepted. Find this job in My offers (helper) or My requests (poster).'}</Text>}
+        </View>;
+      })}
+    </RequestLayout>
     {hasMore && <Pressable accessibilityRole="button" disabled={loading || saving} style={styles.secondary} onPress={() => { void fetchPage(true); }}><Text style={styles.secondaryText}>Load more offers</Text></Pressable>}
   </View>;
 }
