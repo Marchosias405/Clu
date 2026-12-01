@@ -1,3 +1,4 @@
+import ModerationRegion from '../../components/ModerationRegion';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter } from 'expo-router';
 import type { Href } from 'expo-router';
@@ -46,30 +47,36 @@ function ReportQueue({ userId, invalidate, canReviewAppeals }: { userId: string;
   }, [userId, status, invalidate]);
   const cancelLoad = useCallback(() => { ++sequence.current; }, []);
   useEffect(() => { void load(); return cancelLoad; }, [load, cancelLoad]);
-  return <ScrollView contentContainerStyle={styles.content}>
-    <Text style={styles.heading}>Reports to review</Text>
-    {canReviewAppeals && <ModerationButton title="Review appeals" onPress={() => router.push('/moderation/appeals' as Href)} />}
-    <Text style={styles.body}>Review submitted reports and record a reason for each status change. Reports involving your own account are excluded.</Text>
-    <View style={styles.row}>{TRIAGE_STATUSES.map(value => <Pressable key={value} accessibilityRole="button"
-      accessibilityState={{ selected: status === value }} style={[styles.button, status === value && styles.selected]}
-      onPress={() => { if (value !== status) { ++sequence.current; setRows([]); setCursor(undefined); setStatus(value); } }}>
-      <Text style={styles.buttonText}>{triageLabel(value)}</Text>
-    </Pressable>)}</View>
-    <ModerationButton title="Refresh reports" disabled={busy} onPress={() => { if (!pending.current) void load(); }} />
-    {error ? <View style={styles.notice}><Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>
-      <ModerationButton title="Retry reports" onPress={() => { if (!pending.current) void load(); }} /></View> : null}
-    {rows.map(row => <Pressable key={row.report_id} accessibilityRole="button"
-      accessibilityLabel={`Review ${targetLabel(row.target_type).toLowerCase()} report ${row.report_id.slice(0, 8)}`}
-      style={styles.card} onPress={() => router.push(`/moderation/${row.report_id}` as Href)}>
-      <Text style={styles.subheading}>{targetLabel(row.target_type)}</Text>
-      <Text style={styles.body}>{REPORT_REASONS.find(reason => reason.value === row.reason)?.label}</Text>
-      <Text style={styles.small}>{new Date(row.created_at).toLocaleString()}</Text>
-      <Text style={styles.small}>#{row.report_id.slice(0, 8)}</Text>
-      <Text style={styles.small}>Version {row.triage_version}</Text>
-      <Text style={styles.buttonText}>Review report ›</Text>
-    </Pressable>)}
-    {busy ? <ActivityIndicator accessibilityLabel="Loading reports" color="#9B1C31" /> : null}
-    {!busy && !error && !rows.length ? <Text style={styles.body}>No {status} reports available to your account.</Text> : null}
-    {!busy && cursor ? <ModerationButton title="Load more reports" onPress={() => { if (!pending.current) void load(cursor); }} /> : null}
+  return <ScrollView nativeID="clu-mod-scroll-queue" contentContainerStyle={styles.content}>
+    <ModerationRegion area="context">
+      <Text style={styles.heading}>Reports to review</Text>
+      {canReviewAppeals && <ModerationButton title="Review appeals" onPress={() => router.push('/moderation/appeals' as Href)} />}
+      <Text style={styles.body}>Review submitted reports and record a reason for each status change. Reports involving your own account are excluded.</Text>
+    </ModerationRegion>
+    <ModerationRegion area="records">
+      <ModerationRegion area="toolbar">
+        <View style={styles.row}>{TRIAGE_STATUSES.map(value => <Pressable key={value} accessibilityRole="button"
+          accessibilityState={{ selected: status === value }} style={[styles.button, status === value && styles.selected]}
+          onPress={() => { if (value !== status) { ++sequence.current; setRows([]); setCursor(undefined); setStatus(value); } }}>
+          <Text style={styles.buttonText}>{triageLabel(value)}</Text>
+        </Pressable>)}</View>
+        <ModerationButton title="Refresh reports" disabled={busy} onPress={() => { if (!pending.current) void load(); }} />
+      </ModerationRegion>
+      {error ? <View style={styles.notice}><Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>
+        <ModerationButton title="Retry reports" onPress={() => { if (!pending.current) void load(); }} /></View> : null}
+      {rows.map(row => <Pressable key={row.report_id} accessibilityRole="button"
+        accessibilityLabel={`Review ${targetLabel(row.target_type).toLowerCase()} report ${row.report_id.slice(0, 8)}`}
+        testID="moderation-report-row" style={styles.card} onPress={() => router.push(`/moderation/${row.report_id}` as Href)}>
+        <Text testID="report-type" style={styles.subheading}>{targetLabel(row.target_type)}</Text>
+        <Text testID="report-reason" style={styles.body}>{REPORT_REASONS.find(reason => reason.value === row.reason)?.label}</Text>
+        <Text testID="report-date" style={styles.small}>{new Date(row.created_at).toLocaleString()}</Text>
+        <Text testID="report-id" style={styles.small}>#{row.report_id.slice(0, 8)}</Text>
+        <Text testID="report-version" style={styles.small}>Version {row.triage_version}</Text>
+        <Text testID="report-open" style={styles.buttonText}>Review report ›</Text>
+      </Pressable>)}
+      {busy ? <ActivityIndicator accessibilityLabel="Loading reports" color="#9B1C31" /> : null}
+      {!busy && !error && !rows.length ? <Text style={styles.body}>No {status} reports available to your account.</Text> : null}
+      {!busy && cursor ? <ModerationButton title="Load more reports" onPress={() => { if (!pending.current) void load(cursor); }} /> : null}
+    </ModerationRegion>
   </ScrollView>;
 }

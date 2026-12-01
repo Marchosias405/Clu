@@ -22,13 +22,13 @@ export function ModerationButton({ title, onPress, disabled = false, primary = f
 export function ModerationFrame({ title, children }: { title: string; children: React.ReactNode }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  return <View style={[moderationStyles.screen, { paddingBottom: insets.bottom }]}>
-    <ScreenHeader>
+  return <View nativeID="clu-moderation" style={[moderationStyles.screen, { paddingBottom: insets.bottom }]}>
+    <ScreenHeader rowID="clu-mod-header">
       <Pressable accessibilityRole="button" accessibilityLabel="Back" style={moderationStyles.back}
         onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/profile')}>
         <Text style={moderationStyles.backText}>‹ Back</Text>
       </Pressable>
-      <Text style={moderationStyles.header}>{title}</Text>
+      <Text accessibilityRole="header" style={moderationStyles.header}>{title}</Text>
     </ScreenHeader>
     {children}
   </View>;
@@ -36,7 +36,7 @@ export function ModerationFrame({ title, children }: { title: string; children: 
 export function ModerationGate({ userId, children, adminOnly = false }: { userId: string; adminOnly?: boolean; children(invalidate: () => void, role: StaffRole): React.ReactNode }) {
   const access = useModerationAccess(userId);
   if (access.status === 'allowed' && access.role && (!adminOnly || access.role === 'admin')) return <>{children(access.invalidate, access.role)}</>;
-  return <View style={moderationStyles.center}>
+  return <View nativeID="clu-mod-access" style={moderationStyles.center}>
     {access.status === 'checking' ? <LoadingState title="Checking moderation access" />
       : access.status === 'hidden' ? null : <>
         <Text style={moderationStyles.heading}>{(access.status === 'denied' || (adminOnly && access.role === 'moderator')) ? 'Moderation access required' : 'Unable to verify access'}</Text>

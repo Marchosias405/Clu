@@ -101,6 +101,20 @@ async function main() {
     assert.equal(await page.getByText('Conflicted report must be excluded.', { exact: true }).count(), 0);
     const controls = ['New', 'Reviewing', 'Escalated', 'Dismissed', 'Refresh reports', 'Load more reports'];
     for (const label of controls) await fits(page, page.getByRole('button', { name: label, exact: true }));
+    const firstReport = page.getByTestId('moderation-report-row').first();
+    for (const width of [320, 895, 896, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 820 });
+      const [intro, row, reason, date] = await Promise.all([
+        page.getByText('Reports to review', { exact: true }), firstReport,
+        firstReport.getByTestId('report-reason'), firstReport.getByTestId('report-date'),
+      ].map(locator => locator.boundingBox()));
+      if (width >= 896) {
+        assert.ok(row.x >= intro.x + intro.width && date.x >= reason.x + reason.width);
+      } else {
+        assert.ok(row.y >= intro.y + intro.height && date.y >= reason.y + reason.height - 1);
+      }
+      assert.ok(row.x >= 0 && row.x + row.width <= width + 1);
+    }
     await page.getByRole('button', { name: 'Load more reports', exact: true }).click();
     await page.getByRole('button', { name: /^Review (message|student) report / }).nth(21).waitFor();
     await page.getByRole('button', { name: 'Load more reports', exact: true }).waitFor({ state: 'hidden' });
@@ -122,6 +136,10 @@ async function main() {
 
     await page.getByRole('button', { name: 'Review message report ' + report.report_id.slice(0, 8), exact: true }).click();
     await page.getByText(evidence, { exact: true }).waitFor();
+    const evidenceBox = await page.getByText('Submitted evidence', { exact: true }).boundingBox();
+    const decisionBox = await page.getByRole('textbox', { name: 'Reason for decision' }).boundingBox();
+    assert.ok(decisionBox.x >= evidenceBox.x + evidenceBox.width);
+    await page.setViewportSize({ width: 320, height: 760 });
     await fits(page, page.getByRole('button', { name: 'Back', exact: true }));
     await fits(page, page.getByRole('button', { name: 'Record decision', exact: true }));
     assert.equal(await page.getByRole('button', { name: 'Record decision', exact: true }).isDisabled(), true);

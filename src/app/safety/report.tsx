@@ -1,3 +1,4 @@
+import ModerationRegion from '../../components/ModerationRegion';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -29,7 +30,7 @@ const REPORT_HEADINGS: Record<ReportTargetType, string> = {
 
 function ReportHeader({ title }: { title: string }) {
   const router = useRouter();
-  return <ScreenHeader>
+  return <ScreenHeader rowID="clu-mod-header">
     <Pressable accessibilityRole="button" accessibilityLabel="Back from report"
       style={styles.back} onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}>
       <Ionicons name="arrow-back" size={24} color="white" />
@@ -45,9 +46,9 @@ export default function ReportScreen() {
   const targetId = typeof params.targetId === 'string' ? params.targetId.toLowerCase() : '';
   if (!user || !isReportTargetType(targetType) || !UUID.test(targetId)
     || (targetType === 'student' && targetId === user.id.toLowerCase())) {
-    return <View style={styles.page}>
+    return <View nativeID="clu-safety-report" style={styles.page}>
       <ReportHeader title="Report a concern" />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView nativeID="clu-mod-scroll-safety" contentContainerStyle={styles.content}>
         <Text style={styles.heading}>Report unavailable</Text>
         <Text style={styles.body}>Open another student&apos;s profile, request, direct message, or course review to report a concern.</Text>
       </ScrollView>
@@ -158,10 +159,10 @@ function ReportForm({ userId, targetType, targetId }: {
     void model.submit();
   };
 
-  return <View style={styles.page}>
+  return <View nativeID="clu-safety-report" style={styles.page}>
     <ReportHeader title={heading} />
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+      <ScrollView nativeID="clu-mod-scroll-safety" keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(28, insets.bottom + 20) }]}>
         {state.receipt ? <View style={styles.card}>
           <Ionicons name="checkmark-circle-outline" size={40} color={PRIMARY} />
@@ -172,85 +173,89 @@ function ReportForm({ userId, targetType, targetId }: {
             <Text style={styles.primaryText}>Done</Text>
           </Pressable>
         </View> : <>
-          <Text accessibilityRole="header" style={styles.heading}>Share a concern</Text>
-          {target.label ? <View style={styles.targetCard}>
-            <Text style={styles.label}>{TARGET_LABELS[targetType]}</Text>
-            <Text style={styles.targetName}>{target.label}</Text>
-          </View> : null}
-          <Text style={styles.body}>Only authorized moderators can see your report.</Text>
-          <Text style={styles.body}>For immediate danger, contact emergency services.</Text>
+          <ModerationRegion area="context">
+            <Text accessibilityRole="header" style={styles.heading}>Share a concern</Text>
+            {target.label ? <View style={styles.targetCard}>
+              <Text style={styles.label}>{TARGET_LABELS[targetType]}</Text>
+              <Text style={styles.targetName}>{target.label}</Text>
+            </View> : null}
+            <Text style={styles.body}>Only authorized moderators can see your report.</Text>
+            <Text style={styles.body}>For immediate danger, contact emergency services.</Text>
+          </ModerationRegion>
 
-          {target.status === 'loading' && !pending && <View style={styles.notice}>
-            <ActivityIndicator color={PRIMARY} /><Text style={styles.body}>Loading report details…</Text>
-          </View>}
-          {(target.status === 'unavailable' || target.status === 'error') && !pending && <View style={styles.notice}>
-            <Text accessibilityRole="alert" style={styles.error}>{target.status === 'error'
-              ? 'Unable to load this item. Check your connection and try again.'
-              : 'This item is not available to your account. Return to the original item and try again.'}</Text>
-            <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => void loadTarget()}>
-              <Text style={styles.secondaryText}>Retry loading report details</Text>
+          <ModerationRegion area="panel">
+            {target.status === 'loading' && !pending && <View style={styles.notice}>
+              <ActivityIndicator color={PRIMARY} /><Text style={styles.body}>Loading report details…</Text>
+            </View>}
+            {(target.status === 'unavailable' || target.status === 'error') && !pending && <View style={styles.notice}>
+              <Text accessibilityRole="alert" style={styles.error}>{target.status === 'error'
+                ? 'Unable to load this item. Check your connection and try again.'
+                : 'This item is not available to your account. Return to the original item and try again.'}</Text>
+              <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => void loadTarget()}>
+                <Text style={styles.secondaryText}>Retry loading report details</Text>
+              </Pressable>
+            </View>}
+
+            {!state.restored && !state.restoreFailed && <View style={styles.notice}>
+              <ActivityIndicator color={PRIMARY} /><Text style={styles.body}>Restoring saved report…</Text>
+            </View>}
+
+            <Text style={styles.label}>Reason</Text>
+            <View style={styles.reasons}>
+              {REPORT_REASONS.map(({ value, label }) => <Pressable key={value} accessibilityRole="radio"
+                accessibilityLabel={label} aria-checked={state.reason === value}
+                accessibilityState={{ checked: state.reason === value, disabled: locked }}
+                disabled={locked} onPress={() => model.setReason(value)}
+                style={[styles.reason, state.reason === value && styles.reasonSelected, locked && styles.disabled]}>
+                <Text style={[styles.reasonText, state.reason === value && styles.reasonTextSelected]}>{label}</Text>
+              </Pressable>)}
+            </View>
+
+            <Text style={styles.label}>{state.reason === 'other' ? 'What happened?' : 'What happened? (optional)'}</Text>
+            <Text style={styles.body}>Describe the concern. Leave out passwords, payment details and unrelated private information.</Text>
+            {/* Native maxLength counts UTF-16 units; the model enforces 2,000 Unicode characters. */}
+            <TextInput accessibilityLabel="Report details" placeholder="Describe your concern" placeholderTextColor="#635C5C"
+              multiline textAlignVertical="top" maxLength={4000} editable={!locked} value={state.details}
+              onChangeText={model.setDetails} style={styles.detailsInput} />
+            <Text style={styles.count}>{Array.from(state.details).length.toLocaleString()} / 2,000{state.reason === 'other' ? ' (at least 10 characters)' : ''}</Text>
+
+            {!!state.error && <Text accessibilityRole="alert" style={styles.error}>{state.error}</Text>}
+            {pending && <View style={styles.notice}>
+              <Text style={styles.body}>Your report is unconfirmed. Retrying won’t send it twice.</Text>
+            </View>}
+            {state.restoreFailed && <Pressable accessibilityRole="button" style={styles.secondaryButton}
+              disabled={state.busy} accessibilityState={{ disabled: state.busy }} onPress={() => void model.restore()}>
+              <Text style={styles.secondaryText}>Retry restoring saved report</Text>
+            </Pressable>}
+
+            {(pending || state.restoreFailed) && !confirmDiscard && <Pressable accessibilityRole="button"
+              style={styles.secondaryButton} disabled={state.busy} accessibilityState={{ disabled: state.busy }}
+              onPress={() => setConfirmDiscard(true)}>
+              <Text style={styles.secondaryText}>Discard saved attempt</Text>
+            </Pressable>}
+            {confirmDiscard && <View style={styles.notice}>
+              <Text accessibilityRole="header" style={styles.label}>Discard this saved attempt?</Text>
+              <Text style={styles.body}>Remove the saved attempt from this device? A report already received by moderators will stay.</Text>
+              <Pressable accessibilityRole="button" style={styles.secondaryButton} disabled={state.busy}
+                accessibilityState={{ disabled: state.busy }} onPress={() => setConfirmDiscard(false)}>
+                <Text style={styles.secondaryText}>Keep saved attempt</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={styles.secondaryButton} disabled={state.busy}
+                accessibilityState={{ disabled: state.busy }} onPress={() => {
+                  if (!focused.current || !foreground.current) return;
+                  setConfirmDiscard(false);
+                  void model.discard();
+                }}>
+                <Text style={styles.secondaryText}>Confirm discard</Text>
+              </Pressable>
+            </View>}
+
+            <Pressable accessibilityRole="button" accessibilityLabel={pending ? 'Retry report' : 'Submit report'}
+              accessibilityState={{ disabled: !canSubmit, busy: state.busy }} disabled={!canSubmit}
+              onPress={submit} style={[styles.primaryButton, !canSubmit && styles.disabled]}>
+              {state.busy ? <ActivityIndicator color="white" /> : <Text style={styles.primaryText}>{pending ? 'Retry report' : 'Submit report'}</Text>}
             </Pressable>
-          </View>}
-
-          {!state.restored && !state.restoreFailed && <View style={styles.notice}>
-            <ActivityIndicator color={PRIMARY} /><Text style={styles.body}>Restoring saved report…</Text>
-          </View>}
-
-          <Text style={styles.label}>Reason</Text>
-          <View style={styles.reasons}>
-            {REPORT_REASONS.map(({ value, label }) => <Pressable key={value} accessibilityRole="radio"
-              accessibilityLabel={label} aria-checked={state.reason === value}
-              accessibilityState={{ checked: state.reason === value, disabled: locked }}
-              disabled={locked} onPress={() => model.setReason(value)}
-              style={[styles.reason, state.reason === value && styles.reasonSelected, locked && styles.disabled]}>
-              <Text style={[styles.reasonText, state.reason === value && styles.reasonTextSelected]}>{label}</Text>
-            </Pressable>)}
-          </View>
-
-          <Text style={styles.label}>{state.reason === 'other' ? 'What happened?' : 'What happened? (optional)'}</Text>
-          <Text style={styles.body}>Describe the concern. Leave out passwords, payment details and unrelated private information.</Text>
-          {/* Native maxLength counts UTF-16 units; the model enforces 2,000 Unicode characters. */}
-          <TextInput accessibilityLabel="Report details" placeholder="Describe your concern" placeholderTextColor="#635C5C"
-            multiline textAlignVertical="top" maxLength={4000} editable={!locked} value={state.details}
-            onChangeText={model.setDetails} style={styles.detailsInput} />
-          <Text style={styles.count}>{Array.from(state.details).length.toLocaleString()} / 2,000{state.reason === 'other' ? ' (at least 10 characters)' : ''}</Text>
-
-          {!!state.error && <Text accessibilityRole="alert" style={styles.error}>{state.error}</Text>}
-          {pending && <View style={styles.notice}>
-            <Text style={styles.body}>Your report is unconfirmed. Retrying won’t send it twice.</Text>
-          </View>}
-          {state.restoreFailed && <Pressable accessibilityRole="button" style={styles.secondaryButton}
-            disabled={state.busy} accessibilityState={{ disabled: state.busy }} onPress={() => void model.restore()}>
-            <Text style={styles.secondaryText}>Retry restoring saved report</Text>
-          </Pressable>}
-
-          {(pending || state.restoreFailed) && !confirmDiscard && <Pressable accessibilityRole="button"
-            style={styles.secondaryButton} disabled={state.busy} accessibilityState={{ disabled: state.busy }}
-            onPress={() => setConfirmDiscard(true)}>
-            <Text style={styles.secondaryText}>Discard saved attempt</Text>
-          </Pressable>}
-          {confirmDiscard && <View style={styles.notice}>
-            <Text accessibilityRole="header" style={styles.label}>Discard this saved attempt?</Text>
-            <Text style={styles.body}>Remove the saved attempt from this device? A report already received by moderators will stay.</Text>
-            <Pressable accessibilityRole="button" style={styles.secondaryButton} disabled={state.busy}
-              accessibilityState={{ disabled: state.busy }} onPress={() => setConfirmDiscard(false)}>
-              <Text style={styles.secondaryText}>Keep saved attempt</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" style={styles.secondaryButton} disabled={state.busy}
-              accessibilityState={{ disabled: state.busy }} onPress={() => {
-                if (!focused.current || !foreground.current) return;
-                setConfirmDiscard(false);
-                void model.discard();
-              }}>
-              <Text style={styles.secondaryText}>Confirm discard</Text>
-            </Pressable>
-          </View>}
-
-          <Pressable accessibilityRole="button" accessibilityLabel={pending ? 'Retry report' : 'Submit report'}
-            accessibilityState={{ disabled: !canSubmit, busy: state.busy }} disabled={!canSubmit}
-            onPress={submit} style={[styles.primaryButton, !canSubmit && styles.disabled]}>
-            {state.busy ? <ActivityIndicator color="white" /> : <Text style={styles.primaryText}>{pending ? 'Retry report' : 'Submit report'}</Text>}
-          </Pressable>
+          </ModerationRegion>
         </>}
       </ScrollView>
     </KeyboardAvoidingView>

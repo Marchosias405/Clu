@@ -16,7 +16,7 @@ function harness({pending=null, unavailable=false, target='request', warningCoun
  const choices=target=>target==='request'?['remove_request','warn','suspend_7_days']:target==='course_review'?['remove_review','warn','suspend_7_days']:['warn','suspend_7_days'];
  const labels={remove_request:'Remove request',remove_review:'Hide course review',warn:'Issue a warning',suspend_7_days:'Suspend for 7 days'};
  const mocks={react:React,'expo-router':{},'react-native':{ActivityIndicator:'Spinner',KeyboardAvoidingView:'Keyboard',Platform:{OS:'android'},ScrollView:'Scroll',Text:'Text',TextInput:'Input',View:'View'},
-  '../../context/AuthContext':{},'../../components/ModerationShell':{ModerationButton:'Button',moderationStyles:{}},
+  '../../components/ModerationRegion':'Region', '../../context/AuthContext':{},'../../components/ModerationShell':{ModerationButton:'Button',moderationStyles:{}},
   '../../lib/moderation':{decisionValidation:s=>s.trim().length<10,moderationAccessLost:e=>e.code==='42501'},
   '../../lib/directModeration':{directChoices:choices,createDirectAction:()=>model,getDirectContext:async()=>{if(unavailable)throw Error('removed');return context;}},
   '../../lib/moderationEnforcement':{enforcementLabel:k=>labels[k]},'../../lib/safetyReports':{},

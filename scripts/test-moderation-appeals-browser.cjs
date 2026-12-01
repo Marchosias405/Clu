@@ -95,12 +95,17 @@ async function main() {
     await page.getByText(explanation,{exact:true}).waitFor();
     await page.getByText(/Issued by you/).waitFor();
     await fits(page,page.getByRole('button',{name:'View original report and evidence',exact:true}));
+    await page.setViewportSize({width:1280,height:820});
+    const explanationBox=await page.getByText(explanation,{exact:true}).boundingBox();
+    const editorBox=await page.getByRole('textbox',{name:'Appeal decision reason',exact:true}).boundingBox();
+    assert.ok(editorBox.x >= explanationBox.x + explanationBox.width, 'Evidence sits beside the desktop decision form');
     await page.getByRole('textbox',{name:'Appeal decision reason',exact:true}).fill('The original warning remains appropriate after considering your explanation.');
     await page.getByRole('button',{name:'Review decision',exact:true}).click();
     await page.getByRole('button',{name:'Confirm appeal decision',exact:true}).click();
     await page.getByText('Appeal decision recorded.',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Refresh result',exact:true}).click();
     await page.getByText('Original decision upheld',{exact:true}).waitFor();
+    await page.setViewportSize({width:320,height:760});
     // A visible appeal page updates without requiring a manual refresh.
     await studentPage.getByText('Original decision upheld',{exact:true}).waitFor({timeout:40000});
     await studentPage.getByText('Current formal warnings: 1',{exact:true}).waitFor();
