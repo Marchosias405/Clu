@@ -81,8 +81,8 @@ function ReviewDirectory() {
 
   return <View style={styles.screen}>
     <ScreenHeader>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back to Courses"
-        onPress={() => router.back()} style={styles.back}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back"
+        onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)")} style={styles.back}>
         <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
       </Pressable>
       <Text accessibilityRole="header" style={styles.heading}>Course reviews</Text>

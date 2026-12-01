@@ -310,7 +310,8 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
 
   return <View style={styles.screen}>
     <ScreenHeader>
-      <Pressable style={styles.iconButton} accessibilityLabel="Back to courses" accessibilityRole="button" hitSlop={12} onPress={() => router.back()}>
+      <Pressable style={styles.iconButton} accessibilityLabel="Back to courses" accessibilityRole="button" hitSlop={12}
+        onPress={() => router.canGoBack() ? router.back() : router.replace("/courses/review-directory")}>
         <Ionicons name="arrow-back" size={24} color={COLORS.white} />
       </Pressable>
       <Text style={styles.headerTitle}>Course Reviews</Text>

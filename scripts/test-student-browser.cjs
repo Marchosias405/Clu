@@ -130,6 +130,28 @@ async function checkStudentScreens(page, origin, code) {
   await openRoute(page, origin);
 }
 
+async function checkCourseReviewBack(page, origin) {
+  const search = page.getByRole('textbox', { name: 'Search by course code or title' });
+  const back = page.getByRole('button', { name: 'Back', exact: true });
+  await page.goto(origin + '/courses/review-directory');
+  await search.waitFor();
+  await back.click();
+  await page.getByRole('tab', { name: 'Home', selected: true }).waitFor();
+
+  await page.getByRole('tab', { name: 'Courses', exact: true }).click();
+  await page.getByRole('button', { name: 'Browse course reviews' }).click();
+  await search.fill('CMPT');
+  await back.click();
+  await page.getByRole('tab', { name: 'Courses', selected: true }).waitFor();
+
+  await page.goto(origin + '/courses/reviews?code=CMPT+120');
+  await page.getByRole('button', { name: 'Back to courses', exact: true }).click();
+  await search.waitFor();
+  await page.reload();
+  await back.click();
+  await page.getByRole('tab', { name: 'Home', selected: true }).waitFor();
+}
+
 async function run() {
   const backend = localClientConfig();
   const folder = path.resolve(process.argv[2] || '.expo/task12-web');
@@ -198,6 +220,9 @@ async function run() {
     await reloadSignedIn(poster.page, accounts[0]);
     await poster.page.getByText('Hi, ' + poster.name).waitFor();
     console.log('PASS sign-out, fresh sign-in and session restoration on reload');
+
+    await checkCourseReviewBack(poster.page, origin);
+    console.log('PASS Back from direct and refreshed course search reaches Home, in-app search returns to Courses, and a direct review returns to search');
 
     const offering = await enroll(poster.page);
     await openRoute(poster.page, origin);
