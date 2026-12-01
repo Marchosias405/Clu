@@ -9,6 +9,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenHeader from '../../components/ScreenHeader';
+import ConversationInbox from '../../components/messaging/ConversationInbox';
+import { ConversationWorkspace, MessagingPage } from '../../components/messaging/MessagingLayout';
 import { useAuth } from '../../context/AuthContext';
 import { useUnreadMessages } from '../../context/UnreadMessagesContext';
 import { env } from '../../lib/env';
@@ -32,19 +34,21 @@ export default function ChatScreen() {
   const routeId = typeof id === 'string' ? id.toLowerCase() : '';
   if (!user || !isConversationId(routeId)) return <Unavailable signedOut={!user} />;
   // Never render a previous account or route's snapshot while effects catch up.
-  return <MessageThread key={`${user.id}:${draftSessionId}:${routeId}`} userId={user.id} conversationId={routeId} />;
+  return <ConversationWorkspace key={`${user.id}:${draftSessionId}`} inbox={<ConversationInbox selectedId={routeId} />}>
+    <MessageThread key={`${user.id}:${draftSessionId}:${routeId}`} userId={user.id} conversationId={routeId} />
+  </ConversationWorkspace>;
 }
 
 function Unavailable({ signedOut }: { signedOut: boolean }) {
   const router = useRouter();
-  return <View style={styles.screen}>
+  return <MessagingPage nativeID="clu-mail-unavailable" style={styles.screen}>
     <ScreenHeader><Pressable accessibilityRole="button" accessibilityLabel="Back to messages" onPress={() => router.replace('/(tabs)/messages')} style={styles.back}>
       <Ionicons name="arrow-back" size={24} color="white" /><Text style={styles.headerName}>Messages</Text>
     </Pressable></ScreenHeader>
     <View style={styles.empty}><Text style={styles.emptyTitle}>{signedOut ? 'Sign in to read messages' : 'Conversation unavailable'}</Text>
       <Text style={styles.description}>{signedOut ? 'Your messages are available only to your signed-in account.' : 'Open a conversation from Messages, a classmate, a student profile, or a request. Old sample chats are no longer available.'}</Text>
     </View>
-  </View>;
+  </MessagingPage>;
 }
 
 function MessageThread({ userId, conversationId }: { userId: string; conversationId: string }) {
@@ -153,8 +157,8 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
   // group while its dedicated screens are deferred.
   if (!GROUP_MESSAGING_ENABLED && state.summary?.type === 'group') return <Unavailable signedOut={false} />;
 
-  return <View style={styles.screen}>
-    <ScreenHeader>
+  return <MessagingPage nativeID="clu-mail-thread" style={styles.screen}>
+    <ScreenHeader rowID="clu-mail-thread-header">
       <Pressable accessibilityRole="button" accessibilityLabel="Back to messages" hitSlop={10} style={styles.back}
         onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/messages')}>
         <Ionicons name="arrow-back" size={24} color="white" />
@@ -173,7 +177,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
         {state.loading ? <ActivityIndicator color="white" /> : <Ionicons name="refresh" size={23} color="white" />}
       </Pressable>
     </ScreenHeader>
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
+    <KeyboardAvoidingView nativeID="clu-chat-body" style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
       {!!(state.error || state.readError || state.receiptError || state.storageError || state.sendError || state.pending || (state.summary && closed)) &&
         <ScrollView style={styles.feedback} keyboardShouldPersistTaps="handled" nestedScrollEnabled
           accessibilityLabel="Message status and recovery">
@@ -189,7 +193,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
       </View>}
       {state.summary && closed && <Text style={styles.note}>{presentation?.readOnlyMessage} Saved attempts can still be checked with Retry.</Text>}
         </ScrollView>}
-      <FlatList ref={listRef} style={styles.flex} data={state.messages} inverted keyExtractor={item => item.id}
+      <FlatList testID="message-history" ref={listRef} style={styles.flex} data={state.messages} inverted keyExtractor={item => item.id}
         extraData={state.readReceipts}
         contentContainerStyle={styles.threadContent} keyboardShouldPersistTaps="handled"
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
@@ -219,7 +223,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
           const mine = item.sender_id === userId;
           const receipt = mine ? state.readReceipts?.[item.id] : undefined;
           return <View style={[styles.bubbleRow, mine ? styles.rowMe : styles.rowThem]}>
-            <View style={styles.bubbleColumn}>
+            <View testID="message-bubble-column" style={styles.bubbleColumn}>
               <Text style={[styles.sender, mine && styles.timeRight]}>{state.summary ? getMessageSenderLabel(item, userId, state.summary) : mine ? 'You' : item.sender_display_name}</Text>
               <View style={[styles.bubble, mine ? styles.bubbleMe : styles.bubbleThem]}>
                 <Text selectable style={[styles.messageText, mine && styles.textMe]}>{item.body}</Text>
@@ -245,7 +249,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
       {newMessages && <Pressable accessibilityRole="button" style={styles.newMessages} onPress={() => {
         listRef.current?.scrollToOffset({ offset: 0, animated: true }); setNewMessages(false);
       }}><Text style={styles.link}>Jump to latest messages</Text></Pressable>}
-      <View style={[styles.inputBar, { paddingBottom: insets.bottom + 10 }]}>
+      <View nativeID="clu-chat-composer" style={[styles.inputBar, { paddingBottom: insets.bottom + 10 }]}>
         <View style={styles.inputWrap}><TextInput accessibilityLabel="Message text" value={state.pending?.body ?? state.draft}
           editable={active && state.restored && !!state.summary && !closed && !state.pending && !state.sending}
           onChangeText={model.setDraft} placeholder={state.restored ? 'Message' : 'Restoring draft…'} placeholderTextColor="#635C5C"
@@ -258,7 +262,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
         </Pressable>
       </View>
     </KeyboardAvoidingView>
-  </View>;
+  </MessagingPage>;
 }
 
 const styles = StyleSheet.create({

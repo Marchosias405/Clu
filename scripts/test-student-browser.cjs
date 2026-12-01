@@ -35,6 +35,34 @@ async function enroll(page, offering) {
   return label;
 }
 
+async function checkConversationLayout(page, peerName) {
+  const original = page.viewportSize();
+  const inbox = page.getByRole('complementary', { name: 'Conversation inbox' });
+  const composer = page.getByLabel('Message text', { exact: true });
+  const initialDraft = await composer.inputValue();
+  try {
+    await composer.fill('Continue this conversation later');
+    for (const width of [896, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await inbox.getByRole('button', { name: peerName, exact: true }).waitFor();
+      const selected = inbox.locator('[aria-current="page"]');
+      assert.equal(await selected.getAttribute('aria-label'), peerName);
+      const rail = await inbox.boundingBox(), input = await composer.boundingBox();
+      assert.ok(input.x >= rail.x + rail.width && input.y + input.height <= 801);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await inbox.getByLabel('Search loaded conversations').fill('No matching conversation');
+    await inbox.getByText('No conversations match this view.').waitFor();
+    await inbox.getByRole('button', { name: 'Clear conversation search' }).click();
+    await page.setViewportSize(original);
+    await inbox.waitFor({ state: 'detached' });
+    assert.equal(await composer.inputValue(), 'Continue this conversation later');
+  } finally {
+    await page.setViewportSize(original);
+    await composer.fill(initialDraft);
+  }
+}
+
 async function checkHomeColumns(page, courseAction) {
   const requests = page.getByRole('button', { name: 'Find a campus request', exact: true });
   await courseAction.waitFor();
@@ -337,6 +365,8 @@ async function run() {
     await helper.page.getByRole('button', { name: 'Retry saved message', exact: true }).click();
     await helper.page.getByText(body, { exact: true }).waitFor();
     assert.equal(await helper.page.getByText(body, { exact: true }).count(), 1);
+    await checkConversationLayout(helper.page, poster.name);
+    console.log('PASS desktop inbox selection and search alongside a conversation, and draft retention across resizing');
     await helper.page.setViewportSize({ width: 320, height: 760 });
     console.log('PASS offline DM retains its message and exposes Retry in a short viewport, then sends once');
     console.log('PASS classmates find each other, open a profile and send a direct message');

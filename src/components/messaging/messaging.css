@@ -1,0 +1,116 @@
+/* The web pilot shares the Courses and Requests breakpoint. */
+.clu-conversation-workspace { display: contents; }
+
+@media (min-width: 56rem) {
+  :root {
+    --clu-mail-brand: #9b1c31;
+    --clu-mail-canvas: #f7f5f3;
+    --clu-mail-paper: #fff;
+    --clu-mail-rule: #ded6d5;
+    --clu-mail-tint: #fbecee;
+    --clu-mail-hover: #f8f4f3;
+  }
+
+  #clu-mail-inbox { background-color: var(--clu-mail-canvas); }
+  #clu-mail-inbox-header, #clu-mail-inbox [data-testid="conversation-list"] {
+    width: calc(100% - 3rem);
+    max-width: 68rem;
+    margin-inline: auto;
+  }
+  #clu-mail-inbox-header { min-height: 4rem; }
+  #clu-mail-inbox-header [aria-label="Find classmates to message"] {
+    flex-direction: row;
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+  #clu-mail-inbox [data-testid="inbox-compose-label"] { display: block; }
+  #clu-mail-inbox [data-testid="conversation-list"] {
+    margin-block: clamp(1rem, 3vh, 2rem);
+    border: 1px solid var(--clu-mail-rule);
+    border-radius: 1rem;
+    background: var(--clu-mail-paper);
+  }
+  #clu-mail-inbox [data-testid="conversation-list"] > div {
+    padding: clamp(1.25rem, 2.5vw, 2rem);
+  }
+  #clu-mail-inbox [data-testid="inbox-tools"] {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding-bottom: 1.25rem;
+    border-bottom: 1px solid var(--clu-mail-rule);
+    margin-bottom: 0.5rem;
+  }
+  #clu-mail-inbox [data-testid="inbox-tools"] > :first-child {
+    flex: 1 1 18rem;
+    max-width: 34rem;
+    min-width: 0;
+  }
+  #clu-mail-inbox [data-testid="inbox-tools"] > :last-child {
+    flex: 1 0 auto;
+    margin-block: 0;
+  }
+  #clu-mail-inbox [data-testid="conversation-row-heading"] {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 1rem;
+  }
+  .clu-conversation-workspace {
+    display: grid;
+    grid-template-columns: clamp(18rem, 29%, 22rem) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+    width: calc(100% - 3rem);
+    max-width: 76rem;
+    margin: clamp(0.5rem, 2vh, 1.5rem) auto;
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 1px solid var(--clu-mail-rule);
+    border-radius: 1rem;
+    background: var(--clu-mail-paper);
+  }
+  .clu-conversation-workspace > aside {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    border-inline-end: 1px solid var(--clu-mail-rule);
+  }
+  #clu-mail-thread, #clu-mail-sidebar, #clu-chat-body { min-height: 0; min-width: 0; }
+  #clu-mail-sidebar-header, #clu-mail-thread-header { min-height: 4.25rem; }
+  #clu-mail-sidebar [data-testid="conversation-list"] > div { padding: 1rem 0.875rem; }
+  #clu-mail-sidebar [data-testid="conversation-row"],
+  #clu-mail-inbox [data-testid="conversation-row"] {
+    padding-inline: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  #clu-mail-sidebar [data-testid="conversation-row"][aria-current="page"] {
+    background-color: var(--clu-mail-tint);
+    box-shadow: inset 3px 0 0 var(--clu-mail-brand);
+  }
+  #clu-chat-body { background-color: var(--clu-mail-canvas); }
+  #clu-chat-body [data-testid="message-history"] > div {
+    padding: 1.25rem clamp(1.25rem, 2.2vw, 2rem);
+  }
+  #clu-chat-body [data-testid="message-bubble-column"] {
+    max-width: min(85%, 60ch);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #clu-chat-composer { padding: 0.875rem clamp(1.25rem, 2.2vw, 2rem); }
+  #clu-chat-composer textarea { min-height: 2rem; }
+  #clu-mail-unavailable { max-width: 52rem; align-self: center; width: 100%; }
+  :is(#clu-mail-inbox, #clu-mail-sidebar, #clu-mail-thread, #clu-mail-unavailable)
+    :is(button, [role="button"], input, textarea):focus-visible {
+    outline: 2px solid var(--clu-mail-brand);
+    outline-offset: -2px;
+  }
+  :is(#clu-mail-inbox-header, #clu-mail-sidebar-header, #clu-mail-thread-header)
+    :is(button, [role="button"]):focus-visible { outline-color: var(--clu-mail-paper); }
+}
+@media (min-width: 56rem) and (hover: hover) {
+  [data-testid="conversation-row"]:hover { background-color: var(--clu-mail-hover); }
+}

@@ -136,7 +136,7 @@ function test(name, run) {
   console.log('PASS ' + name);
 }
 
-function inboxHarness(search = '', groupsEnabled = true, initialState = {}) {
+function inboxHarness(search = '', groupsEnabled = true, initialState = {}, selectedId) {
   const pushes = [];
   const focusEffects = [];
   let invitationLoads = 0;
@@ -174,7 +174,7 @@ function inboxHarness(search = '', groupsEnabled = true, initialState = {}) {
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-router': {
       useFocusEffect(callback) { focusEffects.push(callback); },
-      useRouter: () => ({ push: value => pushes.push(value) }),
+      useRouter: () => ({ push: value => pushes.push(value), setParams: params => pushes.push({ params }) }),
     },
     'react-native': {
       ActivityIndicator: 'ActivityIndicator',
@@ -187,6 +187,7 @@ function inboxHarness(search = '', groupsEnabled = true, initialState = {}) {
       TextInput: 'TextInput',
       View: 'View',
     },
+    './MessagingLayout': { MessagingPage: 'View' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: USER } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ unreadCount: 3, refreshUnread() {}, subscribeMessages: () => () => {} }) },
@@ -196,8 +197,8 @@ function inboxHarness(search = '', groupsEnabled = true, initialState = {}) {
     '../../lib/messagingFeatures': { GROUP_MESSAGING_ENABLED: groupsEnabled },
     '../../lib/messages': { loadConversationPage: async () => ({ items, hasMore: false, nextCursor: null }) },
   };
-  const component = production('src/app/(tabs)/messages.tsx', modules).default;
-  const outer = component();
+  const component = production('src/components/messaging/ConversationInbox.tsx', modules).default;
+  const outer = component({ selectedId });
   const tree = outer.type(outer.props);
   const flatList = nodes(tree).find(node => node.type === 'FlatList');
   assert.ok(flatList, 'Production inbox must render a FlatList');
@@ -281,6 +282,8 @@ function threadHarness(summary, groupsEnabled = true) {
       View: 'View',
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
+    '../../components/messaging/MessagingLayout': { ConversationWorkspace: 'ConversationWorkspace', MessagingPage: 'View' },
+    '../../components/messaging/ConversationInbox': { default: 'ConversationInbox', __esModule: true },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: USER } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ refreshUnread() {}, subscribeMessages: () => () => {} }) },
@@ -299,7 +302,8 @@ function threadHarness(summary, groupsEnabled = true) {
   };
   const component = production('src/app/messages/[id].tsx', modules).default;
   const outer = component();
-  let tree = outer.type(outer.props);
+  const thread = outer.props.children[0];
+  let tree = thread.type(thread.props);
   while (typeof tree.type === 'function') tree = tree.type(tree.props);
   const all = nodes(tree);
   const flatList = all.find(node => node.type === 'FlatList');
@@ -328,6 +332,17 @@ test('deferred inbox focus does not query invitation previews', () => {
   const app = inboxHarness('', featureDefaults.GROUP_MESSAGING_ENABLED);
   app.focus();
   assert.equal(app.invitationLoads(), 0);
+});
+
+test('the sidebar marks the open thread and switches only when another conversation is selected', () => {
+  const app = inboxHarness('', true, {}, DIRECT);
+  const rows = app.flatList.props.data.map(item => app.flatList.props.renderItem({ item }));
+  const current = rows.find(row => row.props['aria-current'] === 'page');
+  current.props.onPress();
+  assert.equal(app.pushes.length, 0);
+  rows.find(row => row !== current).props.onPress();
+  assert.equal(app.pushes[0].params.id, GROUP);
+  assert.equal(app.pushes[0].pathname, undefined);
 });
 
 test('saved group conversation links cannot render messages, details or a composer', () => {

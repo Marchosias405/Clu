@@ -134,6 +134,9 @@ function wiringHarness(kind) {
     'react-native': { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) }, StyleSheet: { create: value => value }, Platform: { OS: 'android' },
       FlatList: 'FlatList', Pressable: 'Pressable', View: 'View', Text: 'Text', TextInput: 'TextInput', KeyboardAvoidingView: 'KeyboardAvoidingView', RefreshControl: 'RefreshControl' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
+    '../../components/messaging/MessagingLayout': { ConversationWorkspace: 'ConversationWorkspace', MessagingPage: 'View' },
+    '../../components/messaging/ConversationInbox': { default: 'ConversationInbox', __esModule: true },
+    './MessagingLayout': { MessagingPage: 'View' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: A } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ refreshUnread: async () => { refreshes++; }, subscribeMessages }) },
@@ -148,8 +151,9 @@ function wiringHarness(kind) {
       loadConversationPage: (...args) => { pageCalls.push(args); return pageOperation.promise; },
     },
   };
-  const outer = production(kind === 'thread' ? 'src/app/messages/[id].tsx' : 'src/app/(tabs)/messages.tsx', modules).default();
-  outer.type(outer.props);
+  const outer = production(kind === 'thread' ? 'src/app/messages/[id].tsx' : 'src/components/messaging/ConversationInbox.tsx', modules).default();
+  const content = kind === 'thread' ? outer.props.children[0] : outer;
+  content.type(content.props);
   return { callbacks, loader, readCalls, pageCalls, refreshes: () => refreshes,
     subscribe: () => { for (const effect of effects) cleanups.push(effect()); },
     changed: id => { for (const listener of changes) listener(id); },
@@ -202,10 +206,11 @@ function inboxSyncHarness(initialTotal = 0) {
   const AppState = { currentState: 'active', addEventListener: (_event, listener) => {
     events.add(listener); return { remove: () => events.delete(listener) };
   } };
-  const screen = production('src/app/(tabs)/messages.tsx', {
+  const screen = production('src/components/messaging/ConversationInbox.tsx', {
     react, '@expo/vector-icons': { Ionicons: 'Ionicons' }, 'expo-router': { useRouter: () => ({}), useFocusEffect },
     'react-native': { AppState, FlatList: 'FlatList', View: 'View', Text: 'Text', Pressable: 'Pressable',
       TextInput: 'TextInput', RefreshControl: 'RefreshControl', StyleSheet: { create: value => value } },
+    './MessagingLayout': { MessagingPage: 'View' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: A } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ unreadCount, refreshUnread, subscribeMessages }) },

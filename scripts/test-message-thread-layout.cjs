@@ -216,6 +216,8 @@ function harness(initialMessages = [message(1)], options = {}) {
       View: 'View',
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
+    '../../components/messaging/MessagingLayout': { ConversationWorkspace: 'ConversationWorkspace', MessagingPage: 'View' },
+    '../../components/messaging/ConversationInbox': { default: 'ConversationInbox', __esModule: true },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: A } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ refreshUnread, subscribeMessages: () => () => {} }) },
@@ -247,8 +249,8 @@ function harness(initialMessages = [message(1)], options = {}) {
   }, { filename: 'src/app/messages/[id].tsx' });
 
   const outer = exports.default();
-  const component = outer.type;
-  const componentProps = outer.props;
+  const component = outer.props.children[0].type;
+  const componentProps = outer.props.children[0].props;
 
   function flatList() {
     const list = nodes(tree).find(node => node.type === 'FlatList');
