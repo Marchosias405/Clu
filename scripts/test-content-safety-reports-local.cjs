@@ -27,7 +27,7 @@ function fingerprint(includeReports = true) {
       or (schemaname='auth' and tablename in ('users','identities')) order by schemaname,tablename`)
     .split(/\r?\n/).filter(table => table && (includeReports || table !== 'safety_private.reports'));
   assert.ok(tables.every(table => /^[a-z_]+\.[a-z_]+$/.test(table)));
-  return sql(tables.map(table => `select '${table}:'||count(*)::text||':'||md5(coalesce(string_agg(row_to_json(t)::text,chr(10) order by row_to_json(t)::text),'')) from ${table} t`).join(' union all '));
+  return sql(tables.map(table => `select '${table}:'||count(*)::text||':'||md5(coalesce(string_agg(row_to_json(t)::text,chr(10) order by row_to_json(t)::text),'')) from ${table} t`).join(' union all ') + ' order by 1');
 }
 function client() { return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }); }
 async function student() {
