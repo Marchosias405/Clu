@@ -181,8 +181,11 @@ async function main() {
     await page.getByRole('button', { name: 'Retry saved decision', exact: true }).waitFor(); await page.unroute(endpoint, lost);
     assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '1');
     await reloadSignedIn(page, mod.credentials); await page.getByRole('button', { name: 'Retry saved decision', exact: true }).waitFor();
-    const saved = await page.evaluate(() => Object.entries(localStorage).filter(([name]) => name.startsWith('campusclutch:moderation-decision:')).map(([, raw]) => JSON.parse(raw)));
-    assert.equal(saved.length, 1); assert.equal(saved[0].attempt.note, note); assert.equal(JSON.stringify(saved).includes(evidence), false);
+    const leakedDraft = await page.evaluate(({ note, evidence }) =>
+      [localStorage, sessionStorage].some(storage => Object.values(storage).some(value =>
+        value.includes(note) || value.includes(evidence))), { note, evidence });
+    assert.equal(leakedDraft, false, 'The decision and report evidence stay out of plaintext browser storage');
+    assert.equal(committed.p_note, note);
     assert.equal(await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).count(), 0);
     const exactRetry = async route => { assert.deepEqual(route.request().postDataJSON(), committed); await route.continue(); };
     await page.route(endpoint, exactRetry); await page.getByRole('button', { name: 'Retry saved decision', exact: true }).click();
@@ -215,12 +218,13 @@ async function main() {
     await openRoute(page, origin + '/moderation/' + report.report_id); await page.getByText('Moderation access required', { exact: true }).waitFor();
     assert.equal(await page.getByText('Pending decision belongs only to this moderator.', { exact: true }).count(), 0);
     await profile(page, origin); await page.getByRole('button', { name: 'Log Out', exact: true }).click(); await login(page, mod);
-    await openRoute(page, origin + '/moderation/' + report.report_id); await page.getByRole('button', { name: 'Retry saved decision', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Retry saved decision', exact: true }).click(); await page.getByText('Decision recorded', { exact: true }).waitFor();
-    assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '3');
-    pass('offline attempts persist across real sign-out, stay isolated, and reconcile only in the original account');
+    await openRoute(page, origin + '/moderation/' + report.report_id);
+    await page.getByText(evidence, { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Retry saved decision', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).inputValue(), '');
+    assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '2');
+    pass('sign-out clears the offline decision and a fresh session cannot replay it');
 
-    await page.getByRole('button', { name: 'Reload report', exact: true }).click(); await page.getByText(evidence, { exact: true }).waitFor();
     const readEndpoint = '**/rest/v1/rpc/get_moderation_report'; await page.route(readEndpoint, offline); await reloadSignedIn(page, mod.credentials);
     await page.getByRole('button', { name: 'Reload report', exact: true }).waitFor(); assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);
     await page.unroute(readEndpoint, offline); await page.getByRole('button', { name: 'Reload report', exact: true }).click();
