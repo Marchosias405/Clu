@@ -125,12 +125,21 @@ async function main() {
     await page.getByText('No reviewing reports available to your account.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
     const queueEndpoint = '**/rest/v1/rpc/list_moderation_reports';
-    const failedQueue = route => route.abort('connectionfailed');
-    await page.route(queueEndpoint, failedQueue); await page.getByRole('button', { name: 'New', exact: true }).click();
-    await page.getByRole('button', { name: 'Retry reports', exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
-    await page.unroute(queueEndpoint, failedQueue); await page.getByRole('button', { name: 'Retry reports', exact: true }).click();
-    await page.getByRole('button', { name: 'Load more reports', exact: true }).waitFor();
+    let queueOnline = false;
+    const simulateQueue = route => queueOnline ? route.continue() : route.abort('connectionfailed');
+    await page.route(queueEndpoint, simulateQueue);
+    try {
+      await page.getByRole('button', { name: 'New', exact: true }).click();
+      const retryQueue = page.getByRole('button', { name: 'Retry reports', exact: true });
+      await retryQueue.focus();
+      assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
+      queueOnline = true;
+      await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === '/rest/v1/rpc/list_moderation_reports' && response.ok()),
+        retryQueue.press('Enter'),
+      ]);
+      await page.getByRole('button', { name: 'Load more reports', exact: true }).waitFor();
+    } finally { await page.unroute(queueEndpoint, simulateQueue); }
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 20);
     pass('assigned staff queue paginates without duplicates and keeps evidence out of summaries');
 
