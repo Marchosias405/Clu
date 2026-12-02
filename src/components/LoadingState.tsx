@@ -1,53 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import { NavigationContext } from '@react-navigation/native';
-import React, { useContext, useEffect, useRef, useState } from 'react';
+import React from 'react';
 import {
-  Animated, AppState, Easing, Platform, StyleSheet, Text, View,
+  Animated, StyleSheet, Text, View,
   type StyleProp, type ViewStyle,
 } from 'react-native';
-import { useMotionAllowed } from '@/lib/motionPreference';
+import { useVisibleAnimationPhase } from '@/lib/useVisibleAnimationPhase';
 import { CluRaccoonTransition } from '@/components/CluRaccoonTransition';
-
-/** One animation per loading group, paused when its route or app is hidden. */
-function useLoadingPhase() {
-  const allowed = useMotionAllowed();
-  const navigation = useContext(NavigationContext);
-  const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
-  const [foreground, setForeground] = useState(AppState.currentState === 'active');
-  const phase = useRef(new Animated.Value(0.5)).current;
-
-  useEffect(() => {
-    const updateFocus = () => setFocused(navigation?.isFocused() ?? true);
-    updateFocus();
-    const focus = navigation?.addListener('focus', updateFocus);
-    const blur = navigation?.addListener('blur', updateFocus);
-    return () => { focus?.(); blur?.(); };
-  }, [navigation]);
-
-  useEffect(() => {
-    const state = AppState.addEventListener('change', value => setForeground(value === 'active'));
-    const blur = Platform.OS === 'android' ? AppState.addEventListener('blur', () => setForeground(false)) : undefined;
-    const focus = Platform.OS === 'android' ? AppState.addEventListener('focus', () => setForeground(AppState.currentState === 'active')) : undefined;
-    return () => { state.remove(); blur?.remove(); focus?.remove(); };
-  }, []);
-
-  useEffect(() => {
-    if (!allowed || !focused || !foreground) {
-      phase.stopAnimation();
-      phase.setValue(0.5);
-      return;
-    }
-    phase.setValue(0);
-    const loop = Animated.loop(Animated.timing(phase, {
-      toValue: 1, duration: 1800, easing: Easing.linear,
-      useNativeDriver: Platform.OS !== 'web', isInteraction: false,
-    }));
-    loop.start();
-    return () => { loop.stop(); phase.stopAnimation(); phase.setValue(0.5); };
-  }, [allowed, focused, foreground, phase]);
-
-  return phase;
-}
 
 function pulseOpacity(phase: Animated.Value) {
   return phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.55, 1, 0.55] });
@@ -122,7 +80,7 @@ function SkeletonContent({ variant, rows }: { variant: SkeletonVariant; rows: nu
 export function LoadingSkeleton({ variant, label, rows = 3, style }: {
   variant: SkeletonVariant; label: string; rows?: number; style?: StyleProp<ViewStyle>;
 }) {
-  const phase = useLoadingPhase();
+  const phase = useVisibleAnimationPhase(1800);
   const opacity = pulseOpacity(phase);
   const count = Number.isFinite(rows) ? Math.max(1, Math.min(5, Math.floor(rows))) : 3;
   return <View style={[styles.skeleton, style]} pointerEvents="none" accessible
@@ -143,7 +101,7 @@ export function LoadingSkeleton({ variant, label, rows = 3, style }: {
 export function LoadingState({ title, detail, fullScreen = false }: {
   title: string; detail?: string; fullScreen?: boolean;
 }) {
-  const phase = useLoadingPhase();
+  const phase = useVisibleAnimationPhase(1800);
   return <View style={[styles.waiting, fullScreen && styles.fullScreen]} accessible
     accessibilityRole="progressbar" accessibilityLabel={detail ? `${title}. ${detail}` : title}
     accessibilityState={{ busy: true }} accessibilityLiveRegion="polite">
@@ -155,7 +113,7 @@ export function LoadingState({ title, detail, fullScreen = false }: {
 
 /** Non-blocking feedback while already loaded content remains on screen. */
 export function LoadingNotice({ label }: { label: string }) {
-  const opacity = pulseOpacity(useLoadingPhase());
+  const opacity = pulseOpacity(useVisibleAnimationPhase(1800));
   return <View style={styles.notice} pointerEvents="none" accessible accessibilityRole="progressbar"
     accessibilityLabel={label} accessibilityState={{ busy: true }} accessibilityLiveRegion="polite">
     <Animated.View style={{ opacity }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">

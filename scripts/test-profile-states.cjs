@@ -225,6 +225,7 @@ function ownTab(profile, auth, signAvatar = async () => null) {
     '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-image': { Image: 'Image' },
     'expo-router': { useRouter: () => ({ push: route => navigation.push(route) }) },
     'react-native': native,
+    '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': 'Header', '../../components/ProfileInterests': 'Interests',
     '@/components/ProfileRegion': 'ProfileRegion',
     '../../components/PointsBalance': 'Points', '../../components/RatingSummary': 'Rating',

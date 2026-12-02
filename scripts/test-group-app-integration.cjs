@@ -188,6 +188,7 @@ function inboxHarness(search = '', groupsEnabled = true, initialState = {}, sele
       View: 'View',
     },
     './MessagingLayout': { MessagingPage: 'View' },
+    '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: USER } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ unreadCount: 3, refreshUnread() {}, subscribeMessages: () => () => {} }) },

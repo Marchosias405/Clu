@@ -13,6 +13,10 @@ function componentSource(name) {
 }
 const source = componentSource('LoadingState');
 const mascotSource = componentSource('CluRaccoonTransition');
+const tabSource = componentSource('TabRaccoon');
+const phaseSource = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/useVisibleAnimationPhase.ts'), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
 const element = (type, props) => ({ type, props });
 const nodes = node => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props?.children)];
 const text = node => node == null || typeof node === 'boolean' ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.props?.children);
@@ -33,7 +37,7 @@ function harness(component = 'LoadingSkeleton', props = { variant: 'courses', la
       if (!same(slot.deps, deps)) effects.push(() => { slot.cleanup?.(); slot.deps = deps; slot.cleanup = fn(); }); },
   };
   class Value {
-    constructor(initial) { this.value = initial; this.stops = 0; values.push(this); }
+    constructor(initial) { this.initial = initial; this.value = initial; this.stops = 0; values.push(this); }
     stopAnimation() { this.stops++; }
     setValue(value) { this.value = value; }
     interpolate(config) { return { value: this, config }; }
@@ -44,7 +48,8 @@ function harness(component = 'LoadingSkeleton', props = { variant: 'courses', la
     '@expo/vector-icons': { Ionicons: 'Icon' }, '@react-navigation/native': { NavigationContext: 'NavigationContext' },
     '../assets/images/clu-raccoon.png': 'raccoon-image',
     '@/lib/motionPreference': { useMotionAllowed: () => allowed },
-    'react-native': { AppState: appState, Platform: { OS: 'android' }, Easing: { linear: 'linear' }, StyleSheet: { create: value => value }, Text: 'Text', View: 'View',
+    './TabRaccoonArt': { TabRaccoonArt: 'RaccoonArt' },
+    'react-native': { AppState: appState, Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 390 }), Easing: { linear: 'linear' }, StyleSheet: { create: value => value }, Text: 'Text', View: 'View',
       Animated: { Value, View: 'AnimatedView', Image: 'AnimatedImage', timing(value, config) { configs.push(config); return { value, config }; },
         loop(animation) { const loop = { animation, started: false, stopped: false, start() { this.started = true; }, stop() { this.stopped = true; } }; loops.push(loop); return loop; },
       },
@@ -56,7 +61,8 @@ function harness(component = 'LoadingSkeleton', props = { variant: 'courses', la
     return exports;
   }
   modules['@/components/CluRaccoonTransition'] = evaluate(mascotSource);
-  const exports = evaluate(source);
+  modules['@/lib/useVisibleAnimationPhase'] = evaluate(phaseSource);
+  const exports = component === 'TabRaccoon' ? evaluate(tabSource) : evaluate(source);
   function expand(node) {
     if (!node || typeof node !== 'object') return node;
     if (Array.isArray(node)) return node.map(expand);
@@ -89,6 +95,22 @@ test('a skeleton group uses one native nonblocking loop, regardless of row count
   assert.equal(h.configs[0].duration, 1800);
   h.update({ rows: 2 }); assert.equal(h.activeLoops(), 1); assert.equal(h.loops.length, 1);
   h.close(); assert.equal(h.activeLoops(), 0); assert.equal(h.listeners(), 0);
+});
+test('each tab keeps its decorative pose when the route loses focus or motion is reduced', () => {
+  for (const scene of ['home', 'courses', 'requests', 'messages', 'profile']) {
+    const h = harness('TabRaccoon', { scene });
+    const pose = () => h.nodes().find(n => n.type === 'RaccoonArt').props;
+    assert.equal(pose().scene, scene);
+    assert.equal(pose().phase.initial, 0, 'each loop must restart before the gesture begins');
+    assert.equal(h.tree().props['aria-hidden'], true);
+    assert.equal(h.tree().props.pointerEvents, 'none');
+    assert.equal(h.activeLoops(), 1);
+    h.focus(false); assert.equal(h.activeLoops(), 0);
+    h.focus(true); assert.equal(h.activeLoops(), 1);
+    h.reduce(true); assert.equal(h.activeLoops(), 0);
+    assert.equal(pose().scene, scene); assert.equal(pose().phase.value, 0.5);
+    h.close(); assert.equal(h.listeners(), 0);
+  }
 });
 test('Reduce Motion, hidden screens, background and Android notification shade pause loading loops', () => {
   const h = harness();

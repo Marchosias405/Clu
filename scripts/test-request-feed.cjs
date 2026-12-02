@@ -183,6 +183,7 @@ function feedScreen() {
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-router': { useRouter: () => ({ push() {} }), useFocusEffect: callback => { nextEffect = callback; } },
     '../../context/AuthContext': { useAuth: () => ({ user }) },
+    '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': 'ScreenHeader',
     '../../components/NotificationBell': 'NotificationBell',
     '../../lib/requests': {

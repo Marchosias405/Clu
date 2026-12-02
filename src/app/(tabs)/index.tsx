@@ -1,4 +1,5 @@
 import { LoadingSkeleton } from '@/components/LoadingState';
+import { TabRaccoon } from '@/components/TabRaccoon';
 import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
@@ -137,32 +138,29 @@ export default function HomeDashboardScreen() {
       >
         <HomeContent>
           <View nativeID="clu-home-welcome" style={styles.heroCard}>
-            <View style={[styles.heroTopRow, compact && styles.stackedRow]}>
-              <View style={[styles.heroTextBlock, compact && styles.stackedTextBlock]}>
+            <View style={styles.heroTopRow}>
+              <View style={styles.heroTextBlock}>
                 <Text style={styles.heroHello}>
                   Welcome back,
                 </Text>
                 <Text accessibilityRole="header" aria-level={1} style={styles.heroName}>
                   Hi, {displayName}
                 </Text>
+                <Text style={styles.heroSub}>Earn points by helping other students</Text>
               </View>
-
-              <Pressable accessibilityRole="button" accessibilityLabel="View points" style={styles.pointsPill} onPress={() => router.push('/(tabs)/profile')}>
-                <FontAwesome5
-                  name="star"
-                  size={11}
-                  color="#FFFFFF"
-                  solid
-                />
-                <Text style={styles.pointsPillText}>
-                  View points
-                </Text>
-              </Pressable>
+              <TabRaccoon scene="home" />
             </View>
-
-            <Text style={styles.heroSub}>
-              Earn points by helping other students
-            </Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="View points" style={styles.pointsPill} onPress={() => router.push('/(tabs)/profile')}>
+              <FontAwesome5
+                name="star"
+                size={11}
+                color="#FFFFFF"
+                solid
+              />
+              <Text style={styles.pointsPillText}>
+                View points
+              </Text>
+            </Pressable>
           </View>
 
           <View nativeID="clu-home-courses">
@@ -401,12 +399,6 @@ const styles = StyleSheet.create({
     alignItems: "stretch",
   },
 
-  stackedTextBlock: {
-    flexGrow: 0,
-    flexShrink: 0,
-    flexBasis: "auto",
-  },
-
   heroTextBlock: {
     flexGrow: 1,
     flexShrink: 1,
@@ -448,6 +440,7 @@ const styles = StyleSheet.create({
   },
 
   heroSub: {
+    marginTop: 6,
     fontSize: 12,
     fontWeight: "600",
     color: COLORS.mutedText,

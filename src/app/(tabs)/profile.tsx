@@ -1,4 +1,5 @@
 import ProfileRegion from "@/components/ProfileRegion";
+import { TabRaccoon } from '@/components/TabRaccoon';
 import LegalLinks from "@/components/LegalLinks";
 import { DeleteAccountButton } from "@/context/AccountDeletionProvider";
 import { useAuth } from "@/context/AuthContext";
@@ -169,6 +170,7 @@ export default function ProfileScreen() {
                     : "Profile is private"}
                 </Text>
               </View>
+              <TabRaccoon scene="profile" />
             </View>
 
             {user && <ProfileInterests key={`interests:${user.id}`} profileId={user.id} />}
@@ -291,7 +293,8 @@ const styles = StyleSheet.create({
   profileInfo: {
     flexGrow: 1,
     flexShrink: 1,
-    flexBasis: 240,
+    flexBasis: 108,
+    minWidth: 0,
   },
 
   profileName: {

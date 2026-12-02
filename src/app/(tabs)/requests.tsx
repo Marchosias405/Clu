@@ -1,4 +1,5 @@
 import { LoadingSkeleton } from '@/components/LoadingState';
+import { TabRaccoon } from '@/components/TabRaccoon';
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useFocusEffect } from "expo-router";
 import React, { useCallback, useRef, useState } from "react";
@@ -150,8 +151,8 @@ export default function RequestsFeedScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          <RequestLayout area="filters">
-            <View style={styles.feedTabs}>
+          <View nativeID="clu-request-feed-mode" style={styles.feedMode}>
+            <View style={[styles.feedTabs, styles.feedModeTabs]}>
               <Pressable
                 accessibilityRole="tab"
                 accessibilityState={{ selected: !mine }}
@@ -169,6 +170,9 @@ export default function RequestsFeedScreen() {
                 <Text style={[styles.filterText, mine && styles.activeFilterText]}>My requests</Text>
               </Pressable>
             </View>
+            <TabRaccoon scene="requests" />
+          </View>
+          <RequestLayout area="filters">
             {mine && (
               <View>
               <Text style={styles.feedDescription}>
@@ -466,6 +470,8 @@ const styles = StyleSheet.create({
     marginRight: 0,
   },
 
+  feedMode: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 12 },
+  feedModeTabs: { flex: 1, minWidth: 0, maxWidth: 420, marginBottom: 0 },
   feedTabs: {
     flexDirection: "row",
     gap: 10,

@@ -137,6 +137,7 @@ function wiringHarness(kind) {
     '../../components/messaging/MessagingLayout': { ConversationWorkspace: 'ConversationWorkspace', MessagingPage: 'View' },
     '../../components/messaging/ConversationInbox': { default: 'ConversationInbox', __esModule: true },
     './MessagingLayout': { MessagingPage: 'View' },
+    '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: A } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ refreshUnread: async () => { refreshes++; }, subscribeMessages }) },
@@ -211,6 +212,7 @@ function inboxSyncHarness(initialTotal = 0) {
     'react-native': { AppState, FlatList: 'FlatList', View: 'View', Text: 'Text', Pressable: 'Pressable',
       TextInput: 'TextInput', RefreshControl: 'RefreshControl', StyleSheet: { create: value => value } },
     './MessagingLayout': { MessagingPage: 'View' },
+    '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: A } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ unreadCount, refreshUnread, subscribeMessages }) },
@@ -371,7 +373,8 @@ function inboxSyncHarness(initialTotal = 0) {
     let count = 0;
     const component = production('src/app/(tabs)/_layout.tsx', {
       react: { createElement, useState: initial => [initial, () => {}] },
-      'react-native': { Text: 'Text', useWindowDimensions: () => ({ width: 360, fontScale: 1 }) },
+      '@/components/TabMasthead': { DesktopTabBar: 'DesktopTabBar' },
+      'react-native': { Text: 'Text', Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 360, fontScale: 1 }) },
       'react-native-safe-area-context': { useSafeAreaInsets: () => ({ left: 0, right: 0, top: 0, bottom: 0 }) },
       '@expo/vector-icons': { Ionicons: 'Ionicons' }, 'expo-router': { Tabs: { Screen: 'TabScreen' } },
       '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ unreadCount: count }) },

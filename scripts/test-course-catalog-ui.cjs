@@ -104,6 +104,7 @@ function harness(screen = 'add', initial = {}) {
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '@/lib/courses': api,
+    '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../components/NotificationBell': { default: 'NotificationBell', __esModule: true },
   };
