@@ -699,7 +699,7 @@ function ProfileForm() {
           <ProfileVisibilitySetting
             boxed
             label="Show me to other students"
-            hint="You can change this setting later."
+            hint="When off, you’re hidden from class lists. You can still see classmates’ interests, major and year. Requests show names and reliability. Sending a direct message shares names in that chat."
             value={isDiscoverable}
             onValueChange={setIsDiscoverable}
             disabled={isSubmitting}

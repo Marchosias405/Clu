@@ -35,7 +35,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
         'If you enable push alerts, we register your device for delivery. The app saves sign-in state and drafts on your device. Service providers also process technical information needed to operate and secure these features.',
       ] },
       { title: 'What other students can see', paragraphs: [
-        'Signed-in students can see information shared through profiles, classmates, requests and reviews. Your discovery and social-link settings control those features. Hiding your profile does not erase existing conversations or shared work.',
+        'Turning off profile discovery removes you from class lists. You can still see classmates’ interests, major and year. Requests show the other participant’s name, major, year and reliability. Once either person sends a direct message, both can see each other’s name in that conversation. Sharing your profile again lets you open profiles of students who also share theirs.',
         'Course reviews are anonymous to other students. We retain authorship so you can manage your review and assigned staff can handle reports. Details you write may still identify you.',
         'Direct messages are available to the participants through the app. Messages are not end-to-end encrypted. Reporting a message shares captured evidence with assigned staff.',
         'Reports and appeals are private to authorized staff and the account-decision views available to the affected student.',

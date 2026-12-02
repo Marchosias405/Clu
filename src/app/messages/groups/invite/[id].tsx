@@ -164,6 +164,7 @@ function AccountInvite({ userId, conversationId }: { userId: string; conversatio
       actionBusy.current = false;
       operation.current = null;
       setLoading(false);
+      setClassmates([]);
       setInvitingId(null);
     };
   }, [load, restored]));
@@ -177,6 +178,7 @@ function AccountInvite({ userId, conversationId }: { userId: string; conversatio
         loadBusy.current = false;
         actionBusy.current = false;
         operation.current = null;
+        setClassmates([]);
         setInvitingId(null);
         setLoading(false);
       } else if (focused.current && restored) void load();
@@ -314,8 +316,10 @@ function AccountInvite({ userId, conversationId }: { userId: string; conversatio
           <Text style={styles.emptyTitle}>{savedAttempt ? 'Saved classmate is no longer eligible' : options.isFull ? 'Group is full' : query ? 'No classmates match' : 'No classmates available'}</Text>
           <Text style={styles.muted}>{savedAttempt ? 'Refresh to confirm the invitation, or discard the saved attempt before choosing someone else.'
             : options.isFull ? 'Revoke a pending invitation or remove a member before inviting someone else.' : 'Active members, pending invitees, and your account are excluded.'}</Text></View>}
-      renderItem={({ item }) => <View style={styles.row}><View style={styles.avatar}><Text style={styles.initials}>{item.displayName.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</Text></View>
-        <View style={styles.flex}><Text style={styles.name}>{item.displayName}</Text><Text style={styles.muted}>{item.major ?? 'Major not added'}</Text></View>
+      renderItem={({ item }) => <View style={styles.row}><View style={styles.avatar}>{item.canViewProfile
+        ? <Text style={styles.initials}>{item.displayName.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</Text>
+        : <Ionicons name="person-outline" size={20} color="#9B1C31" />}</View>
+        <View style={styles.flex}><Text style={styles.name}>{item.displayName}</Text><Text style={styles.muted}>{[item.major, item.yearOfStudy && `Year ${item.yearOfStudy}`].filter(Boolean).join(' · ') || 'Course member'}</Text></View>
         <Pressable accessibilityRole="button" accessibilityLabel={`${savedAttempt?.profileId === item.profileId ? 'Retry invitation to' : 'Invite'} ${item.displayName}`}
           accessibilityState={{ disabled: actionDisabled, busy: invitingId === item.profileId }} disabled={actionDisabled}
           style={[styles.inviteButton, actionDisabled && styles.disabled]} onPress={() => { void invite(item); }}>

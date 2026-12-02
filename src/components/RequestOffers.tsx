@@ -150,7 +150,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
     {saving && <Text accessibilityRole="alert" style={styles.text}>Saving…</Text>}
     {!owner && request?.ownerId && <View style={styles.card}>
       <RequestContact requestId={request.id} profileId={request.ownerId} role="poster" revision={`${request.offerRound}:${request.status}`} />
-      {visible.length > 0 && <RatingSummary key={`poster-rating:${request.ownerId}:${ratingsRevision}`} profileId={request.ownerId} requestId={request.id} />}
+      <RatingSummary key={`poster-rating:${request.ownerId}:${ratingsRevision}`} profileId={request.ownerId} requestId={request.id} />
     </View>}
     {!loading && !error && !visible.length && <Text style={styles.text}>{owner ? 'No offers yet.' : requestId ? 'You have not offered help for this request.' : 'Your offers will appear here, including accepted and closed requests.'}</Text>}
     {requestId && request && !owner && visible.length === 0 && <View style={styles.card}>

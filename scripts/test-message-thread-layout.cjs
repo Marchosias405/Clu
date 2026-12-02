@@ -87,6 +87,7 @@ function harness(initialMessages = [message(1)], options = {}) {
       status: 'active',
       other_profile_id: B,
       other_display_name: 'Student B',
+      can_open_peer_profile: true,
     },
     messages: initialMessages,
     draft: '',
@@ -219,7 +220,9 @@ function harness(initialMessages = [message(1)], options = {}) {
     '../../components/messaging/MessagingLayout': { ConversationWorkspace: 'ConversationWorkspace', MessagingPage: 'View' },
     '../../components/messaging/ConversationInbox': { default: 'ConversationInbox', __esModule: true },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
+    '../../components/BlockStudentControl': { default: 'BlockStudentControl', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: A } }) },
+    '../../context/ProfileContext': { useProfile: () => ({ profile: { isDiscoverable: true } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ refreshUnread, subscribeMessages: () => () => {} }) },
     '../../lib/env': { env: { supabaseUrl: 'http://localhost:54321' } },
     '../../lib/groupMessagingUi': groupUi,
@@ -483,6 +486,8 @@ test('missing, deleted, invalid, self and mismatched peers do not expose a profi
     ['unloaded summary', () => null],
     ['deleted peer', summary => ({ ...summary, other_profile_id: null })],
     ['missing peer', summary => ({ ...summary, other_profile_id: undefined })],
+    ['private viewer or peer', summary => ({ ...summary, can_open_peer_profile: false })],
+    ['unknown visibility', summary => ({ ...summary, can_open_peer_profile: undefined })],
     ['invalid peer', summary => ({ ...summary, other_profile_id: '../../students/other' })],
     ['self peer', summary => ({ ...summary, other_profile_id: A.toUpperCase() })],
     ['mismatched conversation', summary => ({ ...summary, id: B })],
@@ -513,6 +518,21 @@ test('a deleted student keeps readable history without a profile link', () => {
   const app = harness();
   app.patchState({ summary: { ...app.snapshot().summary, status: 'closed', other_display_name: 'Deleted student', other_profile_deleted: true } });
   assert.equal(profileButton(app), undefined);
+});
+
+test('private chats explain first-contact identity and keep safety options available', () => {
+  const app = harness([]);
+  app.patchState({ summary: { ...app.snapshot().summary, other_display_name: null, can_open_peer_profile: false } });
+  assert.equal(profileButton(app), undefined);
+  assert.match(textOf(app.flatList().props.ListEmptyComponent), /first message shows your names to each other/);
+  const safety = nodes(app.tree()).find(node => node.props.accessibilityLabel === 'Conversation safety options');
+  assert.ok(safety);
+  safety.props.onPress();
+  app.patchState({});
+  const control = nodes(app.tree()).find(node => node.type === 'BlockStudentControl');
+  assert.equal(control.props.profileId, B);
+  assert.equal(control.props.userId, A);
+  assert.equal(app.navigation.length, 0);
 });
 
 test('a valid unnamed peer remains accessible from read-only direct-message history', () => {
@@ -560,6 +580,7 @@ test('a profile tap cannot navigate using a summary superseded before the next r
     summary => ({ ...summary, other_profile_id: 'e0000000-0000-4000-8000-000000000005' }),
     summary => ({ ...summary, id: B }),
     summary => ({ ...summary, type: 'group' }),
+    summary => ({ ...summary, can_open_peer_profile: false }),
   ];
   for (const makeSummary of variants) {
     const app = harness();

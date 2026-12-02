@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import ScreenHeader from '../../components/ScreenHeader';
 import { useAuth } from '../../context/AuthContext';
+import { useProfile } from '../../context/ProfileContext';
 import { useUnreadMessages } from '../../context/UnreadMessagesContext';
 import { createConversationInbox } from '../../lib/conversationInbox';
 import { loadGroupInvitationPage } from '../../lib/groupConversations';
@@ -20,7 +21,8 @@ type InboxProps = { selectedId?: string };
 
 export default function ConversationInbox({ selectedId }: InboxProps = {}) {
   const { user } = useAuth();
-  return user ? <AccountInbox key={user.id} userId={user.id} selectedId={selectedId} /> : null;
+  const { profile } = useProfile();
+  return user ? <AccountInbox key={`${user.id}:${profile?.isDiscoverable}`} userId={user.id} selectedId={selectedId} /> : null;
 }
 
 function AccountInbox({ userId, selectedId }: InboxProps & { userId: string }) {

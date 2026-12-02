@@ -17,7 +17,7 @@ const compiled = ts.transpileModule(fs.readFileSync(path.join(root, 'src/app/cou
 }).outputText;
 const classmate = (id, overrides = {}) => ({ profileId: id, displayName: 'Student ' + id[0], yearOfStudy: 2,
   major: 'Computing', campusDisplayName: 'Burnaby', sameCampus: true, sharedInterestCount: 1,
-  sharedInterests: ['Music'], avatarPath: null, ...overrides });
+  sharedInterests: ['Music'], interests: ['Music', 'Astronomy'], canViewProfile: true, avatarPath: null, ...overrides });
 const textOf = node => node == null || typeof node === 'boolean' ? ''
   : typeof node === 'string' || typeof node === 'number' ? String(node)
     : Array.isArray(node) ? node.map(textOf).join('') : textOf(node.props.children);
@@ -36,7 +36,7 @@ function harness(initial = {}) {
   let cursor = 0, dirty = true, focused = true, tree, currentKey;
   let userId = initial.userId === undefined ? A : initial.userId, routeId = initial.routeId ?? COURSE;
   const events = new Set(), calls = [], opens = [], navigation = [], courseQueue = [], classmateQueue = [], avatarQueue = [];
-  const state = { rows: [classmate(B)], completedProfile: true, currentCourse: true, ...initial };
+  const state = { rows: [classmate(B)], completedProfile: true, currentCourse: true, isDiscoverable: true, ...initial };
   const equal = (left, right) => left?.length === right?.length && left.every((item, index) => Object.is(item, right[index]));
   const react = {
     Fragment: 'Fragment',
@@ -85,7 +85,7 @@ function harness(initial = {}) {
       useLocalSearchParams: () => ({ courseId: routeId }) },
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
-    '@/context/ProfileContext': { useProfile: () => ({ profile: userId ? { id: state.profileId ?? userId,
+    '@/context/ProfileContext': { useProfile: () => ({ profile: userId ? { id: state.profileId ?? userId, isDiscoverable: state.isDiscoverable,
       onboardingCompletedAt: state.completedProfile ? '2026-01-01T00:00:00Z' : null } : null }) },
     '@/lib/messages': { startDirectConversation: (...args) => { const operation = deferred(); opens.push({ args, ...operation }); return operation.promise; } },
     '@/lib/avatars': { getProfileAvatarSignedUrl: async avatarPath => { calls.push(['avatar', avatarPath]); return avatarQueue.length ? avatarQueue.shift().promise : null; } },
@@ -133,6 +133,20 @@ function harness(initial = {}) {
 let checks = 0;
 const pass = name => { checks++; console.log('PASS ' + name); };
 (async () => {
+  for (const [isDiscoverable, canViewProfile] of [[false, true], [true, false]]) {
+    const app = harness({ isDiscoverable, rows: [classmate(B, { canViewProfile, avatarPath: 'private/face.jpg' })] });
+    await app.settle();
+    for (const field of ['Computing', '2nd year', 'Music', 'Astronomy']) assert.ok(app.content().includes(field), field);
+    assert.doesNotMatch(app.content(), /Student b|View Profile|Burnaby/);
+    assert.equal(app.allNodes().some(node => node.props.accessibilityLabel?.includes('Student b')), false);
+    assert.equal(app.calls.some(call => call[0] === 'avatar'), false);
+    assert.equal(app.allNodes().some(node => node.type === 'Image'), false);
+    assert.equal(app.button('Message').props.accessibilityLabel, 'Message classmate');
+    assert.ok(app.button('Safety options'));
+    app.press('Message');
+    assert.deepEqual(app.opens[0].args, [A, B]);
+  }
+  pass('The viewer setting and roster permission independently mask identity and preserve anonymous messaging');
   {
     const app = harness(); app.render();
     assert.equal(app.allNodes().find(node => node.type === 'LoadingSkeleton')?.props.variant, 'people');
@@ -249,15 +263,12 @@ const pass = name => { checks++; console.log('PASS ' + name); };
   {
     const app = harness(); await app.settle();
     const pending = deferred(); app.classmateQueue.push(pending); app.blur(); app.focus(); await app.settle();
-    assert.ok(app.content().includes('Student b'), 'Refresh keeps the existing classmate card');
-    assert.equal(app.allNodes().filter(node => node.type === 'LoadingSkeleton').length, 0);
-    assert.equal(app.allNodes().find(node => node.type === 'LoadingNotice')?.props.label, 'Refreshing classmates…');
-    assert.equal(app.button('View Profile').props.disabled, true);
-    assert.equal(app.button('Message').props.disabled, true);
+    assert.doesNotMatch(app.content(), /Student b|View Profile/);
+    assert.equal(app.allNodes().find(node => node.type === 'LoadingSkeleton')?.props.variant, 'people');
     pending.resolve([]); await app.settle();
     assert.ok(app.content().includes('No classmates found'));
     assert.equal(app.allNodes().filter(node => node.type === 'LoadingSkeleton' || node.type === 'LoadingNotice').length, 0);
-    pass('Classmate refresh retains rows while loading and reaches the true empty state after success');
+    pass('Returning to the roster clears previously visible identities while permissions are rechecked');
   }
   console.log('Classmate messaging entry checks passed: ' + checks + '.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

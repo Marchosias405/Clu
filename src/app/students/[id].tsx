@@ -87,11 +87,14 @@ function getInitials(name: string) {
 export default function StudentProfileScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { user } = useAuth();
+  const { profile } = useProfile();
   const routeId = typeof id === "string" ? id : "";
-  return <StudentProfileContent key={`${user?.id}:${routeId}`} routeId={routeId} viewerId={user?.id} />;
+  const canReadProfile = !!user && (routeId.toLowerCase() === user.id.toLowerCase()
+    || (profile?.id === user.id && profile.isDiscoverable === true));
+  return <StudentProfileContent key={`${user?.id}:${routeId}:${canReadProfile}`} routeId={routeId} viewerId={user?.id} canReadProfile={canReadProfile} />;
 }
 
-function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerId?: string }) {
+function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId: string; viewerId?: string; canReadProfile: boolean }) {
   const router = useRouter();
   const { profile: currentProfile } = useProfile();
   const admin = useDirectAdmin(viewerId ?? '');
@@ -122,7 +125,7 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
     useState<RealStudentProfile | null>(null);
 
   const [isLoadingRealStudent, setIsLoadingRealStudent] =
-    useState(Boolean(viewerId && isUuidRoute && !isLegacyStudent));
+    useState(Boolean(canReadProfile && viewerId && isUuidRoute && !isLegacyStudent));
 
   const [realStudentError, setRealStudentError] =
     useState<string | null>(null);
@@ -131,6 +134,7 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
     if (!focused.current || !foreground.current) return;
     const ticket = ++generation.current;
     if (
+      !canReadProfile ||
       !viewerId ||
       !routeId ||
       isLegacyStudent ||
@@ -204,6 +208,7 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
       if (focused.current && ticket === generation.current) setIsLoadingRealStudent(false);
     }
   }, [
+    canReadProfile,
     routeId,
     isLegacyStudent,
     isUuidRoute,
@@ -288,7 +293,8 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
   const renderBlockControl = () => viewerId && isUuidRoute && !isLegacyStudent
     && routeId.toLowerCase() !== viewerId.toLowerCase() && !!viewerProfile?.onboardingCompletedAt ? (
       <BlockStudentControl userId={viewerId} profileId={routeId}
-        displayName={realStudent?.profile.displayName ?? undefined}
+        displayName={canReadProfile && !isLoadingRealStudent && !blockState?.interaction_blocked
+          ? realStudent?.profile.displayName ?? undefined : undefined}
         onState={updateBlockState} onChanged={() => { void loadRealStudent(); }} />
     ) : null;
 
@@ -352,8 +358,8 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
   }
 
   if (
-    !legacyStudent &&
-    (!isUuidRoute || !realStudent || blockState?.interaction_blocked)
+    !canReadProfile || (!legacyStudent &&
+    (!isUuidRoute || !realStudent || blockState?.interaction_blocked))
   ) {
     return (
       <View style={styles.safeArea}>
@@ -367,11 +373,13 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
           />
 
           <Text style={styles.notFoundTitle}>
-            Student not found
+            {viewerProfile?.isDiscoverable === false && !canReadProfile ? "Your profile is hidden" : "Student not found"}
           </Text>
 
           <Text style={styles.notFoundText}>
-            This student profile is unavailable.
+            {viewerProfile?.isDiscoverable === false && !canReadProfile
+              ? "You can see classmates’ interests, majors and years in your course roster."
+              : "This student profile is unavailable."}
           </Text>
 
           <Pressable

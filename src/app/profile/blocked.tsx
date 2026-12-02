@@ -51,12 +51,13 @@ function BlockedStudents({ userId }: { userId: string }) {
   useFocusEffect(useCallback(() => {
     focused.current = true;
     void load();
-    return () => { focused.current = false; ++epoch.current; fetching.current = false; };
+    return () => { focused.current = false; ++epoch.current; fetching.current = false; setItems([]); };
   }, [load]));
   useEffect(() => {
     const subscription = AppState.addEventListener('change', next => {
       foreground.current = next === 'active';
       ++epoch.current; fetching.current = false;
+      if (!foreground.current) setItems([]);
       if (focused.current && foreground.current) void load();
     });
     return () => subscription.remove();

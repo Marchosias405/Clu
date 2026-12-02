@@ -14,10 +14,13 @@ function deferred() {
   return { promise, resolve };
 }
 
-function screen({ initialUser, initialRoute, read = async () => student, interests = async () => [],
+function screen({ initialUser, initialRoute, privateViewer = false, read = async () => student, interests = async () => [],
   social = async () => ({}), avatar = async () => null } = {}) {
   const reads = [], detailReads = [];
   const app = harness('student', { initialUser, initialRoute, dependencies: {
+    ...(privateViewer && { '@/context/ProfileContext': { useProfile: () => ({
+      profile: { id: VIEWER, isDiscoverable: false, onboardingCompletedAt: '2026-09-01' },
+    }) } }),
     '@/lib/profiles': {
       getProfileById: id => { reads.push(id); return read(id); },
       getProfileInterests: id => { detailReads.push(['interests', id]); return interests(id); },
@@ -58,6 +61,19 @@ test('missing optional fields and a failed avatar URL keep a usable profile with
   assert.doesNotMatch(app.content(), /Social Profiles|Unable to load profile/);
   assert.equal(app.images().length, 0);
   assert.equal(app.button('Message').props.disabled, false);
+});
+
+test('a hidden viewer can report or block from a student link without reading any profile details', async () => {
+  const app = screen({ privateViewer: true });
+  await app.settle();
+  assert.deepEqual(app.reads, []);
+  assert.deepEqual(app.detailReads, []);
+  assert.match(app.content(), /Your profile is hidden/);
+  assert.doesNotMatch(app.content(), /Sam Lee|Computing|Social Profiles/);
+  assert.equal(app.images().length, 0);
+  assert.equal(app.elements().some(node => node.type === 'RatingSummary'), false);
+  assert.equal(app.elements().find(node => node.type === 'BlockStudentControl').props.displayName, undefined);
+  assert.ok(app.button('Report student'));
 });
 
 test('invalid routes, signed-out visits and inaccessible profiles cannot fetch private details or offer a chat', async () => {

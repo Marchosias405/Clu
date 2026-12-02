@@ -167,6 +167,7 @@ async function rpc(user, name, args) {
     const contact = await b.api.loadRequestContact(b.id, requestId, a.id);
     assert.equal(contact.profileId, a.id);
     assert.equal(contact.displayName, 'Messaging API Tester');
+    assert.equal(contact.campusDisplayName, null);
     assert.deepEqual(Object.keys(contact).sort(), ['campusDisplayName','displayName','major','profileId','yearOfStudy']);
     const hiddenPoster = await b.client.from('profiles').select('id').eq('id', a.id);
     assert.ifError(hiddenPoster.error);

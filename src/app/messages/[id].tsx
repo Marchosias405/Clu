@@ -9,9 +9,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenHeader from '../../components/ScreenHeader';
+import BlockStudentControl from '../../components/BlockStudentControl';
 import ConversationInbox from '../../components/messaging/ConversationInbox';
 import { ConversationWorkspace, MessagingPage } from '../../components/messaging/MessagingLayout';
 import { useAuth } from '../../context/AuthContext';
+import { useProfile } from '../../context/ProfileContext';
 import { useUnreadMessages } from '../../context/UnreadMessagesContext';
 import { env } from '../../lib/env';
 import { getConversationThreadPresentation, getMessageSenderLabel } from '../../lib/groupMessagingUi';
@@ -30,12 +32,13 @@ function canReportMessage(message: ConversationMessage, summary: ConversationSum
 
 export default function ChatScreen() {
   const { user, draftSessionId } = useAuth();
+  const { profile } = useProfile();
   const { id } = useLocalSearchParams<{ id: string | string[] }>();
   const routeId = typeof id === 'string' ? id.toLowerCase() : '';
   if (!user || !isConversationId(routeId)) return <Unavailable signedOut={!user} />;
   // Never render a previous account or route's snapshot while effects catch up.
   return <ConversationWorkspace key={`${user.id}:${draftSessionId}`} inbox={<ConversationInbox selectedId={routeId} />}>
-    <MessageThread key={`${user.id}:${draftSessionId}:${routeId}`} userId={user.id} conversationId={routeId} />
+    <MessageThread key={`${user.id}:${draftSessionId}:${routeId}:${profile?.isDiscoverable}`} userId={user.id} conversationId={routeId} />
   </ConversationWorkspace>;
 }
 
@@ -73,6 +76,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
   const focused = useRef(false);
   const foreground = useRef(AppState.currentState === 'active');
   const [active, setActive] = useState(false);
+  const [showSafety, setShowSafety] = useState(false);
   const visibleSequence = useRef<string | null>(null);
   const atBottom = useRef(true);
   const previousNewest = useRef<string | undefined>(undefined);
@@ -125,11 +129,12 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
     && isConversationId(state.summary.other_profile_id)
     && state.summary.other_profile_id.toLowerCase() !== userId.toLowerCase()
     ? state.summary.other_profile_id : null;
+  const canOpenProfile = !!peerId && state.summary?.type === 'direct' && state.summary.can_open_peer_profile === true;
   const openPeerProfile = () => {
     const current = model.getSnapshot().summary;
     if (!focused.current || !foreground.current || !peerId
       || current?.type !== 'direct' || current.id !== conversationId
-      || current.other_profile_id !== peerId || current.other_profile_deleted) return;
+      || current.other_profile_id !== peerId || current.other_profile_deleted || current.can_open_peer_profile !== true) return;
     router.push({ pathname: '/students/[id]', params: { id: peerId } });
   };
   const openMessageReport = (messageId: string) => {
@@ -143,7 +148,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
     <View style={styles.avatar}><Text style={styles.initials}>{initials}</Text></View>
     <View style={styles.headerTitle}><Text style={styles.headerName} numberOfLines={2}>{name}</Text>
       <Text style={styles.subtitle}>{subtitle}</Text>
-      {peerId && <Text style={styles.subtitle}>View profile</Text>}</View>
+      {canOpenProfile && <Text style={styles.subtitle}>View profile</Text>}</View>
   </>;
   const count = Array.from(state.pending?.body ?? state.draft.trim()).length;
   const send = () => { if (canSend) void model.send(); };
@@ -163,11 +168,16 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
         onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/messages')}>
         <Ionicons name="arrow-back" size={24} color="white" />
       </Pressable>
-      {peerId ? <Pressable accessibilityRole="button" accessibilityLabel={`View ${name}'s profile`}
+      {canOpenProfile ? <Pressable accessibilityRole="button" accessibilityLabel={`View ${name}'s profile`}
         accessibilityHint="Opens this student's profile" accessibilityState={{ disabled: !active }}
         disabled={!active} style={styles.headerIdentity} onPress={openPeerProfile}>
         {identity}
       </Pressable> : <View style={styles.headerIdentity}>{identity}</View>}
+      {peerId && !canOpenProfile && <Pressable accessibilityRole="button" accessibilityLabel="Conversation safety options"
+        accessibilityState={{ disabled: !active, expanded: showSafety }} disabled={!active} hitSlop={10}
+        style={styles.refresh} onPress={() => setShowSafety(value => !value)}>
+        <Ionicons name="shield-outline" size={23} color="white" />
+      </Pressable>}
       {presentation?.canOpenGroupDetails && <Pressable accessibilityRole="button" accessibilityLabel="View group details"
         hitSlop={10} style={styles.refresh} onPress={() => router.push({ pathname: '/messages/groups/[id]', params: { id: conversationId } })}>
         <Ionicons name="people-outline" size={23} color="white" />
@@ -178,6 +188,8 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
       </Pressable>
     </ScreenHeader>
     <KeyboardAvoidingView nativeID="clu-chat-body" style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
+      {showSafety && peerId && !canOpenProfile &&
+        <BlockStudentControl userId={userId} profileId={peerId} onChanged={model.invalidate} />}
       {!!(state.error || state.readError || state.receiptError || state.storageError || state.sendError || state.pending || (state.summary && closed)) &&
         <ScrollView style={styles.feedback} keyboardShouldPersistTaps="handled" nestedScrollEnabled
           accessibilityLabel="Message status and recovery">
@@ -214,6 +226,8 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
             <Text style={styles.description}>{state.summary
               ? closed ? presentation?.readOnlyMessage ?? 'No messages are available in this read-only conversation.' : 'Send a message to start the conversation.'
               : 'Refresh to load this conversation.'}</Text>
+            {!closed && state.summary?.type === 'direct' && !state.summary.other_display_name &&
+              <Text style={styles.description}>Sending the first message shows your names to each other in this chat.</Text>}
           </View>}
         ListFooterComponent={state.hasMore ? <Pressable accessibilityRole="button" disabled={state.loadingOlder || state.loading || !active}
           onPress={() => { void model.loadOlder(); }} style={styles.older}>
