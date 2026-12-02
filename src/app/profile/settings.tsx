@@ -1,4 +1,5 @@
 import ProfileRegion from "@/components/ProfileRegion";
+import ProfileVisibilitySetting from "@/components/ProfileVisibilitySetting";
 import { MotionPressable as Pressable } from '@/components/motion';
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
@@ -11,7 +12,6 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -627,37 +627,15 @@ function ProfileForm() {
                 editable={!isSubmitting}
               />
 
-              <View style={styles.socialVisibilityRow}>
-                <View style={styles.socialVisibilityText}>
-                  <Text style={styles.socialVisibilityTitle}>
-                    Show my LinkedIn
-                  </Text>
-                  <Text style={styles.socialVisibilitySubtitle}>
-                    Visible only when your overall profile is discoverable.
-                  </Text>
-                </View>
-
-                <Switch
-                  accessibilityLabel="Show my LinkedIn"
-                  style={styles.switchControl}
-                  value={
-                    Boolean(linkedinValue.trim()) && linkedinVisible
-                  }
-                  onValueChange={setLinkedinVisible}
-                  disabled={
-                    isSubmitting || !linkedinValue.trim()
-                  }
-                  trackColor={{
-                    false: "#D8D0D1",
-                    true: "#C98B95",
-                  }}
-                  thumbColor={
-                    linkedinVisible
-                      ? COLORS.primary
-                      : "#FFFFFF"
-                  }
-                />
-              </View>
+              <ProfileVisibilitySetting
+                label="Show my LinkedIn"
+                hint={linkedinValue.trim()
+                  ? "Visible only when your overall profile is discoverable."
+                  : "Add a LinkedIn URL to enable sharing."}
+                value={Boolean(linkedinValue.trim()) && linkedinVisible}
+                onValueChange={setLinkedinVisible}
+                disabled={isSubmitting || !linkedinValue.trim()}
+              />
 
               <Text style={[styles.socialLabel, styles.socialLabelSpaced]}>
                 Instagram username
@@ -683,67 +661,26 @@ function ProfileForm() {
                 editable={!isSubmitting}
               />
 
-              <View style={styles.socialVisibilityRow}>
-                <View style={styles.socialVisibilityText}>
-                  <Text style={styles.socialVisibilityTitle}>
-                    Show my Instagram
-                  </Text>
-                  <Text style={styles.socialVisibilitySubtitle}>
-                    Visible only when your overall profile is discoverable.
-                  </Text>
-                </View>
-
-                <Switch
-                  accessibilityLabel="Show my Instagram"
-                  style={styles.switchControl}
-                  value={
-                    Boolean(instagramValue.trim()) && instagramVisible
-                  }
-                  onValueChange={setInstagramVisible}
-                  disabled={
-                    isSubmitting || !instagramValue.trim()
-                  }
-                  trackColor={{
-                    false: "#D8D0D1",
-                    true: "#C98B95",
-                  }}
-                  thumbColor={
-                    instagramVisible
-                      ? COLORS.primary
-                      : "#FFFFFF"
-                  }
-                />
-              </View>
+              <ProfileVisibilitySetting
+                label="Show my Instagram"
+                hint={instagramValue.trim()
+                  ? "Visible only when your overall profile is discoverable."
+                  : "Add an Instagram username to enable sharing."}
+                value={Boolean(instagramValue.trim()) && instagramVisible}
+                onValueChange={setInstagramVisible}
+                disabled={isSubmitting || !instagramValue.trim()}
+              />
             </>
           )}
 
-          <View style={styles.discoverabilityRow}>
-            <View style={styles.discoverabilityText}>
-              <Text style={styles.discoverabilityTitle}>
-                Show me to other students
-              </Text>
-
-              <Text style={styles.discoverabilitySubtitle}>
-                Turn this off to hide your profile from general student
-                discovery.
-              </Text>
-            </View>
-
-            <Switch
-              accessibilityLabel="Show me to other students"
-              style={styles.switchControl}
-              value={isDiscoverable}
-              onValueChange={setIsDiscoverable}
-              disabled={isSubmitting}
-              trackColor={{
-                false: "#D8D0D1",
-                true: "#C98B95",
-              }}
-              thumbColor={
-                isDiscoverable ? COLORS.primary : "#FFFFFF"
-              }
-            />
-          </View>
+          <ProfileVisibilitySetting
+            boxed
+            label="Show me to other students"
+            hint="Turn this off to hide your profile from general student discovery."
+            value={isDiscoverable}
+            onValueChange={setIsDiscoverable}
+            disabled={isSubmitting}
+          />
 
           {errorMessage ? (
             <View style={styles.errorBox}>
@@ -969,35 +906,6 @@ const styles = StyleSheet.create({
     marginTop: 18,
   },
 
-  socialVisibilityRow: {
-    minHeight: 62,
-    marginTop: 8,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 4,
-  },
-
-  socialVisibilityText: {
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 180,
-  },
-
-  socialVisibilityTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: COLORS.textDark,
-  },
-
-  socialVisibilitySubtitle: {
-    marginTop: 2,
-    fontSize: 11,
-    lineHeight: 16,
-    color: COLORS.mutedText,
-  },
-
   inlineLoading: {
     minHeight: 52,
     flexDirection: "row",
@@ -1025,38 +933,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "800",
     color: COLORS.primary,
-  },
-
-  discoverabilityRow: {
-    marginTop: 24,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    padding: 15,
-    backgroundColor: COLORS.inputBackground,
-  },
-
-  discoverabilityText: {
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 180,
-  },
-
-  discoverabilityTitle: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: COLORS.textDark,
-  },
-
-  discoverabilitySubtitle: {
-    marginTop: 3,
-    fontSize: 12,
-    lineHeight: 17,
-    color: COLORS.mutedText,
   },
 
   errorBox: {
@@ -1094,8 +970,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.primary,
   },
-
-  switchControl: { minHeight: 48, minWidth: 48 },
 
   primaryButton: {
     paddingVertical: 14,
