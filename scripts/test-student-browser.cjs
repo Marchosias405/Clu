@@ -406,7 +406,11 @@ async function run() {
     try {
       await helper.page.getByRole('button', { name: 'Send message', exact: true }).click();
       const retry = helper.page.getByRole('button', { name: 'Retry saved message', exact: true });
-      await retry.waitFor({ timeout: 30000 });
+      // A saved retry ID exists before the network request starts. Keep the
+      // connection offline until the failed send has reached the recovery UI.
+      await helper.page.getByText(/Unable to confirm the message status/).first().waitFor({ timeout: 30000 });
+      await helper.page.getByRole('button', { name: 'Discard saved attempt', exact: true }).waitFor();
+      assert.ok(await retry.isEnabled(), 'The failed message can be retried');
       const box = await retry.boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= 501,
         'Offline Retry stays inside the short viewport');
