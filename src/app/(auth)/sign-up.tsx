@@ -48,11 +48,12 @@ function signupRateLimitMessage(error: { code?: string; status?: number }) {
 
 export default function SignUpScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ verify?: string; email?: string }>();
+  const params = useLocalSearchParams<{ verify?: string; email?: string; ref?: string }>();
   const insets = useSafeAreaInsets();
   const { signUp, resendVerification } = useAuth();
 
   const [email, setEmail] = useState("");
+  const [referralCode, setReferralCode] = useState(typeof params.ref === "string" ? params.ref.trim().toUpperCase() : "");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -90,13 +91,19 @@ export default function SignUpScreen() {
       return;
     }
 
+    const invite = referralCode.trim().toUpperCase();
+    if (invite && !/^[A-F0-9]{16}$/.test(invite)) {
+      setErrorMessage("Check the 16-character invite code, or leave it blank to continue.");
+      return;
+    }
+
     requestInFlight.current = true;
     setIsSubmitting(true);
     setErrorMessage(null);
     setMessage(null);
 
     try {
-      const result = await signUp(normalizedEmail, password);
+      const result = await signUp(normalizedEmail, password, invite || undefined);
 
       if (result.error) {
         const alreadyRegistered =
@@ -106,7 +113,7 @@ export default function SignUpScreen() {
           signupRateLimitMessage(result.error) ??
             (alreadyRegistered
               ? "This email is already registered. Sign in with your existing password or reset it."
-              : "Unable to create the account. Check your information and try again.")
+              : invite ? "Unable to sign up. Check your details and invite code, or clear the code and try again." : "Unable to create the account. Check your information and try again.")
         );
         requestInFlight.current = false;
         setIsSubmitting(false);
@@ -336,6 +343,15 @@ export default function SignUpScreen() {
             autoComplete="email"
             editable={!isSubmitting}
           />
+
+          <Text style={[styles.label, styles.spacedLabel]}>Invite code (optional)</Text>
+          <TextInput
+            style={styles.input} accessibilityLabel="Invite code (optional)"
+            placeholder="16-character code" placeholderTextColor={COLORS.mutedText}
+            value={referralCode} onChangeText={setReferralCode} autoCapitalize="characters"
+            autoCorrect={false} editable={!isSubmitting} maxLength={32}
+          />
+          {!!referralCode && <Text style={styles.accountGuidance}>Your friend earns 50 points when you verify a new account.</Text>}
 
           <Text style={[styles.label, styles.spacedLabel]}>Password</Text>
 

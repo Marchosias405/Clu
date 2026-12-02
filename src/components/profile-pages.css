@@ -207,3 +207,33 @@
   }
   [id^="clu-profile-header-"] :focus-visible { outline-color: white; }
 }
+
+.clu-invite-backdrop {
+  border-radius: 20px;
+  background: linear-gradient(112deg, #f7dfe4, #ffefd8 85%);
+}
+.clu-invite-glass {
+  position: relative;
+  isolation: isolate;
+  padding: 18px;
+  border: 1px solid #debdbf;
+  border-radius: inherit;
+  background-color: rgba(255, 250, 249, .76);
+  -webkit-backdrop-filter: blur(4px) saturate(150%);
+  backdrop-filter: blur(4px) saturate(150%);
+}
+.clu-invite-glass > span[aria-hidden] {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .clu-invite-backdrop .clu-invite-glass[data-glass-host] {
+    background: #fff8f5 !important;
+    border: 1px solid currentColor !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .clu-invite-glass > canvas, .clu-invite-glass > span[aria-hidden] { display: none; }
+}

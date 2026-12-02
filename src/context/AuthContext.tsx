@@ -39,7 +39,8 @@ type AuthContextValue = {
   ) => Promise<AuthError | null>;
   signUp: (
     email: string,
-    password: string
+    password: string,
+    referralCode?: string
   ) => Promise<SignUpResult>;
   resendVerification: (
     email: string
@@ -195,7 +196,8 @@ export function AuthProvider({
   const signUp = useCallback(
     async (
       email: string,
-      password: string
+      password: string,
+      referralCode?: string
     ): Promise<SignUpResult> => {
       initialAuthRead.current = false;
       const { data, error } =
@@ -204,6 +206,7 @@ export function AuthProvider({
           password,
           options: {
             emailRedirectTo: AUTH_CALLBACK_URL,
+            ...(referralCode ? { data: { clu_referral_code: referralCode } } : {}),
           },
         });
 

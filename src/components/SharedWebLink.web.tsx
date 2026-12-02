@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 // Only replay student-facing links. Email callbacks and tokens stay out of storage.
 const storageKey = 'clu:shared-link';
 const detail = /^\/(?:students|messages|requests)\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-const lists = /^\/(?:requests|courses|messages|notifications|courses\/(?:add|classmates|reviews|review-directory))$/;
+const lists = /^\/(?:requests|courses|messages|notifications|profile|courses\/(?:add|classmates|reviews|review-directory))$/;
 
 function shareable(url: URL) {
   const path = url.pathname.replace(/\/$/, '');
