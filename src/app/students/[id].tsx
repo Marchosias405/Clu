@@ -111,7 +111,9 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
   const latestBlockState = useRef<StudentBlockState | null>(null);
   const updateBlockState = useCallback((next: StudentBlockState | null) => {
     latestBlockState.current = next;
-    setBlockState(next);
+    // A control remount briefly publishes null while checking access again.
+    // Keep a known block in effect until the server confirms an unblock.
+    setBlockState(previous => next ?? (previous?.interaction_blocked ? previous : null));
   }, []);
 
   const legacyStudent = mockStudents.find(
@@ -294,7 +296,7 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
 
   const renderBlockControl = () => viewerId && isUuidRoute && !isLegacyStudent
     && routeId.toLowerCase() !== viewerId.toLowerCase() && !!viewerProfile?.onboardingCompletedAt ? (
-      <BlockStudentControl userId={viewerId} profileId={routeId}
+      <BlockStudentControl key="student-block" userId={viewerId} profileId={routeId}
         displayName={canReadProfile && !isLoadingRealStudent && !blockState?.interaction_blocked
           ? realStudent?.profile.displayName ?? undefined : undefined}
         onState={updateBlockState} onChanged={() => { void loadRealStudent(); }} />
