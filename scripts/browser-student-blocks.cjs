@@ -26,7 +26,13 @@ async function checkStudentBlocks({ poster, helper, origin, posterProfileUrl, co
   };
   await b.route(rpc, loseResponse);
   try {
-    await confirm(b, true);
+    // The pending receipt is persisted before dispatch. Reload only after the
+    // server has committed and the browser has actually lost its response.
+    await Promise.all([
+      b.waitForEvent('requestfailed', request => new URL(request.url()).pathname === '/rest/v1/rpc/set_student_block'),
+      confirm(b, true),
+    ]);
+    assert.ok(original, 'The first block request reached the local server');
     await b.getByRole('button', { name: 'Retry saved block change', exact: true }).waitFor();
     await reloadSignedIn(b, helper.account);
     await b.getByRole('button', { name: 'Retry saved block change', exact: true }).waitFor();
