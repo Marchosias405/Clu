@@ -150,15 +150,20 @@ async function checkHomeRetry(page, code) {
 }
 
 async function targetFits(page, control, name) {
-  // The profile header can remount as navigation settles. Scroll and measure
-  // the same attached element in one browser task.
-  const box = await control.evaluate(element => {
-    element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const { x, width, height } = element.getBoundingClientRect();
-    return { x, width, height };
-  });
-  assert.ok(box.width >= 48 && box.height >= 48, name + ' has a 48px target');
-  assert.ok(box.x >= -1 && box.x + box.width <= 321, name + ' fits at 320px');
+  // Resizing replaces the desktop masthead with the mobile header. Re-resolve
+  // the control on each frame until the visible replacement fits the viewport.
+  const deadline = Date.now() + 5000;
+  let box;
+  do {
+    box = await control.evaluate(element => {
+      element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const { x, width, height } = element.getBoundingClientRect();
+      return { x, width, height };
+    });
+    if (box.width >= 48 && box.height >= 48 && box.x >= -1 && box.x + box.width <= 321) return;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+  } while (Date.now() < deadline);
+  assert.fail(name + ' must fit at 320px with a 48px target. Measured ' + JSON.stringify(box));
 }
 
 async function checkResponsivePair(page, first, second) {
