@@ -27,7 +27,7 @@ const clients = [];
 let checks = 0;
 async function test(name, run) { await run(); checks++; console.log('PASS ' + name); }
 
-function production(os, storage, createClient, browserWindow) {
+function production(os, storage, createClient, browserWindow, returnModule = false) {
   const modules = {
     '@/lib/crypto': {}, 'react-native-url-polyfill/auto': {},
     '@react-native-async-storage/async-storage': { default: storage, __esModule: true },
@@ -40,7 +40,8 @@ function production(os, storage, createClient, browserWindow) {
   modules['expo-secure-store'] = storage.keychain;
   modules['react-native-quick-crypto'] = { ...crypto, Buffer };
   modules['./credentialStorage'] = load(os === 'web' ? 'credentialStorage.ts' : 'credentialStorage.native.ts', modules, globals);
-  return load('supabase.ts', modules, globals).supabase;
+  const runtime = load('supabase.ts', modules, globals);
+  return returnModule ? runtime : runtime.supabase;
 }
 
 function browserStorage() {
@@ -88,7 +89,7 @@ function fakeSession() {
 
 function realClient(os, storage, browserWindow) {
   const requests = [];
-  const supabase = production(os, storage, (url, publishableKey, options) => {
+  const {supabase, reconcileDeletedSession} = production(os, storage, (url, publishableKey, options) => {
     assert.equal(url, backend); assert.equal(publishableKey, key);
     const client = sdk.createClient(url, publishableKey, { ...options, global: {
       fetch: async (input, init) => {
@@ -102,8 +103,8 @@ function realClient(os, storage, browserWindow) {
     } });
     clients.push(client);
     return client;
-  }, browserWindow);
-  return { supabase, requests };
+  }, browserWindow, true);
+  return { supabase, requests, reconcileDeletedSession };
 }
 
 async function session(client) {
@@ -246,6 +247,71 @@ async function syntheticSignIn(client) {
     assert.equal(protectedValues.has(unrelated), false);
   });
 
+  await test('a delayed browser receipt migration cannot restore a cleared receipt or overwrite its replacement', async () => {
+    const {storage, browserWindow, values} = browserStorage();
+    const name = 'campusclutch:account-deletion:v1:' + encodeURIComponent(backend);
+    const records = new Map();
+    // Each synthetic transaction runs to completion in one turn, including
+    // requests added by its read callback. This test exercises the actual
+    // migration, encryption and compare-exchange code without a browser.
+    const indexedDB = {open() {
+      const open = {result: {close() {}, transaction() {
+        let read;
+        const store = {
+          get(key) { read = {result: records.get(key)}; return read; },
+          put(value, key) { records.set(key, value); return {result: key}; },
+          delete(key) { records.delete(key); return {}; },
+        };
+        const tx = {objectStore: () => store};
+        queueMicrotask(() => { read?.onsuccess?.(); tx.oncomplete(); });
+        return tx;
+      }}};
+      queueMicrotask(() => open.onsuccess());
+      return open;
+    }};
+    let delayed, resume;
+    const waiting = () => new Promise(resolve => { delayed = resolve; });
+    const cryptoForSlowTab = {
+      getRandomValues: bytes => crypto.webcrypto.getRandomValues(bytes),
+      subtle: { async generateKey(...args) {
+        if (delayed) {
+          const notify = delayed; delayed = undefined;
+          await new Promise(resolve => { resume = resolve; notify(); });
+        }
+        return crypto.webcrypto.subtle.generateKey(...args);
+      },
+      encrypt: (...args) => crypto.webcrypto.subtle.encrypt(...args),
+      decrypt: (...args) => crypto.webcrypto.subtle.decrypt(...args) },
+    };
+    function tab(webCrypto) {
+      return load('credentialStorage.ts', {
+        '@react-native-async-storage/async-storage': {default: storage, __esModule: true},
+        './credentialMigration': load('credentialMigration.ts', {}),
+      }, {window: browserWindow, indexedDB, crypto: webCrypto, TextEncoder, TextDecoder}).credentialStorage;
+    }
+    const slow = tab(cryptoForSlowTab), active = tab(crypto.webcrypto);
+    for (const next of [null, 'replacement receipt']) {
+      values.set(name, 'legacy receipt');
+      const started = waiting();
+      const lateRead = slow.getItem(name);
+      await started;
+      assert.equal(await active.compareExchange(name, 'legacy receipt', next), true);
+      resume();
+      assert.equal(await lateRead, next);
+      assert.equal(await active.getItem(name), next);
+    }
+    await active.removeItem(name);
+    values.set(name, 'legacy receipt');
+    const started = waiting();
+    const lateRead = slow.getItem(name);
+    await started;
+    values.set(name, 'new legacy receipt');
+    resume();
+    assert.equal(await lateRead, null);
+    assert.equal(values.get(name), 'new legacy receipt');
+    assert.equal(await active.getItem(name), 'new legacy receipt');
+  });
+
   await test('native restores signed-in sessions across launches with only ciphertext in AsyncStorage', async () => {
     const native = nativeStorage();
     const first = realClient('android', native.storage);
@@ -301,6 +367,16 @@ async function syntheticSignIn(client) {
     const bytes = Buffer.from(native.values.get(sealed), 'base64'); bytes[28] ^= 1;
     native.values.set(sealed,bytes.toString('base64'));
     await assert.rejects(adapter.getItem('receipt'));
+  });
+  await test('completed deletion retires the matching unexpired session and preserves a replacement login', async () => {
+    const {supabase, requests, reconcileDeletedSession} = realClient('android', nativeStorage().storage);
+    await syntheticSignIn(supabase);
+    assert.ok((await session(supabase)).expires_at > Date.now() / 1000);
+    await reconcileDeletedSession('previous-account');
+    assert.equal((await session(supabase)).user.id, userId);
+    await reconcileDeletedSession(userId);
+    assert.equal(await session(supabase), null);
+    assert.equal(requests.length, 1, 'Completion is local after server deletion');
   });
   console.log(`Supabase runtime regressions: ${checks} passed.`);
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

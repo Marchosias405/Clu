@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { privateDrafts } from './privateDrafts';
 import { env } from './env';
 import { moderationAccessLost, moderationCode } from './moderation';
 import { normalizeAppealAttempt, sendAppealAttempt } from './moderationAppeals';
@@ -28,7 +28,7 @@ export function appealOperationKey(namespace: string, userId: string, targetId: 
 export function createAppealOperation(userId: string, targetId: string, kind: 'submit' | 'resolve', overrides: Partial<Dependencies> = {}) {
   if (!isReportId(userId) || !isReportId(targetId)) throw new Error('Invalid appeal route.');
   const scope = { userId: userId.toLowerCase(), targetId: targetId.toLowerCase() };
-  const deps: Dependencies = { namespace: env.supabaseUrl, storage: AsyncStorage,
+  const deps: Dependencies = { namespace: env.supabaseUrl, storage: privateDrafts.forAccount(userId),
     randomUUID: () => globalThis.crypto.randomUUID(), send: sendAppealAttempt, ...overrides };
   const namespace = deps.namespace.replace(/\/+$/, '');
   const key = appealOperationKey(namespace, scope.userId, scope.targetId, kind);

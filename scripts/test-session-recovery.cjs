@@ -59,7 +59,7 @@ function provider() {
     '@/lib/privateDrafts': { privateDrafts: { setSession: async (session, restored) => { draftEvents.push({ session, restored }); } } },
     '@/lib/passwordRecovery': { sendPasswordRecoveryEmail: async () => null },
     '@/lib/env': { env: { supabaseUrl: 'https://preview.example.test' } },
-    '@/lib/supabase': { supabase: { auth: {
+    '@/lib/supabase': { onDeletedSession:()=>()=>{}, supabase: { auth: {
       getSession: () => new Promise((resolve, reject) => reads.push({ resolve, reject })),
       onAuthStateChange(callback) {
         authEvent = callback;

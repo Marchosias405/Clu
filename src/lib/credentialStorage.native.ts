@@ -58,3 +58,6 @@ export function sessionStorageForProject() {
     async removeItem(key: string) { await ready(); await credentialStorage.removeItem(key); },
   };
 }
+
+// Native retry records share the existing encrypted keychain-backed store.
+export const webOperationStorage = undefined;

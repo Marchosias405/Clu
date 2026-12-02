@@ -19,7 +19,7 @@ const moderation = { decisionValidation: note => Array.from(note.trim()).length 
   moderationRpc: async (...args) => { calls.push(plain(args)); return response; }, moderationAccessLost: e => e.code==='42501', moderationCode: e => e.code };
 const api=load('src/lib/moderationEnforcement.ts', { './moderation':moderation,'./safetyReports':reports });
 const modelApi=load('src/lib/moderationEnforcementDraft.ts', { './moderation':moderation,'./moderationEnforcement':api,
-  './safetyReports':reports,'./env':{ env:{ supabaseUrl:'https://example.test' } },'@react-native-async-storage/async-storage':{default:{}} });
+  './safetyReports':reports,'./env':{ env:{ supabaseUrl:'https://example.test' } },'./privateDrafts': { privateDrafts: { forAccount: () => ({}) } } });
 const fields={expectedVersion:2,kind:'warn',reason:'Please follow the community rules.',reviewUpdatedAt:null};
 const receipt={action_id:id(8),kind:'warn',automatic_suspension:false,suspended_until:null,warning_count:1};
 let serial=0, checks=0;

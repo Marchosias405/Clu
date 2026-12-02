@@ -32,7 +32,7 @@ const COLORS = {
 export default function ForgotPasswordScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { requestPasswordReset } = useAuth();
+  const { requestPasswordReset, user, isPasswordRecovery, signOut } = useAuth();
 
   const pending = useRef(false);
   const [email, setEmail] = useState("");
@@ -69,6 +69,18 @@ export default function ForgotPasswordScreen() {
       setIsSubmitting(false);
     }
   };
+
+  async function leaveRecovery() {
+    if (user && !isPasswordRecovery) {
+      router.replace("/");
+      return;
+    }
+    if (isPasswordRecovery && await signOut()) {
+      setErrorMessage("Unable to sign out. Please try again.");
+      return;
+    }
+    router.replace({ pathname: "/sign-in", params: { email: email.trim() } } as never);
+  }
 
   return (
     <KeyboardAvoidingView
@@ -161,11 +173,11 @@ export default function ForgotPasswordScreen() {
           <Pressable
             accessibilityRole="button"
             style={styles.secondaryButton}
-            onPress={() => router.replace({ pathname: "/sign-in", params: { email: email.trim() } } as never)}
+            onPress={() => { void leaveRecovery(); }}
             disabled={isSubmitting}
           >
             <Text style={styles.secondaryButtonText}>
-              Return to Sign In
+              {user && !isPasswordRecovery ? "Return to Clu" : "Return to Sign In"}
             </Text>
           </Pressable>
         </AuthPanel>

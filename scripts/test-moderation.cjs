@@ -43,7 +43,7 @@ function draftFixture() {
   const { api } = client();
   const modelApi = load('src/lib/moderationDecision.ts', {
     './moderation': api, './safetyReports': reports, './env': { env: { supabaseUrl: 'https://default.test' } },
-    '@react-native-async-storage/async-storage': { default: {} },
+    './privateDrafts': { privateDrafts: { forAccount: () => ({}) } },
   });
   const map = new Map(), sends = [];
   const state = { beforeWrite: null, beforeRemove: null, beforeRead: null, send: null, ids: 0 };

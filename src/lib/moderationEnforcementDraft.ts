@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { privateDrafts } from './privateDrafts';
 import { env } from './env';
 import { moderationAccessLost, moderationCode } from './moderation';
 import { normalizeEnforcement, enforceReport } from './moderationEnforcement';
@@ -28,7 +28,7 @@ export function enforcementKey(namespace: string, userId: string, reportId: stri
 export function createModerationEnforcement(userId: string, reportId: string, overrides: Partial<Dependencies> = {}) {
   if (!isReportId(userId) || !isReportId(reportId)) throw new Error('Invalid moderation route.');
   const scope = { userId: userId.toLowerCase(), reportId: reportId.toLowerCase() };
-  const deps: Dependencies = { namespace: env.supabaseUrl, storage: AsyncStorage,
+  const deps: Dependencies = { namespace: env.supabaseUrl, storage: privateDrafts.forAccount(userId),
     randomUUID: () => globalThis.crypto.randomUUID(), send: enforceReport, ...overrides };
   const namespace = deps.namespace.replace(/\/+$/, '');
   const key = enforcementKey(namespace, scope.userId, scope.reportId);

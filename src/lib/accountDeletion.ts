@@ -18,7 +18,8 @@ export async function readDeletionReceipt(): Promise<DeletionReceipt | null> {
   }
   return value;
 }
-export const clearDeletionReceipt = () => credentialStorage.removeItem(key);
+export const clearDeletionReceipt = (receipt: DeletionReceipt) =>
+  credentialStorage.compareExchange(key, JSON.stringify(receipt), null);
 export function deletionBlockerText(blockers: string[]) {
   if (blockers.includes('accepted_jobs') || blockers.includes('reserved_points')) return 'Finish or cancel accepted jobs before deleting your account.';
   if (blockers.includes('staff_access')) return 'Arrange an admin handover before deleting this account.';
@@ -49,7 +50,7 @@ async function rpc(token: string, name: string, args: object) {
 }
 export async function confirmAccountDeletion(userId: string, email: string, password: string,
   existing: DeletionReceipt | null, onSaved: (receipt: DeletionReceipt) => void,
-  onRejected: () => void): Promise<DeletionReceipt> {
+  onRejected: (current: DeletionReceipt | null) => void): Promise<DeletionReceipt> {
   if (existing && existing.userId !== userId) throw new Error('Sign in to the account that started this deletion.');
   const client = createClient(env.supabaseUrl, env.supabasePublishableKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -65,14 +66,19 @@ export async function confirmAccountDeletion(userId: string, email: string, pass
       secret: Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('') };
     // Persist before dispatch. A lost response must reuse this receipt, including
     // after the database revoked the session or the app process restarted.
-    await credentialStorage.setItem(key, JSON.stringify(receipt));
+    const serialized = JSON.stringify(receipt);
+    if (!await credentialStorage.compareExchange(key, existing ? serialized : null, serialized)) {
+      throw new Error('The pending deletion changed on this device. Reopen the app to check its status.');
+    }
     onSaved(receipt);
     began = true;
     const result = await rpc(token, 'begin_my_account_deletion', {
       p_operation_id: receipt.id, p_receipt_secret: receipt.secret, p_confirmation: 'DELETE',
     });
     if (result.accepted === false) {
-      await clearDeletionReceipt(); onRejected(); began = false;
+      began = false;
+      const removed = await clearDeletionReceipt(receipt);
+      onRejected(removed ? null : await readDeletionReceipt());
       throw new Error(deletionBlockerText(result.blockers ?? []));
     }
     if (result.accepted !== true) throw new Error('Unable to confirm deletion. Retry to check its status.');

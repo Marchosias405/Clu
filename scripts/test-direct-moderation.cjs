@@ -24,7 +24,7 @@ const entries = new Map();
 let diskFailure = false, serial = 800;
 const storage = { getItem: async k => entries.get(k) ?? null, setItem: async (k,v) => { if (diskFailure) throw Error('disk'); entries.set(k,v); }, removeItem: async k => entries.delete(k) };
 const draft = load('src/lib/moderationEnforcementDraft.ts', { './moderation': moderation, './moderationEnforcement': enforcement,
-  './safetyReports': reports, './env': { env: { supabaseUrl: 'https://test.invalid' } }, '@react-native-async-storage/async-storage': storage },
+  './safetyReports': reports, './env': { env: { supabaseUrl: 'https://test.invalid' } }, './privateDrafts': { privateDrafts: { forAccount: () => storage } } },
   { globalThis: { crypto: { randomUUID: () => id(++serial) } } });
 const api = load('src/lib/directModeration.ts', { './moderation': moderation, './moderationEnforcement': enforcement,
   './moderationEnforcementDraft': draft, './env': { env: { supabaseUrl: 'https://test.invalid' } }, './safetyReports': reports });

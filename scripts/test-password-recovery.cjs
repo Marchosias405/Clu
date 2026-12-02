@@ -25,6 +25,16 @@ function loadRecovery(url, requests, clients) {
   return exports.sendPasswordRecoveryEmail;
 }
 (async()=>{
+  const legacy = fs.readFileSync(path.join(__dirname,'../src/app/auth/reset-password.tsx'),'utf8');
+  // The route imports only the email request screen, regardless of the active account.
+  const target = {};
+  const requestForm = () => {};
+  const compiled = ts.transpileModule(legacy, {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+  vm.runInNewContext(compiled, { exports:target, require(name) {
+    assert.equal(name, '../(auth)/forgot-password');
+    return { __esModule:true, default:requestForm };
+  } });
+  assert.equal(target.default, requestForm);
   for(const url of ['https://udbijakeasbvoycjyghe.supabase.co','https://ayisjsajufjkebvbzpdr.supabase.co','http://127.0.0.1:54421']) {
     const requests=[],clients=[]; const send=loadRecovery(url,requests,clients);
     assert.equal(await send('student@example.test'),null);

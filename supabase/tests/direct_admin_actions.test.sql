@@ -94,11 +94,17 @@ select pg_temp.login(1);
 select is(public.get_my_points()->>'reserved','0','Admin removal releases held reward');
 select is(public.get_my_points()->>'balance','100','Admin removal does not charge poster');
 select is((select status from public.requests where id=pg_temp.rid('request')),'cancelled','Removed assignment closed');
+select is((select request_title from public.get_request_offer_page_v4(pg_temp.rid('request'), 50, 0)
+  where id=pg_temp.rid('offer')), 'Direct fixture request', 'Owner retains their removed title in offer history');
 select ok(exists(select 1 from public.get_my_notifications_v3() where title='Request removed' and body like '%Please follow the community rules.%'),'Owner notified with removal reason');
 insert into results values('request-appeal',to_jsonb(public.submit_moderation_appeal((pg_temp.result('removed-request')->>'action_id')::uuid,pg_temp.uid(600),'Please reconsider this request removal.')));
 select pg_temp.login(2);
 select is(public.get_my_points()->>'balance','100','Helper not paid for removed job');
 select is((select count(*)::int from public.requests where id=pg_temp.rid('request')),0,'Removed request hidden from helper');
+select is((select request_title from public.get_request_offer_page_v4(null, 50, 0)
+  where id=pg_temp.rid('offer')), 'Removed request', 'Helper retains offer history with a neutral title');
+select is((select request_title from public.get_request_offer_page(pg_temp.rid('request'), 50, 0)
+  where id=pg_temp.rid('offer')), 'Removed request', 'Legacy request-specific projection also redacts removed title');
 select pg_temp.login(5);
 select is((select count(*)::int from public.requests where id=pg_temp.rid('request')),0,'Removed request hidden from unrelated student');
 select pg_temp.login(4);
@@ -107,6 +113,9 @@ select lives_ok($$select public.resolve_moderation_appeal(pg_temp.rid('request-a
 select pg_temp.login(1);
 select is(public.get_my_points()->>'reserved','0','Overturn never recreates hold');
 select is((select status from public.requests where id=pg_temp.rid('request')),'cancelled','Overturn never reassigns helper');
+select pg_temp.login(2);
+select is((select request_title from public.get_request_offer_page_v4(null, 50, 0)
+  where id=pg_temp.rid('offer')), 'Direct fixture request', 'Overturned removal restores the title in offer history');
 select pg_temp.login(5);
 select is((select count(*)::int from public.requests where id=pg_temp.rid('request')),0,'Closed request stays outside public feed after appeal');
 reset role;
