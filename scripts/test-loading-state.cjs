@@ -13,6 +13,7 @@ function componentSource(name) {
 }
 const source = componentSource('LoadingState');
 const mascotSource = componentSource('CluRaccoonTransition');
+const element = (type, props) => ({ type, props });
 const nodes = node => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props?.children)];
 const text = node => node == null || typeof node === 'boolean' ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.props?.children);
 function harness(component = 'LoadingSkeleton', props = { variant: 'courses', label: 'Loading courses' }, options = {}) {
@@ -24,7 +25,6 @@ function harness(component = 'LoadingSkeleton', props = { variant: 'courses', la
     isFocused: () => focused, addListener: (name, fn) => listen(navListeners, name, fn),
   };
   const React = {
-    createElement: (type, props, ...children) => ({ type, props: { ...props, ...(children.length ? { children } : {}) } }),
     useContext: () => navigation,
     useRef(value) { return slots[cursor++] ??= { current: value }; },
     useState(initial) { const i = cursor++; slots[i] ??= { value: typeof initial === 'function' ? initial() : initial };
@@ -40,7 +40,7 @@ function harness(component = 'LoadingSkeleton', props = { variant: 'courses', la
   }
   const appState = { currentState: 'appState' in options ? options.appState : 'active', addEventListener(name, fn) { return { remove: listen(listeners, name, fn) }; } };
   const modules = {
-    react: React, 'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }), Fragment: 'Fragment' },
+    react: React, 'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' },
     '@expo/vector-icons': { Ionicons: 'Icon' }, '@react-navigation/native': { NavigationContext: 'NavigationContext' },
     '../assets/images/clu-raccoon.png': 'raccoon-image',
     '@/lib/motionPreference': { useMotionAllowed: () => allowed },
