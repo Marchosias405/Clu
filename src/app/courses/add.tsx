@@ -198,7 +198,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
   return (
     <CoursePage nativeID="clu-course-page-catalog" style={styles.screen}>
       <ScreenHeader rowID="clu-course-header-catalog">
-        <Pressable style={styles.backRow} accessibilityRole="button" hitSlop={10} onPress={() => router.back()} accessibilityLabel="Back to My Courses">
+        <Pressable style={styles.backRow} accessibilityRole="button" hitSlop={10} onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/courses")} accessibilityLabel="Back to My Courses">
           <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
           <Text style={styles.headerTitle}>Add a Course</Text>
         </Pressable>

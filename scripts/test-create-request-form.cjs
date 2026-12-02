@@ -51,7 +51,7 @@ function memoryStorage() {
 }
 
 function makeForm(save = async () => 'created-id', {
-  editId, loadRequest, fontScale = 1, storage = memoryStorage(), userId = 'poster',
+  editId, loadRequest, fontScale = 1, storage = memoryStorage(), userId = 'poster', canGoBack = true,
 } = {}) {
   const slots = [], calls = [], routes = [], timers = [];
   const effects = [];
@@ -65,6 +65,7 @@ function makeForm(save = async () => 'created-id', {
   };
   let cursor, tree;
   const react = {
+    useCallback: callback => callback,
     createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
     useState(initial) {
       const index = cursor++;
@@ -96,7 +97,7 @@ function makeForm(save = async () => 'created-id', {
     '../../lib/requestFormDraft': loadDraftStore(storage),
     'expo-router': {
       useLocalSearchParams: () => ({ edit: editId }), useNavigation: () => navigation,
-      useRouter: () => ({ replace: route => routes.push(route), back: removeRoute }),
+      useRouter: () => ({ canGoBack: () => canGoBack, replace: route => routes.push(route), back: removeRoute }),
     },
     '../../components/ScreenHeader': 'ScreenHeader',
     '../../context/AuthContext': { useAuth: () => ({ user: { id: userId } }) },
@@ -263,6 +264,34 @@ test('leaving the form with Back discards a previously captured draft', async ()
     form.unmount();
     const reopened = await openForm(undefined, { storage });
     assert.equal(reopened.field('Request Title').props.value, '');
+  }
+});
+
+test('Back without navigation history returns to Requests and discards the unsent draft', async () => {
+  const storage = memoryStorage();
+  const form = await openForm(undefined, { storage, canGoBack: false });
+  form.fill('Request Title', 'Old request');
+  await form.settle();
+  form.nodes().find(node => node.props.accessibilityLabel === 'Back').props.onPress();
+  assert.deepEqual(form.routes, ['/(tabs)/requests']);
+  form.unmount();
+  const reopened = await openForm(undefined, { storage });
+  assert.equal(reopened.field('Request Title').props.value, '');
+});
+
+test('Back from a directly opened editor returns to an editable request or the Requests tab', async () => {
+  const row = { id: 'request-1', ownerId: 'poster', category: 'DELIVERY', status: 'open' };
+  for (const request of [row, null]) {
+    const form = await openForm(undefined, { canGoBack: false, editId: row.id, loadRequest: async () => request });
+    form.nodes().find(node => node.props.accessibilityLabel === 'Back').props.onPress();
+    const [destination] = form.routes;
+    if (request) {
+      assert.equal(destination.pathname, '/requests/[id]');
+      assert.equal(destination.params.id, row.id);
+    } else {
+      assert.equal(destination, '/(tabs)/requests');
+    }
+    form.unmount();
   }
 });
 

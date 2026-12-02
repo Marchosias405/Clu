@@ -313,7 +313,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles }: { vi
             accessibilityRole="button"
             accessibilityLabel="Back from classmates"
             hitSlop={10}
-            onPress={() => router.back()}
+            onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/courses")}
           >
             <Ionicons
               name="arrow-back"

@@ -266,6 +266,8 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
     }
   };
 
+  const handleBack = () => router.canGoBack() ? router.back() : router.replace("/(tabs)/courses");
+
   const renderHeader = () => (
     <ScreenHeader rowID="clu-profile-header-student">
       <Pressable
@@ -273,7 +275,7 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
         accessibilityLabel="Back from Student Profile"
         style={styles.backRow}
         hitSlop={10}
-        onPress={() => router.back()}
+        onPress={handleBack}
       >
         <Ionicons
           name="arrow-back"
@@ -385,7 +387,7 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
           <Pressable
             accessibilityRole="button"
             style={styles.backToClassmatesButton}
-            onPress={() => router.back()}
+            onPress={handleBack}
           >
             <Text style={styles.backToClassmatesText}>
               Go Back

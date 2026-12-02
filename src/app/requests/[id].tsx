@@ -123,11 +123,13 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
     ]);
   };
 
+  const handleBack = () => router.canGoBack() ? router.back() : router.replace("/(tabs)/requests");
+
   if (!request) {
     return (
       <View nativeID="clu-request-page-detail" style={styles.safeArea}>
         <ScreenHeader rowID="clu-request-header-detail">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.headerBack} onPress={() => router.back()}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.headerBack} onPress={handleBack}>
             <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
           </Pressable>
 
@@ -146,7 +148,7 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
 
           {!loading && !error && userId && requestId && <View><RequestOffers key={`${userId}:${requestId}`} requestId={requestId} onChanged={refresh} /></View>}
           {!loading && <Pressable accessibilityRole="button" style={styles.backButton} onPress={() => { void refresh(); }}><Text style={styles.backButtonText}>Retry</Text></Pressable>}
-          <Pressable accessibilityRole="button" style={styles.backButton} onPress={() => router.back()}>
+          <Pressable accessibilityRole="button" style={styles.backButton} onPress={handleBack}>
             <Text style={styles.backButtonText}>Back to Requests</Text>
           </Pressable>
         </ScrollView>
@@ -199,7 +201,7 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
   return (
     <View nativeID="clu-request-page-detail" style={styles.safeArea}>
       <ScreenHeader rowID="clu-request-header-detail">
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.headerBack} onPress={() => router.back()}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.headerBack} onPress={handleBack}>
           <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
         </Pressable>
 

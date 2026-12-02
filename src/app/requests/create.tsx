@@ -4,7 +4,7 @@ import DateTimePicker, {
   DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -199,14 +199,24 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
     void saved.catch(() => { if (mounted.current) setStorageWarning(true); });
   }, [editReady, storageKey, form]);
 
-  useEffect(() => navigation.addListener('beforeRemove', event => {
-    if (!['GO_BACK', 'POP', 'POP_TO_TOP'].includes(event.data.action.type)) return;
+  const discardDraft = useCallback(() => {
     leaving.current = true;
     if (storageKey) void clearRequestDraft(storageKey).catch(() => undefined);
-  }), [navigation, storageKey]);
+  }, [storageKey]);
+
+  useEffect(() => navigation.addListener('beforeRemove', event => {
+    if (['GO_BACK', 'POP', 'POP_TO_TOP'].includes(event.data.action.type)) discardDraft();
+  }), [navigation, discardDraft]);
 
   const handleBack = () => {
-    router.back();
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    discardDraft();
+    router.replace(editId && editReady
+      ? { pathname: "/requests/[id]", params: { id: editId } }
+      : "/(tabs)/requests");
   };
 
 

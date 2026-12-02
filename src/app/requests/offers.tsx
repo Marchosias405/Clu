@@ -11,7 +11,7 @@ export default function OffersScreen() {
   const { user } = useAuth();
   return <View nativeID="clu-request-page-offers" style={styles.page}>
     <ScreenHeader rowID="clu-request-header-offers">
-      <Pressable accessibilityRole="button" accessibilityLabel="Back to requests" hitSlop={12} onPress={() => router.back()}><Ionicons name="arrow-back" size={24} color="white" /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back to requests" hitSlop={12} onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/requests')}><Ionicons name="arrow-back" size={24} color="white" /></Pressable>
       <Text style={{ color: 'white', fontSize: 20, fontWeight: '800' }}>My offers</Text>
       <View style={{ width: 24 }} />
     </ScreenHeader>

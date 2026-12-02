@@ -340,6 +340,8 @@ async function run() {
 
     await checkCourseReviewBack(poster.page, origin);
     console.log('PASS Back from direct and refreshed course search reaches Home, in-app search returns to Courses, and a direct review returns to search');
+    await require('./browser-back-navigation.cjs').checkDirectPageBack(poster.page.context(), origin);
+    console.log('PASS direct and refreshed course, student and request screens return to their tabs');
 
     const offering = await enroll(poster.page);
     await openRoute(poster.page, origin);
