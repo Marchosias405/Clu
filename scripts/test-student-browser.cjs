@@ -224,6 +224,20 @@ async function checkStudentScreens(page, origin, code) {
   await page.getByText('Profile updated.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Back from Edit Profile', exact: true }).click();
   await edit.waitFor();
+  const direct = await page.context().newPage();
+  try {
+    const back = direct.getByRole('button', { name: 'Back from Edit Profile', exact: true });
+    const profile = direct.getByRole('button', { name: 'Edit profile', exact: true });
+    await direct.goto(origin + '/profile/settings');
+    await back.click();
+    await profile.waitFor();
+    await profile.click();
+    await back.waitFor();
+    await direct.reload();
+    await back.click();
+    await profile.waitFor();
+    assert.equal(new URL(direct.url()).pathname, '/profile');
+  } finally { await direct.close(); }
   await openRoute(page, origin + '/notification-preferences');
   const pushSwitch = page.getByRole('switch', { name: 'Allow push notifications', exact: true });
   await pushSwitch.waitFor();

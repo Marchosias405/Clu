@@ -381,7 +381,7 @@ function ProfileForm() {
           style={styles.backRow}
           accessibilityLabel="Back from Edit Profile"
           hitSlop={10}
-          onPress={() => router.back()}
+          onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/profile")}
         >
           <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
           <Text style={styles.headerTitle}>Edit Profile</Text>
