@@ -120,3 +120,33 @@ h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
   .access-inner,.foot {align-items:flex-start;flex-direction:column}
   .access-inner {padding-block:2.8rem;gap:1.5rem}.access-actions {align-items:flex-start}.foot {gap:.5rem}
 }
+
+.referrals {
+  padding-block:clamp(2.5rem,5vw,5rem);
+  border-block-start:1px solid var(--rule);
+  background:radial-gradient(ellipse at 18% 90%,#f4ded6,transparent 49%),var(--paper);
+}
+.invite-strip {
+  display:flex;align-items:center;justify-content:center;gap:clamp(1.5rem,6vw,5rem);
+  padding:clamp(1.5rem,4vw,3rem);border-radius:1.75rem;
+  /* Liquid Glass GlassCard's static material: frost, tint and two layers of shadow. */
+  background:rgba(255,254,250,.72);border:1px solid rgba(255,255,255,.92);
+  -webkit-backdrop-filter:blur(3px) saturate(150%);backdrop-filter:blur(3px) saturate(150%);
+  box-shadow:0 6px 18px #4223260c,0 16px 38px #42232612;
+}
+.invite-buddy {width:clamp(8.5rem,17vw,13rem);position:relative;flex:none;animation:invite-nod 4s ease-in-out infinite;transform-origin:50% 90%}
+.invite-buddy img {display:block;width:100%;height:auto}
+.invite-banner {
+  position:absolute;top:62%;left:38%;width:64%;padding:.12em .18em .2em;
+  color:#fff9e9;background:#912638;border-radius:.14em;border:1px solid #6f1d30;
+  font:italic 400 clamp(1.2rem,2.4vw,1.85rem)/1.1 var(--serif);text-align:center;
+  transform:rotate(-6deg);box-shadow:0 2px 3px #4320242e;
+}
+.invite-copy {max-width:34rem}
+.invite-copy p {margin:.8rem 0 1.1rem;max-width:47ch;color:var(--muted)}
+@keyframes invite-nod {0%,65%,100% {transform:rotate(0)} 78% {transform:rotate(-2deg)} 90% {transform:rotate(1deg)}}
+@media (prefers-reduced-motion:reduce) {.invite-buddy {animation:none}}
+@media (max-width:600px) {
+  .invite-strip {align-items:flex-start;flex-direction:column;gap:.8rem}
+  .invite-buddy {width:8rem}
+}
