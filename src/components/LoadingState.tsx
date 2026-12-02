@@ -6,9 +6,10 @@ import {
   type StyleProp, type ViewStyle,
 } from 'react-native';
 import { useMotionAllowed } from '@/lib/motionPreference';
+import { CluRaccoonTransition } from '@/components/CluRaccoonTransition';
 
-/** One native loop per loading group; stop when its route or app is no longer visible. */
-function useLoadingPulse() {
+/** One animation per loading group, paused when its route or app is hidden. */
+function useLoadingPhase() {
   const allowed = useMotionAllowed();
   const navigation = useContext(NavigationContext);
   const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
@@ -37,15 +38,18 @@ function useLoadingPulse() {
       return;
     }
     phase.setValue(0);
-    // The start/end opacity is identical, so a native loop resets without a flash.
     const loop = Animated.loop(Animated.timing(phase, {
       toValue: 1, duration: 1800, easing: Easing.linear,
-      useNativeDriver: true, isInteraction: false,
+      useNativeDriver: Platform.OS !== 'web', isInteraction: false,
     }));
     loop.start();
     return () => { loop.stop(); phase.stopAnimation(); phase.setValue(0.5); };
   }, [allowed, focused, foreground, phase]);
 
+  return phase;
+}
+
+function pulseOpacity(phase: Animated.Value) {
   return phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.55, 1, 0.55] });
 }
 
@@ -118,11 +122,17 @@ function SkeletonContent({ variant, rows }: { variant: SkeletonVariant; rows: nu
 export function LoadingSkeleton({ variant, label, rows = 3, style }: {
   variant: SkeletonVariant; label: string; rows?: number; style?: StyleProp<ViewStyle>;
 }) {
-  const opacity = useLoadingPulse();
+  const phase = useLoadingPhase();
+  const opacity = pulseOpacity(phase);
   const count = Number.isFinite(rows) ? Math.max(1, Math.min(5, Math.floor(rows))) : 3;
   return <View style={[styles.skeleton, style]} pointerEvents="none" accessible
     accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{ busy: true }} accessibilityLiveRegion="polite">
-    <Text style={styles.caption}>{label}</Text>
+    {variant === 'reviews' ? (
+      <View style={styles.reviewCaption}>
+        <CluRaccoonTransition phase={phase} size={56} />
+        <Text style={[styles.caption, styles.reviewLabel]}>{label}</Text>
+      </View>
+    ) : <Text style={styles.caption}>{label}</Text>}
     <Animated.View style={{ opacity }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <SkeletonContent variant={variant} rows={count} />
     </Animated.View>
@@ -133,14 +143,11 @@ export function LoadingSkeleton({ variant, label, rows = 3, style }: {
 export function LoadingState({ title, detail, fullScreen = false }: {
   title: string; detail?: string; fullScreen?: boolean;
 }) {
-  const opacity = useLoadingPulse();
+  const phase = useLoadingPhase();
   return <View style={[styles.waiting, fullScreen && styles.fullScreen]} accessible
     accessibilityRole="progressbar" accessibilityLabel={detail ? `${title}. ${detail}` : title}
     accessibilityState={{ busy: true }} accessibilityLiveRegion="polite">
-    <View style={styles.emblem} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Animated.View style={[styles.halo, { opacity }]} />
-      <View style={styles.icon}><Ionicons name="school-outline" size={34} color="#9B1C31" /></View>
-    </View>
+    <CluRaccoonTransition phase={phase} />
     <Text style={styles.waitingTitle}>{title}</Text>
     {!!detail && <Text style={styles.waitingDetail}>{detail}</Text>}
   </View>;
@@ -148,7 +155,7 @@ export function LoadingState({ title, detail, fullScreen = false }: {
 
 /** Non-blocking feedback while already loaded content remains on screen. */
 export function LoadingNotice({ label }: { label: string }) {
-  const opacity = useLoadingPulse();
+  const opacity = pulseOpacity(useLoadingPhase());
   return <View style={styles.notice} pointerEvents="none" accessible accessibilityRole="progressbar"
     accessibilityLabel={label} accessibilityState={{ busy: true }} accessibilityLiveRegion="polite">
     <Animated.View style={{ opacity }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -161,6 +168,8 @@ export function LoadingNotice({ label }: { label: string }) {
 const styles = StyleSheet.create({
   skeleton: { width: '100%', gap: 14, paddingVertical: 8 },
   caption: { color: '#635C5C', fontSize: 14, lineHeight: 21 },
+  reviewCaption: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  reviewLabel: { flexShrink: 1 },
   block: { backgroundColor: '#E9DEE1', maxWidth: '100%' },
   group: { gap: 16 },
   card: { padding: 18, borderRadius: 20, borderWidth: 1, borderColor: '#ECE3E3', backgroundColor: '#FFFFFF', gap: 12 },
@@ -174,9 +183,6 @@ const styles = StyleSheet.create({
   metricRow: { flexDirection: 'row', gap: 12 }, metric: { flex: 1, minWidth: 0, gap: 8 },
   waiting: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 32, gap: 12 },
   fullScreen: { flex: 1, backgroundColor: '#FFFFFF', width: '100%' },
-  emblem: { width: 104, height: 104, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  halo: { position: 'absolute', width: 104, height: 104, borderRadius: 52, backgroundColor: '#F7E7EB' },
-  icon: { width: 76, height: 76, borderRadius: 26, backgroundColor: '#FFF8FA', alignItems: 'center', justifyContent: 'center' },
   waitingTitle: { fontSize: 20, lineHeight: 28, fontWeight: '800', color: '#2B2525', textAlign: 'center' },
   waitingDetail: { maxWidth: 360, fontSize: 15, lineHeight: 23, color: '#635C5C', textAlign: 'center' },
   notice: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },

@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { LoadingState } from "@/components/LoadingState";
 import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
@@ -143,10 +144,7 @@ export default function ResetPasswordScreen() {
   if (isPreparing) {
     return (
       <ScrollView nativeID="clu-auth-result-pending" style={styles.screen} contentContainerStyle={[styles.centeredScreen, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={styles.loadingText}>
-          Verifying your reset link...
-        </Text>
+        <LoadingState title="Verifying your reset link" />
       </ScrollView>
     );
   }
@@ -343,13 +341,6 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: COLORS.mutedText,
     textAlign: "center",
-  },
-
-  loadingText: {
-    marginTop: 16,
-    fontSize: 15,
-    fontWeight: "700",
-    color: COLORS.mutedText,
   },
 
   label: {

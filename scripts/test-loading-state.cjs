@@ -6,9 +6,13 @@ const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
 const ts = require('typescript');
-const source = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/components/LoadingState.tsx'), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
-}).outputText;
+function componentSource(name) {
+  return ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/components', name + '.tsx'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+  }).outputText;
+}
+const source = componentSource('LoadingState');
+const mascotSource = componentSource('CluRaccoonTransition');
 const nodes = node => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props?.children)];
 const text = node => node == null || typeof node === 'boolean' ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.props?.children);
 function harness(component = 'LoadingSkeleton', props = { variant: 'courses', label: 'Loading courses' }, options = {}) {
@@ -36,16 +40,23 @@ function harness(component = 'LoadingSkeleton', props = { variant: 'courses', la
   }
   const appState = { currentState: 'appState' in options ? options.appState : 'active', addEventListener(name, fn) { return { remove: listen(listeners, name, fn) }; } };
   const modules = {
-    react: React, '@expo/vector-icons': { Ionicons: 'Icon' }, '@react-navigation/native': { NavigationContext: 'NavigationContext' },
+    react: React, 'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }), Fragment: 'Fragment' },
+    '@expo/vector-icons': { Ionicons: 'Icon' }, '@react-navigation/native': { NavigationContext: 'NavigationContext' },
+    '../assets/images/clu-raccoon.png': 'raccoon-image',
     '@/lib/motionPreference': { useMotionAllowed: () => allowed },
     'react-native': { AppState: appState, Platform: { OS: 'android' }, Easing: { linear: 'linear' }, StyleSheet: { create: value => value }, Text: 'Text', View: 'View',
-      Animated: { Value, View: 'AnimatedView', timing(value, config) { configs.push(config); return { value, config }; },
+      Animated: { Value, View: 'AnimatedView', Image: 'AnimatedImage', timing(value, config) { configs.push(config); return { value, config }; },
         loop(animation) { const loop = { animation, started: false, stopped: false, start() { this.started = true; }, stop() { this.stopped = true; } }; loops.push(loop); return loop; },
       },
     },
   };
-  const exports = {};
-  vm.runInNewContext(source, { exports, require(name) { assert.ok(name in modules, name); return modules[name]; } });
+  function evaluate(code) {
+    const exports = {};
+    vm.runInNewContext(code, { exports, require(name) { assert.ok(name in modules, name); return modules[name]; } });
+    return exports;
+  }
+  modules['@/components/CluRaccoonTransition'] = evaluate(mascotSource);
+  const exports = evaluate(source);
   function expand(node) {
     if (!node || typeof node !== 'object') return node;
     if (Array.isArray(node)) return node.map(expand);
@@ -98,6 +109,33 @@ test('unknown app state and reduced motion start static; startup buffers work ou
   h.reduce(true); assert.equal(h.activeLoops(), 0); assert.match(text(h.tree()), /Opening Clu/); h.close();
   const staticLoader = harness('LoadingNotice', { label: 'Refreshing courses' }, { allowed: false });
   assert.equal(staticLoader.activeLoops(), 0); assert.equal(staticLoader.values[0].value, 0.5); staticLoader.close();
+});
+test('the raccoon stays visible with reduced motion and shares the existing loading loop', () => {
+  for (const [component, props] of [
+    ['LoadingState', { title: 'Opening Clu' }],
+    ['LoadingSkeleton', { variant: 'reviews', label: 'Loading reviews' }],
+  ]) {
+    const h = harness(component, props, { allowed: false });
+    const image = () => h.nodes().find(node => node.props.source === 'raccoon-image');
+    assert.equal(image().props.accessible, false);
+    assert.equal(h.activeLoops(), 0);
+    assert.ok(h.nodes().some(n => n.props['aria-hidden'] && n.props.pointerEvents === 'none'));
+    h.reduce(false);
+    assert.equal(h.activeLoops(), 1);
+    const style = Object.assign({}, ...image().props.style);
+    const motions = style.transform.flatMap(Object.values);
+    assert.ok(motions.length > 0);
+    for (const motion of motions) {
+      assert.equal(motion.value, h.loops[0].animation.value);
+      assert.ok(new Set(motion.config.outputRange).size > 1, 'visible change of pose');
+    }
+    h.reduce(true);
+    assert.equal(h.activeLoops(), 0);
+    assert.ok(image());
+    assert.equal(text(h.tree()), props.title || props.label);
+    h.close();
+    assert.equal(h.listeners(), 0);
+  }
 });
 test('each variant exposes one honest loading status, no fake controls, data or percentage', () => {
   for (const variant of ['courses', 'requests', 'people', 'inbox', 'conversation', 'profile', 'reviews', 'points', 'interests', 'details']) {

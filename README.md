@@ -2,7 +2,7 @@
 
 Clu helps SFU students find classmates, review courses, message each other, and exchange campus help for points. It runs on Expo, React Native, TypeScript, and Supabase.
 
-**Android Preview · November 25, 2026.** The signed Clu APK supports in-place upgrades. The launcher, splash screen and account access passed Preview testing. The branded DM notification still needs a physical Android check. [Branding PR](https://github.com/Marchosias405/Clu/pull/35)
+**Preview testing · December 2, 2026.** The tester confirmed the Android, iPhone Safari and desktop browser checks for Preview revision `b12aeaf` passed, including delivery of a branded background DM on Android. The signed APK supports in-place upgrades. [Branding PR](https://github.com/Marchosias405/Clu/pull/35)
 
 ## 🛠️ Project milestones
 
@@ -42,10 +42,7 @@ The consolidated checklist has **31 of 33** confirmed passes. The later UI and p
 | **33 · Restore points once** | Delete and recreate a disposable account with the same email. The exact prior balance returns once, survives restart and sign-in, and earns no second welcome grant. |
 | **M6 · Sign-in and profile setup** | An unverified sign-in reaches verification recovery. The sign-in screen has no permanent verification shortcut, and the Continue and Delete account buttons on profile setup have visible space between them. |
 
-- **Clu branding checks 1, 2 and 4 passed in Preview.** The launcher shows the graduation badge. The splash screen, existing account and courses, and sign-out/sign-in flow passed.
-- **Android check 3 needs a retest.** The December 2 background DM produced no alert. Preview had no registered Android devices when checked. In the APK, open the bell → Push notifications, enable Allow push notifications and Direct messages, and connect this device. After it shows as connected, background Clu and have another account send a fresh DM. Check the icon and Clu label, then tap to open the conversation.
-- **Web pilot.** The tester confirmed the December 1 iPhone Safari and desktop browser checklists passed. The combined desktop navigation and course-add confirmation were requested after those checks.
-- **After the hosted rollout:** Check the Clu wording in a new notification and on the email verification and password-reset pages.
+- **After the hosted rollout** check the Clu wording on the email verification and password-reset pages.
 - **Later:** Run the multi-user notification pilot across accounts and devices. TalkBack testing is deferred. Group conversations and creator-made quests are also deferred.
 
 ## 🧪 Run the tester emulator on Windows

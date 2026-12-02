@@ -1,11 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
+import { LoadingState } from "@/components/LoadingState";
 import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,7 +22,6 @@ const COLORS = {
   primary: "#9B1C31",
   background: "#FFFFFF",
   textDark: "#2B2525",
-  mutedText: "#635C5C",
   errorBackground: "#FDECEE",
   errorText: "#8F1428",
 };
@@ -99,26 +98,12 @@ export default function AuthCallbackScreen() {
 
   return (
     <ScrollView nativeID="clu-auth-result-verification" style={styles.page} contentContainerStyle={[styles.screen, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
-      <View style={styles.brandIcon}>
-        <Ionicons
-          name={
-            errorMessage
-              ? "alert-outline"
-              : "shield-checkmark-outline"
-          }
-          size={36}
-          color="#FFFFFF"
-        />
-      </View>
-
-      <Text accessibilityRole="header" style={styles.title}>
-        {errorMessage
-          ? "Verification failed"
-          : "Verifying your email"}
-      </Text>
-
       {errorMessage ? (
         <>
+          <View style={styles.brandIcon}>
+            <Ionicons name="alert-outline" size={36} color="#FFFFFF" />
+          </View>
+          <Text accessibilityRole="header" style={styles.title}>Verification failed</Text>
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>
               {errorMessage}
@@ -138,18 +123,7 @@ export default function AuthCallbackScreen() {
           </Pressable>
         </>
       ) : (
-        <>
-          <ActivityIndicator
-            style={styles.activityIndicator}
-            size="large"
-            color={COLORS.primary}
-          />
-
-          <Text style={styles.subtitle}>
-            Please wait while Clu completes
-            authentication.
-          </Text>
-        </>
+        <LoadingState title="Verifying your email" />
       )}
     </ScrollView>
   );
@@ -180,18 +154,6 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     color: COLORS.textDark,
     textAlign: "center",
-  },
-
-  subtitle: {
-    marginTop: 18,
-    fontSize: 15,
-    lineHeight: 22,
-    color: COLORS.mutedText,
-    textAlign: "center",
-  },
-
-  activityIndicator: {
-    marginTop: 28,
   },
 
   errorBox: {
