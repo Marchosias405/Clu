@@ -58,6 +58,7 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
         with:
           node-version: '22'
@@ -87,8 +88,26 @@ jobs:
           test "$(cat "$RUNNER_TEMP/preview-db/supabase/.temp/project-ref")" = "$PREVIEW_REF"
           # Pilot fixes may already be live ahead of an older, reviewed main migration.
           "$cli" db push --linked --include-all --dry-run --workdir "$RUNNER_TEMP/preview-db"
+      - name: Select the Android APK source
+        id: source
+        run: |
+          parent=$(git rev-parse "$TESTED_SHA^1")
+          receipt=.github/preview-apk.json
+          changed=$(git diff --name-only "$parent" "$TESTED_SHA" -- "$receipt")
+          if [[ -n "$changed" ]]; then
+            test "$(jq -er '.sha' "$receipt")" = "$parent"
+            git diff --exit-code "$parent" "$TESTED_SHA" -- . \
+              ":(exclude)$receipt" ':(exclude).github/workflows/deploy-preview.yml' ':(exclude)docs/preview-deployment.md'
+            mkdir -p "$RUNNER_TEMP/apk-receipt"
+            cp "$receipt" "$RUNNER_TEMP/apk-receipt/build.json"
+            echo "sha=$parent" >> "$GITHUB_OUTPUT"
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=$TESTED_SHA" >> "$GITHUB_OUTPUT"
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Restore this workflow run's previous Android build receipt
-        if: github.run_attempt > 1
+        if: steps.source.outputs.reuse == 'false' && github.run_attempt > 1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -102,12 +121,13 @@ jobs:
             fi
           done
       - name: Submit or resume this workflow's signed Preview APK
+        if: steps.source.outputs.reuse == 'false'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           mkdir -p "$RUNNER_TEMP/apk-receipt"
           node scripts/release/preview-apk.cjs submit "$RUNNER_TEMP/apk-receipt/build.json"
-      - name: Save the submitted build ID before waiting
+      - name: Save the selected build ID before waiting
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: preview-apk-${{ github.run_id }}-${{ github.run_attempt }}
@@ -117,6 +137,7 @@ jobs:
         id: apk
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          TESTED_SHA: ${{ steps.source.outputs.sha }}
         run: node scripts/release/preview-apk.cjs wait "$RUNNER_TEMP/apk-receipt/build.json"
       - name: Confirm main still points at this release
         env:
@@ -135,6 +156,7 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           APK_PAGE: ${{ steps.apk.outputs.url }}
+          APK_SHA: ${{ steps.source.outputs.sha }}
         run: |
           eas env:exec preview 'node scripts/release/preview.cjs smoke' --non-interactive
-          printf 'Preview ready for commit `%s`. [Install the Android APK](%s)\n' "$TESTED_SHA" "$APK_PAGE" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Preview deployed at `%s`. [Install the Android APK](%s) built from `%s`.\n' "$TESTED_SHA" "$APK_PAGE" "$APK_SHA" >> "$GITHUB_STEP_SUMMARY"

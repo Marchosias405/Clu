@@ -29,6 +29,8 @@ alias used in password-recovery emails.
 
 ## What gets released
 
+To verify CD with an already signed APK, update `.github/preview-apk.json` in a pull request with the EAS build ID and its full source SHA. The APK must come from the immediately preceding `main` commit. The release may change only that receipt, the Preview workflow and this guide. GitHub checks the source and Expo build metadata, skips build submission and publishes the same install link. A failed verification stops the run. Later commits that leave the receipt untouched follow the regular build process.
+
 - Preview is pinned to `udbijakeasbvoycjyghe`. A dry run checks the migration history in an isolated work directory before requesting an APK. The deployment skips seed data and role imports. Ten historical retention and signup-policy migrations have separate rollout checkpoints. Their exact filenames are listed in [preview.cjs](../scripts/release/preview.cjs). Review the rollout and dry run before changing that list.
 - Functions are `account-deletion`, `android-push` and `email-verified`, using the JWT settings in `supabase/config.toml`. Existing schedules, dashboard Auth configuration, worker secrets and the separately hosted password-reset page have their own rollout procedures.
 - If the run fails partway through, fix the cause and rerun the failed jobs while that commit is still current. Migration history preserves completed migrations. The APK step resumes the build ID saved by this workflow run. A missing receipt or an expired, failed, or canceled build requires a new submission. Functions can be deployed again. The install link is published in the run summary after the checks pass.
