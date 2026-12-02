@@ -4,7 +4,7 @@ import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "../../components/ScreenHeader";
@@ -181,6 +181,20 @@ function AddCourseScreen({ userId }: { userId: string }) {
     }
   };
 
+  const confirmAdd = (course: CourseCatalogItem) => {
+    if (!active.current || submitBusy.current || renderedSearchEpoch !== searchEpoch.current || joinedCourseIds.current.includes(course.id)) return;
+    const title = `Add ${course.code} to My Courses?`;
+    const details = [course.title, course.term.displayName, courseDetailsLabel(course)].filter(Boolean).join(" · ");
+    if (Platform.OS === "web") {
+      if (window.confirm(`${title}\n\n${details}`)) void addCourse(course);
+    } else {
+      Alert.alert(title, details, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Add course", onPress: () => void addCourse(course) },
+      ], { cancelable: true });
+    }
+  };
+
   return (
     <CoursePage nativeID="clu-course-page-catalog" style={styles.screen}>
       <ScreenHeader rowID="clu-course-header-catalog">
@@ -249,7 +263,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
                     accessibilityLabel={membership ? `Already added: ${details}` : `Add ${details}`}
                     accessibilityState={{ disabled: !!membership || isSubmitting, busy: adding }}
                     style={[styles.addCourseButton, !!membership && styles.addedButton, isSubmitting && styles.disabledButton]}
-                    disabled={!!membership || isSubmitting} onPress={() => void addCourse(course)}>
+                    disabled={!!membership || isSubmitting} onPress={() => confirmAdd(course)}>
                     {adding ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Text style={[styles.addCourseButtonText, !!membership && styles.addedButtonText]}>
                       {membership ? "Already added" : "Add course"}
                     </Text>}

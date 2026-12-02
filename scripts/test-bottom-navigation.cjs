@@ -19,6 +19,7 @@ function harness() {
   const state = { width: 320, fontScale: 1, bottom: 0, left: 0, right: 0, unread: 0, os: 'android' };
   let measured;
   const modules = {
+    '@/components/TabMasthead': { DesktopTabBar: 'DesktopTabBar' },
     '@/components/motion': require('./motion-test-mock.cjs'),
     react: { createElement, useState(initial) {
       measured ??= initial;

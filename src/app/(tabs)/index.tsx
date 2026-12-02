@@ -121,7 +121,7 @@ export default function HomeDashboardScreen() {
 
   return (
     <View nativeID="clu-home" style={styles.screen}>
-      <ScreenHeader>
+      <ScreenHeader tab="index">
         <View nativeID="clu-home-masthead" style={styles.masthead}>
           <Text style={styles.brandText}>Clu</Text>
           <NotificationBell />

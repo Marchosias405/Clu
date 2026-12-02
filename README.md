@@ -43,7 +43,8 @@ The consolidated checklist has **31 of 33** confirmed passes. The later UI and p
 | **M6 · Sign-in and profile setup** | An unverified sign-in reaches verification recovery. The sign-in screen has no permanent verification shortcut, and the Continue and Delete account buttons on profile setup have visible space between them. |
 
 - **Clu branding checks 1, 2 and 4 passed in Preview.** The launcher shows the graduation badge. The splash screen, existing account and courses, and sign-out/sign-in flow passed.
-- **Check 3 is pending on a physical Android phone.** Put Clu in the background and have another account send a DM. Check the notification icon and Clu app label, then tap the notification to open the app.
+- **Android check 3 needs a retest.** The December 2 background DM produced no alert. Preview had no registered Android devices when checked. In the APK, open the bell → Push notifications, enable Allow push notifications and Direct messages, and connect this device. After it shows as connected, background Clu and have another account send a fresh DM. Check the icon and Clu label, then tap to open the conversation.
+- **Web pilot.** The tester confirmed the December 1 iPhone Safari and desktop browser checklists passed. The combined desktop navigation and course-add confirmation were requested after those checks.
 - **After the hosted rollout:** Check the Clu wording in a new notification and on the email verification and password-reset pages.
 - **Later:** Run the multi-user notification pilot across accounts and devices. TalkBack testing is deferred. Group conversations and creator-made quests are also deferred.
 

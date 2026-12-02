@@ -137,7 +137,7 @@ export default function RequestsFeedScreen() {
   return (
     <View style={styles.safeArea}>
       <View nativeID="clu-request-page-feed" style={styles.screen}>
-        <ScreenHeader rowID="clu-request-header-feed">
+        <ScreenHeader tab="requests" rowID="clu-request-header-feed">
           <Text style={styles.headerTitle}>Requests</Text>
 
           <NotificationBell />

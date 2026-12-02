@@ -1,0 +1,29 @@
+.clu-tab-masthead {
+  background: #9b1c31;
+  color: white;
+  font-family: system-ui, sans-serif;
+}
+.clu-tab-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: clamp(.75rem, 2vw, 2rem);
+  max-width: 72rem;
+  padding: 0 1.25rem;
+  margin: auto;
+}
+.clu-tab-brand { font-size: 1.4rem; font-weight: 900; }
+.clu-tab-row nav { min-width: 0; }
+.clu-tab-row [role="tablist"] { max-width: 48rem; width: 100%; margin: auto; }
+.clu-tab-row [aria-selected="true"] { box-shadow: inset 0 -3px white; }
+.clu-tab-row :focus-visible { outline: 2px solid white; outline-offset: -2px; }
+.clu-tab-actions[hidden] { display: none; }
+.clu-tab-actions [data-testid="inbox-compose-label"] { display: block; }
+.clu-tab-actions > div { padding-inline: 0; }
+.clu-tab-actions [id] { max-width: none; }
+.clu-tab-actions :is(#clu-home-masthead, #clu-course-header-mine, #clu-request-header-feed, #clu-mail-inbox-header, #clu-profile-header-own) {
+  width: auto; margin: 0; padding: 0;
+}
+.clu-tab-actions :is(#clu-home-masthead, #clu-course-header-mine, #clu-request-header-feed, #clu-mail-inbox-header, #clu-profile-header-own) > :first-child {
+  display: none;
+}

@@ -30,7 +30,18 @@ async function enroll(page, offering) {
   const add = offering ? page.getByRole('button', { name: 'Add ' + offering, exact: true })
     : page.getByRole('button', { name: /^Add [A-Z]+ [^,]+,/ }).first();
   const label = (await add.getAttribute('aria-label')).slice('Add '.length);
-  await add.click();
+  for (const confirm of [false, true]) {
+    const [prompt] = await Promise.all([
+      page.waitForEvent('dialog').then(async dialog => {
+        const message = dialog.message();
+        if (confirm) await dialog.accept(); else await dialog.dismiss();
+        return message;
+      }),
+      add.click(),
+    ]);
+    assert.ok(prompt.includes(label.split(',')[0]) && prompt.includes('My Courses?'));
+    if (!confirm) assert.ok(await add.isEnabled());
+  }
   await page.getByText('Course added to My Courses.', { exact: true }).waitFor();
   return label;
 }

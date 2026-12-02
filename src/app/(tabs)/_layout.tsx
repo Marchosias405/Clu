@@ -1,4 +1,5 @@
 import { MotionSelection } from '@/components/motion';
+import { DesktopTabBar } from '@/components/TabMasthead';
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import React, { useState } from "react";
@@ -33,13 +34,14 @@ export default function TabLayout() {
   return (
     <Tabs
       initialRouteName="index"
+      tabBar={desktop ? props => <DesktopTabBar {...props} /> : undefined}
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: COLORS.primary,
-        tabBarInactiveTintColor: COLORS.inactiveGray,
+        tabBarActiveTintColor: desktop ? "#FFFFFF" : COLORS.primary,
+        tabBarInactiveTintColor: desktop ? "#F9E6EA" : COLORS.inactiveGray,
         tabBarPosition: desktop ? "top" : "bottom",
         tabBarLabelPosition: desktop ? "beside-icon" : "below-icon",
-        tabBarActiveBackgroundColor: desktop ? "#F8ECEE" : undefined,
+        tabBarActiveBackgroundColor: desktop ? "#741427" : undefined,
         tabBarAllowFontScaling: true,
         tabBarLabel: ({ color, children }) => (
           desktop ? <Text allowFontScaling style={{ color, marginStart: 8, fontSize: 15, fontWeight: "700" }}>
@@ -65,9 +67,8 @@ export default function TabLayout() {
         },
         tabBarStyle: desktop ? {
           height: 64,
-          backgroundColor: COLORS.cardWhite,
-          borderBottomColor: COLORS.border,
-          borderBottomWidth: 1,
+          backgroundColor: COLORS.primary,
+          borderBottomWidth: 0,
           paddingTop: 8,
           paddingBottom: 8,
         } : {

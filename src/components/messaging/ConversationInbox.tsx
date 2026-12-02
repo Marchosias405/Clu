@@ -95,7 +95,7 @@ function AccountInbox({ userId, selectedId }: InboxProps & { userId: string }) {
   const emptyText = available.length ? 'No conversations match this view.' : 'No conversations yet. Message a classmate, contact a request’s poster, or reply to a helper from their offer.';
 
   return <MessagingPage nativeID={selectedId ? 'clu-mail-sidebar' : 'clu-mail-inbox'} style={styles.screen}>
-    <ScreenHeader rowID={selectedId ? 'clu-mail-sidebar-header' : 'clu-mail-inbox-header'}>
+    <ScreenHeader tab={selectedId ? undefined : 'messages'} rowID={selectedId ? 'clu-mail-sidebar-header' : 'clu-mail-inbox-header'}>
       <Text style={styles.title}>Messages</Text>
       <View style={styles.headerActions}>
         {GROUP_MESSAGING_ENABLED && <Pressable accessibilityRole="button" accessibilityLabel="Create course group" style={styles.headerButton}

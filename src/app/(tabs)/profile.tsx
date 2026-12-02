@@ -118,7 +118,7 @@ export default function ProfileScreen() {
   return (
     <View style={styles.safeArea}>
       <View style={styles.screen}>
-        <ScreenHeader rowID="clu-profile-header-own">
+        <ScreenHeader tab="profile" rowID="clu-profile-header-own">
           <Text style={styles.headerTitle}>Profile</Text>
 
           <Pressable

@@ -42,12 +42,20 @@ function Preferences({ userId }: { userId: string }) {
   }, []);
   const reload = useCallback(() => run(() => loadPushSettings(userId)), [run, userId]);
   useEffect(() => { active.current = true; void reload(); return () => { active.current = false; }; }, [reload]);
-  const connect = () => run(async () => {
-    if (settings?.registered) return savePushDevice(userId, null);
+  const registerDevice = async () => {
     const token = await androidPushToken(true);
     if (!active.current) throw new Error('Screen closed');
     if (!token) { setDenied(true); return loadPushSettings(userId); }
     return savePushDevice(userId, token);
+  };
+  const connect = () => run(() => settings?.registered ? savePushDevice(userId, null) : registerDevice());
+  const changePreference = (key: PushPreference, enabled: boolean) => run(async () => {
+    const saved = await savePushPreference(userId, key, enabled);
+    if (active.current && Platform.OS === 'android' && key === 'push_enabled' && enabled && !saved.registered) {
+      setSettings(saved);
+      return registerDevice();
+    }
+    return saved;
   });
   return <NotificationPage nativeID="clu-notification-preferences" style={styles.page}>
     <ScreenHeader rowID="clu-push-header">
@@ -68,7 +76,7 @@ function Preferences({ userId }: { userId: string }) {
           {labels.map(([key, label]) => <View key={key} nativeID={`clu-push-option-${key}`} style={styles.row}>
             <Text style={styles.label}>{label}</Text>
             <Switch accessibilityLabel={label} value={settings[key]} disabled={busy || (key !== 'push_enabled' && !settings.push_enabled)}
-              onValueChange={enabled => void run(() => savePushPreference(userId, key, enabled))}
+              onValueChange={enabled => void changePreference(key, enabled)}
               trackColor={switchTrack} />
           </View>)}
           {Platform.OS === 'android' && <View style={styles.device}>

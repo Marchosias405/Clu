@@ -240,7 +240,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
   return (
     <View style={styles.safeArea}>
       <CoursePage nativeID="clu-course-page-mine" style={styles.screen}>
-        <ScreenHeader rowID="clu-course-header-mine">
+        <ScreenHeader tab="courses" rowID="clu-course-header-mine">
           <Text style={styles.headerTitle}>Courses</Text>
 
           <View style={styles.headerActions}>
