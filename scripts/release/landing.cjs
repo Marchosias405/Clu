@@ -23,8 +23,7 @@ fs.cpSync(path.join(source, 'assets'), path.join(assetsRoot, 'assets'), { recurs
 for (const asset of ['landing.css', 'landing.js']) fs.copyFileSync(path.join(source, asset), path.join(assetsRoot, asset));
 
 const footer = `<footer class="frame foot"><span>Clu for SFU students. An independent student project.</span>
-  <details><summary>Photo credits</summary>
-  <p><a href="https://commons.wikimedia.org/wiki/File:Academic_Quadrangle_@_SFU_Campus_@_Burnaby_(7816227366).jpg">Academic Quadrangle</a> by Guilhem Vellut (<a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>). Resized and cropped for display.</p></details></footer>`;
+  <small class="photo-credit">Photo by <a href="https://commons.wikimedia.org/wiki/File:Academic_Quadrangle_@_SFU_Campus_@_Burnaby_(7816227366).jpg" aria-label="Academic Quadrangle photo by Guilhem Vellut">Guilhem Vellut</a> (<a href="https://creativecommons.org/licenses/by/2.0/" rel="license">CC BY 2.0</a>, cropped and resized).</small></footer>`;
 
 function page({ route, title, description, body }) {
   const canonical = origin + route;

@@ -15,7 +15,7 @@ h1,h2,h3,p,figure,ul {margin:0}
 h1,h2,h3 {line-height:1.04;letter-spacing:-.048em;overflow-wrap:break-word}
 em {font:italic 400 1.03em/.98 var(--serif);letter-spacing:-.047em;color:var(--red)}
 a {color:inherit;text-underline-offset:.23em}
-a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible {outline:3px solid var(--red);outline-offset:4px}
+a:focus-visible,button:focus-visible,input:focus-visible {outline:3px solid var(--red);outline-offset:4px}
 .access :focus-visible {outline-color:var(--white)}
 img {display:block;max-width:100%}
 .skip {position:absolute;left:.6rem;top:-5rem;z-index:5;padding:.55rem;background:var(--white)}
@@ -78,8 +78,9 @@ h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
 .access-actions {display:flex;align-items:center;flex-direction:column;gap:.75rem;min-width:14rem}
 .light {background:var(--white);color:var(--deep)}.light:hover {background:var(--pink)}
 .store-note {font-size:.9rem;color:var(--white)}
-.foot {display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding-block:1.6rem;font-size:.875rem;color:var(--muted)}
-.foot details {max-width:38rem}.foot summary {cursor:pointer;text-decoration:underline;text-underline-offset:.2em}.foot details p {margin-top:.4rem}
+.foot {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.35rem 1.5rem;padding-block:1.25rem;font-size:.875rem;color:var(--muted)}
+.photo-credit {font-size:.8125rem;text-wrap:pretty}
+.photo-credit a {white-space:nowrap;text-decoration-thickness:1px}
 .guide {padding-block:clamp(3rem,7vw,7rem);max-width:54rem}.guide .back {display:inline-block;margin-bottom:2.5rem}
 .guide h1 {font-size:clamp(2.7rem,6vw,5rem)}.guide h1 em {display:block}
 .guide p {max-width:58ch;margin:1.3rem 0}.guide h2 {font-size:2rem;margin:2.8rem 0 1rem}.guide ul {padding-left:1.4em;max-width:58ch}
