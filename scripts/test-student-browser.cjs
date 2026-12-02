@@ -150,9 +150,14 @@ async function checkHomeRetry(page, code) {
 }
 
 async function targetFits(page, control, name) {
-  await control.scrollIntoViewIfNeeded();
-  const box = await control.boundingBox();
-  assert.ok(box && box.width >= 48 && box.height >= 48, name + ' has a 48px target');
+  // The profile header can remount as navigation settles. Scroll and measure
+  // the same attached element in one browser task.
+  const box = await control.evaluate(element => {
+    element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const { x, width, height } = element.getBoundingClientRect();
+    return { x, width, height };
+  });
+  assert.ok(box.width >= 48 && box.height >= 48, name + ' has a 48px target');
   assert.ok(box.x >= -1 && box.x + box.width <= 321, name + ' fits at 320px');
 }
 
