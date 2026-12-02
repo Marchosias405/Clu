@@ -232,7 +232,15 @@ async function main() {
     pass('failed evidence loading hides private content and recovers through explicit retry');
 
     grant(mod, false);
-    await page.getByText('Moderation access required', { exact: true }).waitFor({ timeout: 45000 });
+    const denied = page.getByText('Moderation access required', { exact: true });
+    const unverified = page.getByText('Unable to verify access', { exact: true });
+    // A rejected detail request can hide evidence before the next role poll.
+    await denied.or(unverified).waitFor({ timeout: 45000 });
+    assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);
+    if (await unverified.isVisible()) {
+      await page.getByRole('button', { name: 'Retry access', exact: true }).click();
+    }
+    await denied.waitFor();
     assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);
     await profile(page, origin); assert.equal(await page.getByRole('button', { name: 'Review reports', exact: true }).count(), 0);
     grant(mod); await openRoute(page, origin + '/moderation/' + own.report_id);
