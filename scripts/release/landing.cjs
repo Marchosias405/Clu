@@ -24,8 +24,7 @@ for (const asset of ['landing.css', 'landing.js']) fs.copyFileSync(path.join(sou
 
 const footer = `<footer class="frame foot"><span>Clu for SFU students. An independent student project.</span>
   <details><summary>Photo credits</summary>
-  <p><a href="https://commons.wikimedia.org/wiki/File:Academic_Quadrangle_@_SFU_Campus_@_Burnaby_(7816227366).jpg">Academic Quadrangle</a> by Guilhem Vellut (<a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>).</p>
-  <p><a href="https://commons.wikimedia.org/wiki/File:Simon_Fraser_University-Surrey_Campus_interior_2024.jpg">Surrey campus interior</a> by Canmenwalker (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Both photographs resized and cropped for display.</p></details></footer>`;
+  <p><a href="https://commons.wikimedia.org/wiki/File:Academic_Quadrangle_@_SFU_Campus_@_Burnaby_(7816227366).jpg">Academic Quadrangle</a> by Guilhem Vellut (<a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>). Resized and cropped for display.</p></details></footer>`;
 
 function page({ route, title, description, body }) {
   const canonical = origin + route;
@@ -44,7 +43,7 @@ function page({ route, title, description, body }) {
 <meta name="theme-color" content="#faf8f1">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Clu"><meta property="og:locale" content="en_CA">
 <meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${canonical}">
-<meta property="og:image" content="${origin}/assets/clu-social.jpg"><meta property="og:image:alt" content="Clu for SFU students and the Academic Quadrangle on the Burnaby campus"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="${origin}/assets/clu-social.jpg"><meta property="og:image:alt" content="Clu’s reading raccoon beside the Academic Quadrangle at SFU"><meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/landing.css">
 <script type="application/ld+json">${JSON.stringify(schema).replaceAll('<','\\u003c')}</script>
@@ -61,7 +60,7 @@ const home = fs.readFileSync(path.join(source, 'index.html'), 'utf8')
   .replace('{{androidAccess}}', playIsLive
     ? `<a class="store-note" href="${playUrl}">Get Clu on Google Play</a>`
     : '<span class="store-note">Google Play release pending</span>');
-page({ route: '/', title: 'Clu | SFU Course Reviews & Classmates', description: 'Explore SFU course reviews on Clu. Compare workload and difficulty, share your experience, and meet classmates at Simon Fraser University. Open Clu on the web.', body: home });
+page({ route: '/', title: 'Clu | SFU Course Reviews, Classmates & Campus Requests', description: 'Explore SFU course reviews, meet classmates who share your interests, and exchange help through campus requests. Preview all three features and open Clu on the web.', body: home });
 for (const course of courses) {
   const [subject, number] = course.code.toLowerCase().split(' ');
   const official = 'https://www.sfu.ca/students/calendar/2026/fall/courses/' + subject + '/' + number + '.html';

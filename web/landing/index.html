@@ -1,39 +1,82 @@
 <header class="mast frame">
   <a class="brand" href="/" aria-label="Clu home"><img src="/assets/clu.png" alt="" width="44" height="44"><span>Clu</span></a>
-  <nav aria-label="Main navigation"><a href="#course-reviews">Course reviews</a><a href="#classmates">Find classmates</a></nav>
+  <nav aria-label="Main navigation"><a href="#course-reviews">Course reviews</a><a href="#classmates">Find classmates</a><a href="#requests">Campus requests</a></nav>
   <a class="utility" href="https://clu--pilot.expo.app/">Open web app</a>
 </header>
 <main id="main">
   <section class="hero frame" aria-labelledby="intro">
     <div class="hero-copy">
       <h1 id="intro">What’s that <br>course <em>really like?</em></h1>
-      <p>SFU course reviews from students who’ve taken the class. Get a feel for the workload, the difficulty, and whether they’d recommend it.</p>
-      <a class="button primary" href="https://clu--pilot.expo.app/courses/review-directory">Browse course reviews</a>
+      <p>Read SFU course reviews from students who’ve taken the class. Then find someone to study with, or lend a hand on campus.</p>
+      <div class="hero-actions"><a class="button primary" href="https://clu--pilot.expo.app/courses/review-directory">Browse course reviews</a><a class="text-link" href="#course-reviews">Preview the app</a></div>
     </div>
-    <div class="art"><figure class="print">
-      <img class="campus" src="/assets/burnaby.webp" alt="The reflecting pool and concrete walkways at SFU’s Academic Quadrangle" width="1400" height="1050" fetchpriority="high">
-      <figcaption><span>Academic Quadrangle</span><span>Burnaby, BC</span></figcaption>
-    </figure></div>
+    <div class="art">
+      <figure class="print">
+        <img class="campus" src="/assets/burnaby.webp" alt="The reflecting pool at SFU’s Academic Quadrangle" width="1400" height="1050" fetchpriority="high">
+        <figcaption>Academic Quadrangle</figcaption>
+      </figure>
+      <img class="hero-raccoon" src="/assets/reading-raccoon.webp" alt="Clu’s red-scarfed raccoon curled up with a book" width="357" height="357">
+    </div>
   </section>
-  <section class="course-section" id="course-reviews" aria-labelledby="course-heading">
-    <div class="frame course-layout">
-      <div>
+
+  <section class="course-section feature" id="course-reviews" aria-labelledby="course-heading">
+    <div class="frame feature-layout">
+      <div class="feature-copy">
+        <img class="spot" src="/assets/courses-raccoon.webp" alt="" width="92" height="92" loading="lazy">
         <h2 id="course-heading">SFU course reviews</h2>
-        <p>Course outlines tell you what’s on the syllabus. Clu adds the student perspective. Pick a course guide, or enter a course code to open its reviews in the web app.</p>
+        <p>See how heavy the workload felt, which grades students reported, and what they’d do differently. Reviews are anonymous.</p>
         <form class="lookup" action="https://clu--pilot.expo.app/courses/reviews" method="get">
           <label for="course">Jump to a course</label>
           <div><input id="course" type="text" name="code" placeholder="e.g. CMPT 120" pattern="[A-Za-z]{2,5} *[0-9]{3}[A-Za-z]?" title="Enter a course code such as CMPT 120" required maxlength="18" autocapitalize="characters" autocomplete="off" spellcheck="false"><button type="submit">Go</button></div>
         </form>
+        <h3 class="index-title">Course guides</h3>
+        <ul class="course-index">{{courseLinks}}</ul>
       </div>
-      <ul class="course-index">{{courseLinks}}</ul>
+      <figure class="screen">
+        <figcaption>Course Reviews <span>Example review data</span></figcaption>
+        <div class="screen-mat"><picture>
+          <source media="(max-width: 640px)" srcset="/assets/reviews-small.webp" width="720" height="1750">
+          <img src="/assets/reviews-wide.webp" alt="The CMPT 120 course review screen shows difficulty, workload, recommendations, and a bar chart of student-reported grades." width="1088" height="1504" loading="lazy">
+        </picture></div>
+      </figure>
     </div>
   </section>
-  <section class="friends frame" id="classmates" aria-labelledby="friends-heading">
-    <figure><img src="/assets/surrey.webp" alt="Students walking through the high atrium at SFU’s Surrey campus" width="960" height="720" loading="lazy"><figcaption>Surrey campus</figcaption></figure>
-    <div><h2 id="friends-heading">Find a friend<br><em>in your class.</em></h2>
-      <p>Add a course you’re taking to see classmates who’ve chosen to be discoverable. Visit a profile, find a shared interest, and send the first message.</p>
-      <a class="text-link" href="https://clu--pilot.expo.app/courses">Find my classmates</a>
+
+  <section class="people-section feature" id="classmates" aria-labelledby="friends-heading">
+    <div class="frame feature-layout">
+      <div class="feature-copy">
+        <img class="spot" src="/assets/home-raccoon.webp" alt="" width="92" height="92" loading="lazy">
+        <h2 id="friends-heading">Find a friend<br><em>in your class.</em></h2>
+        <p>Add your course to find classmates who share your interests. A familiar face from lecture or a shared love of photography can be a reason to say hi.</p>
+        <a class="button secondary" href="https://clu--pilot.expo.app/courses">Find my classmates</a>
+      </div>
+      <figure class="screen">
+        <figcaption>Classmates <span>Fictional student profiles</span></figcaption>
+        <div class="screen-mat"><picture>
+          <source media="(max-width: 640px)" srcset="/assets/classmates-small.webp" width="720" height="1800">
+          <img src="/assets/classmates-wide.webp" alt="The CMPT 120 class roster shows Mira Lin’s major, year, and shared interests, with options to view her profile or send a message." width="1088" height="1532" loading="lazy">
+        </picture></div>
+      </figure>
     </div>
   </section>
-  <section class="access" id="get-clu"><div class="frame access-inner"><div><h2>Take Clu to class.</h2><p>Sign in from your phone or laptop to read reviews and meet classmates.</p></div><div class="access-actions"><a class="button light" href="https://clu--pilot.expo.app/">Use Clu on the web</a>{{androidAccess}}</div></div></section>
+
+  <section class="requests-section feature" id="requests" aria-labelledby="requests-heading">
+    <div class="frame feature-layout">
+      <div class="feature-copy">
+        <img class="spot" src="/assets/requests-raccoon.webp" alt="" width="92" height="92" loading="lazy">
+        <h2 id="requests-heading">A little help<br><em>on campus.</em></h2>
+        <p>Need a second pair of eyes on a Python loop, or a hand picking up club supplies? Post a campus request with points, or offer to help another student.</p>
+        <a class="button secondary" href="https://clu--pilot.expo.app/requests">Browse campus requests</a>
+      </div>
+      <figure class="screen">
+        <figcaption>Campus requests <span>Fictional postings</span></figcaption>
+        <div class="screen-mat"><picture>
+          <source media="(max-width: 640px)" srcset="/assets/requests-small.webp" width="720" height="1844">
+          <img src="/assets/requests-wide.webp" alt="Clu’s campus requests feed shows a 15-point Python study request and a 10-point poster-paper pickup, with category filters." width="1088" height="1844" loading="lazy">
+        </picture></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="access" id="get-clu"><div class="frame access-inner"><div><h2>Take Clu to class.</h2><p>Sign in from your phone or laptop to find your course, your classmates, and a little campus help.</p></div><div class="access-actions"><a class="button light" href="https://clu--pilot.expo.app/">Use Clu on the web</a>{{androidAccess}}</div></div></section>
 </main>
