@@ -1,5 +1,5 @@
-import { LoadingSkeleton } from '@/components/LoadingState';
 import { TabRaccoon } from '@/components/TabRaccoon';
+import { LoadingSkeleton } from '@/components/LoadingState';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -96,6 +96,7 @@ function AccountInbox({ userId, selectedId }: InboxProps & { userId: string }) {
   const emptyText = available.length ? 'No conversations match this view.' : 'No conversations yet. Message a classmate, contact a request’s poster, or reply to a helper from their offer.';
 
   return <MessagingPage nativeID={selectedId ? 'clu-mail-sidebar' : 'clu-mail-inbox'} style={styles.screen}>
+    {!selectedId && <TabRaccoon scene="messages" />}
     <ScreenHeader tab={selectedId ? undefined : 'messages'} rowID={selectedId ? 'clu-mail-sidebar-header' : 'clu-mail-inbox-header'}>
       <Text style={styles.title}>Messages</Text>
       <View style={styles.headerActions}>
@@ -117,10 +118,6 @@ function AccountInbox({ userId, selectedId }: InboxProps & { userId: string }) {
       keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={state.loading && state.loaded} onRefresh={refreshInbox} tintColor={COLORS.primary} />}
       ListHeaderComponent={<>
-        {!selectedId && <View style={styles.inboxHeading}>
-          <Text accessibilityRole="header" aria-level={1} style={styles.inboxTitle}>Conversations</Text>
-          <TabRaccoon scene="messages" />
-        </View>}
         <View testID="inbox-tools">
           <View style={styles.search}>
             <Ionicons name="search" size={20} color={COLORS.muted} />
@@ -193,8 +190,6 @@ function AccountInbox({ userId, selectedId }: InboxProps & { userId: string }) {
 }
 
 const styles = StyleSheet.create({
-  inboxHeading: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  inboxTitle: { flex: 1, minWidth: 0, color: COLORS.text, fontSize: 24, fontWeight: '900' },
   screen: { flex: 1, backgroundColor: 'white' }, title: { flex: 1, minWidth: 0, color: 'white', fontWeight: '900', fontSize: 20 },
   headerActions: { flexDirection: 'row', alignItems: 'center' },
   desktopLabel: { display: 'none', color: 'white', fontSize: 14, fontWeight: '700' },

@@ -7,6 +7,8 @@
     --profile-rule: #ded6d5;
     background: #f7f5f3;
   }
+  #clu-profile-page-own { background-color: #f7f5f3; }
+  #clu-profile-scroll-own { background-color: transparent; }
 
   [id^="clu-profile-header-"] {
     width: 100%;
@@ -74,6 +76,10 @@
   #clu-profile-identity {
     border-top: 3px solid #9b1c31;
     background-color: #fffafb;
+  }
+
+  #clu-profile-scroll-own :is(.clu-profile-overview, .clu-profile-account) > div {
+    background-color: rgb(255 255 255 / 40%);
   }
 
   #clu-profile-scroll-settings > div, #clu-profile-scroll-onboarding > div {

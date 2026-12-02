@@ -12,6 +12,18 @@
   }
 
   #clu-mail-inbox { background-color: var(--clu-mail-canvas); }
+  /* Paint the inbox paper beneath its stationary artwork and scrolling list. */
+  #clu-mail-inbox::before {
+    content: "";
+    position: absolute;
+    inset: clamp(1rem, 3vh, 2rem) 0;
+    width: calc(100% - 3rem);
+    max-width: 68rem;
+    margin-inline: auto;
+    border-radius: 1rem;
+    background-color: var(--clu-mail-paper);
+    pointer-events: none;
+  }
   #clu-mail-inbox-header, #clu-mail-inbox [data-testid="conversation-list"] {
     width: calc(100% - 3rem);
     max-width: 68rem;
@@ -28,7 +40,7 @@
     margin-block: clamp(1rem, 3vh, 2rem);
     border: 1px solid var(--clu-mail-rule);
     border-radius: 1rem;
-    background: var(--clu-mail-paper);
+    background: transparent;
   }
   #clu-mail-inbox [data-testid="conversation-list"] > div {
     padding: clamp(1.25rem, 2.5vw, 2rem);

@@ -49,7 +49,7 @@ function harness(component = 'LoadingSkeleton', props = { variant: 'courses', la
     '../assets/images/clu-raccoon.png': 'raccoon-image',
     '@/lib/motionPreference': { useMotionAllowed: () => allowed },
     './TabRaccoonArt': { TabRaccoonArt: 'RaccoonArt' },
-    'react-native': { AppState: appState, Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 390 }), Easing: { linear: 'linear' }, StyleSheet: { create: value => value }, Text: 'Text', View: 'View',
+    'react-native': { AppState: appState, Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 390, height: 844 }), Easing: { linear: 'linear' }, StyleSheet: { create: value => value }, Text: 'Text', View: 'View',
       Animated: { Value, View: 'AnimatedView', Image: 'AnimatedImage', timing(value, config) { configs.push(config); return { value, config }; },
         loop(animation) { const loop = { animation, started: false, stopped: false, start() { this.started = true; }, stop() { this.stopped = true; } }; loops.push(loop); return loop; },
       },
@@ -104,6 +104,9 @@ test('each tab keeps its decorative pose when the route loses focus or motion is
     assert.equal(pose().phase.initial, 0, 'each loop must restart before the gesture begins');
     assert.equal(h.tree().props['aria-hidden'], true);
     assert.equal(h.tree().props.pointerEvents, 'none');
+    assert.equal(h.tree().props.style.position, 'absolute');
+    assert.ok(h.tree().props.style.opacity > 0 && h.tree().props.style.opacity < 0.25);
+    assert.ok(pose().size > 0 && pose().size <= 390);
     assert.equal(h.activeLoops(), 1);
     h.focus(false); assert.equal(h.activeLoops(), 0);
     h.focus(true); assert.equal(h.activeLoops(), 1);

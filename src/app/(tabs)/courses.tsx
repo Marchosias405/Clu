@@ -1,5 +1,5 @@
-import { LoadingSkeleton, LoadingNotice } from '@/components/LoadingState';
 import { TabRaccoon } from '@/components/TabRaccoon';
+import { LoadingSkeleton, LoadingNotice } from '@/components/LoadingState';
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter, type Href } from "expo-router";
@@ -241,6 +241,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
   return (
     <View style={styles.safeArea}>
       <CoursePage nativeID="clu-course-page-mine" style={styles.screen}>
+        <TabRaccoon scene="courses" />
         <ScreenHeader tab="courses" rowID="clu-course-header-mine">
           <Text style={styles.headerTitle}>Courses</Text>
 
@@ -273,19 +274,6 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.sectionHeader}>
-            <View style={styles.termHeading}>
-              <Text accessibilityRole="header" aria-level={1} style={styles.sectionTitle}>
-                {selectedFilter === "current"
-                  ? currentTermLabel
-                  : selectedFilter === "upcoming" ? "Upcoming Courses" : "Previous Courses"}
-              </Text>
-              <Text style={styles.currentText}>
-                {selectedFilter === "current" ? "Current" : selectedFilter === "upcoming" ? "Upcoming" : "Past"}
-              </Text>
-            </View>
-            <TabRaccoon scene="courses" />
-          </View>
           <View nativeID="clu-course-tools">
             <Pressable accessibilityRole="button" accessibilityLabel="Browse course reviews"
               nativeID="clu-course-browse" style={styles.directoryLink} onPress={() => router.push("/courses/review-directory" as Href)}>
@@ -410,6 +398,20 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
           )}
           {(courses.length > 0 || (!isLoading && !errorMessage)) && (
             <>
+              <View style={styles.sectionHeader}>
+                <Text accessibilityRole="header" aria-level={1} style={styles.sectionTitle}>
+                  {selectedFilter === "current"
+                    ? currentTermLabel
+                    : selectedFilter === "upcoming" ? "Upcoming Courses" : "Previous Courses"}
+                </Text>
+
+                <Text style={styles.currentText}>
+                  {selectedFilter === "current"
+                    ? "Current"
+                    : selectedFilter === "upcoming" ? "Upcoming" : "Past"}
+                </Text>
+              </View>
+
               {selectedFilter === "upcoming" && <Text style={styles.upcomingNote}>
                 Your courses are saved for the upcoming term. Classmates become available when the term starts.
               </Text>}
@@ -670,13 +672,12 @@ const styles = StyleSheet.create({
 
   sectionHeader: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: 14,
   },
-
-  termHeading: { flex: 1, minWidth: 0, gap: 4 },
 
   sectionTitle: {
     fontSize: 23,

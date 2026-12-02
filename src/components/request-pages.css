@@ -32,13 +32,6 @@
     padding-bottom: 6.5rem;
   }
 
-  #clu-request-feed-mode {
-    grid-column: 1 / -1;
-    justify-content: space-between;
-    margin-bottom: 0;
-    border-bottom: 1px solid var(--request-rule);
-  }
-
   .clu-request-filters, .clu-request-results,
   .clu-request-form-main, .clu-request-form-aside,
   .clu-request-summary, .clu-request-actions {
