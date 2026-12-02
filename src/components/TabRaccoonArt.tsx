@@ -53,7 +53,9 @@ export function TabRaccoonArt({ scene, phase, size }: {
   const pose = poses[scene];
   const rotate = phase.interpolate({ inputRange: beats, outputRange: pose.angles.map(angle => `${angle}deg`) });
   const translateY = phase.interpolate({ inputRange: beats, outputRange: pose.lift.map(y => y * size / 160) });
-  const transformOrigin = `${pose.pivot[0] / 160 * 100}% ${pose.pivot[1] / 160 * 100}%`;
+  const [pivotX, pivotY] = pose.pivot;
+  // Use layout points so Android doesn't misread fractional percentages and rotate around a distant joint.
+  const transformOrigin = [pivotX * size / 160, pivotY * size / 160, 0];
 
   return (
     <View pointerEvents="none" accessible={false} aria-hidden importantForAccessibility="no-hide-descendants"
