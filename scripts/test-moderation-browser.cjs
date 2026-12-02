@@ -125,19 +125,29 @@ async function main() {
     await page.getByText('No reviewing reports available to your account.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
     const queueEndpoint = '**/rest/v1/rpc/list_moderation_reports';
-    let queueOnline = false;
-    const simulateQueue = route => queueOnline ? route.continue() : route.abort('connectionfailed');
+    // Exercise recovery from a service error without disconnecting the browser.
+    // The next request can succeed only after Chrome activates the Retry button.
+    await page.evaluate(() => {
+      const activate = event => {
+        if (event.target.closest('button')?.textContent.trim() === 'Retry reports') {
+          document.documentElement.dataset.queueRetry = 'yes';
+          document.removeEventListener('click', activate, true);
+        }
+      };
+      document.addEventListener('click', activate, true);
+    });
+    const simulateQueue = async route => {
+      if (await page.evaluate(() => document.documentElement.dataset.queueRetry === 'yes')) return route.continue();
+      return route.fulfill({ status: 400, contentType: 'application/json',
+        body: JSON.stringify({ code: 'CC_TEST_UNAVAILABLE', message: 'Temporary fixture service error' }) });
+    };
     await page.route(queueEndpoint, simulateQueue);
     try {
       await page.getByRole('button', { name: 'New', exact: true }).click();
       const retryQueue = page.getByRole('button', { name: 'Retry reports', exact: true });
-      await retryQueue.focus();
+      await retryQueue.waitFor();
       assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
-      queueOnline = true;
-      await Promise.all([
-        page.waitForResponse(response => new URL(response.url()).pathname === '/rest/v1/rpc/list_moderation_reports' && response.ok()),
-        retryQueue.press('Enter'),
-      ]);
+      await retryQueue.click();
       await page.getByRole('button', { name: 'Load more reports', exact: true }).waitFor();
     } finally { await page.unroute(queueEndpoint, simulateQueue); }
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 20);
@@ -227,6 +237,11 @@ async function main() {
     pass('live role revocation hides evidence and self-involved reports remain inaccessible');
   } catch (error) {
     console.error('Browser check failed:', error);
+    if (page) console.error('Fixture screen', await page.evaluate(() => ({
+      path: location.pathname.replace(/[0-9a-f-]{36}/g, '[id]'),
+      buttons: Array.from(document.querySelectorAll('button')).map(button => button.textContent.trim()).slice(0, 12),
+      errors: Array.from(document.querySelectorAll('[role="alert"]')).map(alert => alert.textContent.slice(0, 120)),
+    })).catch(() => 'unavailable'));
     if (page) await page.screenshot({ path: '.expo/moderation-failure.png' }).catch(() => undefined);
     throw error;
   } finally {
