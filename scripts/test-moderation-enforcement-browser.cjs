@@ -89,6 +89,7 @@ async function main() {
     assert.equal(await page.getByText('5/5',{exact:true}).count(),1);
     for(const label of ['Issue a warning','Suspend for 7 days','Hide course review'])await fits(page,page.getByRole('button',{name:label,exact:true}));
     pass('reported scores and current review appear; all admin actions fit a narrow screen');
+    await page.setViewportSize({width:1440,height:900});
     const reason='Please keep course reviews relevant and respectful.';
     async function prepare(kind,why){
       await page.getByRole('button',{name:kind,exact:true}).click();
@@ -140,6 +141,8 @@ async function main() {
     await studentPage.screenshot({path:'.expo/enforcement-suspension-check.png'});
     sql(`update safety_private.account_standing set suspended_until=now()-interval '1 second' where profile_id='${target.id}'`);
     await studentPage.getByRole('button',{name:'Check again',exact:true}).click();
+    // Wait for the inbox to remount before navigating through the app router.
+    await studentPage.getByRole('button',{name:'Push notification settings',exact:true}).waitFor();
     await openRoute(studentPage, origin);
     await studentPage.getByText('Hi, Target Fixture',{exact:true}).waitFor();
     assert.equal(await studentPage.getByRole('button',{name:'Acknowledge and continue',exact:true}).count(),0);
@@ -184,8 +187,7 @@ async function main() {
     await page.getByRole('button',{name:'Confirm admin action',exact:true}).click();
     await page.getByText('Action recorded.',{exact:true}).waitFor();
     await reloadSignedIn(studentPage, target.credentials); await studentPage.getByRole('button',{name:'Acknowledge and continue',exact:true}).click();
-    await studentPage.getByRole('tab', {name:'Home',exact:true}).waitFor();
-    await openRoute(studentPage, reviewUrl);
+    // Acknowledging the notice resumes the course review that was already open.
     await studentPage.getByRole('button',{name:/^Delete your .* review$/}).click();
     await studentPage.getByText('Delete this hidden review and start again? Moderators keep the original record.',{exact:true}).waitFor();
     await studentPage.getByRole('button',{name:'Delete review',exact:true}).click();
