@@ -173,6 +173,7 @@ function feedScreen() {
     },
   };
   const modules = {
+    '@/components/RequestLayout': { __esModule: true, default: "View" },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     react,
     'react-native': {
@@ -182,6 +183,7 @@ function feedScreen() {
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-router': { useRouter: () => ({ push() {} }), useFocusEffect: callback => { nextEffect = callback; } },
     '../../context/AuthContext': { useAuth: () => ({ user }) },
+    '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': 'ScreenHeader',
     '../../components/NotificationBell': 'NotificationBell',
     '../../lib/requests': {

@@ -14,7 +14,11 @@ function harness() {
   '@supabase/supabase-js':{createClient:()=>({auth:{signInWithPassword:async()=>({error:state.loginError,data:{user:{id:userId},session:{access_token:'fresh-fixture-token'}}}),signOut:async()=>{signouts++;return {};}}})},
  };
  mocks['./privateDrafts'] = { privateDrafts: { clearAccount: async () => {} } };
- mocks['./credentialStorage']={credentialStorage:mocks['@react-native-async-storage/async-storage']};
+ const store=mocks['@react-native-async-storage/async-storage'];
+ mocks['./credentialStorage']={credentialStorage:{...store,compareExchange:async(k,expected,value)=>{
+   if(await store.getItem(k)!==expected)return false;
+   if(value===null)await store.removeItem(k);else await store.setItem(k,value);return true;
+ }}};
  const code=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/lib/accountDeletion.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  vm.runInNewContext(code,{exports,require:name=>{assert.ok(name in mocks,name);return mocks[name];},crypto:crypto.webcrypto,Uint8Array,AbortSignal,AbortController,
   setTimeout:(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id),
@@ -49,7 +53,7 @@ function harness() {
  const targetKey=`campusclutch:report-draft:v1:${encodeURIComponent(backend)}:${other}:student:${userId}`;
  h.storage.set(requestKey,'own request');h.storage.set(targetKey,'other student reporting this user');
  await h.api.clearDeletedAccountDrafts(userId);assert.equal(h.storage.has(requestKey),false);assert.equal(h.storage.get(targetKey),'other student reporting this user');assert.equal(h.storage.has(ownKey),false);assert.equal(h.storage.get(otherKey),'other draft');assert.equal(h.storage.get('unrelated'),'value');
- await h.api.clearDeletionReceipt();assert.equal(await h.api.readDeletionReceipt(),null);
+ assert.equal(await h.api.clearDeletionReceipt({...saved,id:other}),false);await h.api.clearDeletionReceipt(saved);assert.equal(await h.api.readDeletionReceipt(),null);
  h=harness();saved=null;h.state.begin={accepted:false,blockers:['staff_access']};await assert.rejects(run,/admin handover/);assert.equal(rejected,true);assert.equal(h.storage.size,0);
  assert.equal(h.timers.size,0,'No pending timeout after blocker response');
  // Test each timeout with the same AbortSignal implementation bundled on Android.

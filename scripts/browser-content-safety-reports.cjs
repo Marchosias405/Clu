@@ -21,7 +21,7 @@ async function switchAccount(page, origin, account, name) {
   await openRoute(page, origin);
   await page.getByRole('tab', { name: 'Profile', exact: true }).click();
   await page.getByText('Log Out', { exact: true }).click();
-  await page.getByRole('textbox', { name: 'student@example.com', exact: true }).fill(account.email);
+  await page.getByRole('textbox', { name: 'Email address', exact: true }).fill(account.email);
   await page.getByPlaceholder('Enter your password').fill(account.password);
   await page.getByText('Sign In', { exact: true }).click();
   await page.getByText('Hi, ' + name, { exact: true }).waitFor();

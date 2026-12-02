@@ -1,0 +1,79 @@
+@media (min-width: 56rem) {
+  #clu-home {
+    --home-canvas: #f7f5f3;
+    --home-rule: #ded6d5;
+    --home-accent: #9b1c31;
+    --home-paper: #fff;
+    --home-width: 68rem;
+    background-color: var(--home-canvas);
+  }
+
+  #clu-home-masthead,
+  .clu-home-content {
+    box-sizing: border-box;
+    width: calc(100% - 1.5rem);
+    max-width: var(--home-width);
+    margin-inline: auto;
+  }
+
+  .clu-home-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+    align-items: start;
+    column-gap: clamp(1.75rem, 3vw, 3rem);
+    row-gap: 1.5rem;
+    padding-block: 1rem;
+  }
+
+  #clu-home-welcome {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 0 0 1.875rem;
+    border: 0;
+    border-bottom: 1px solid var(--home-rule);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  #clu-home-welcome h1 {
+    font-size: clamp(2rem, 3vw, 2.75rem);
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  #clu-home-courses,
+  #clu-home-requests {
+    min-width: 0;
+  }
+
+  #clu-home-courses h2,
+  #clu-home-requests h2 {
+    font-size: 1.375rem;
+    line-height: 1.25;
+  }
+
+  #clu-home-requests h2 {
+    display: flex;
+    align-items: center;
+    min-height: 3rem;
+  }
+
+  #clu-home :is(button, [role="button"]):focus-visible {
+    outline: 2px solid var(--home-accent);
+    outline-offset: 3px;
+  }
+
+  #clu-home-masthead :is(button, [role="button"]):focus-visible {
+    outline-color: var(--home-paper);
+  }
+
+  @media (hover: hover) {
+    #clu-home-course-list :is(button, [role="button"]):hover,
+    #clu-home-requests :is(button, [role="button"]):hover {
+      box-shadow: inset 0 0 0 1px var(--home-accent);
+    }
+  }
+
+}

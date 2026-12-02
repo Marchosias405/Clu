@@ -19,6 +19,15 @@ UPDATE public.profiles SET display_name='Message Tester '||right(id::text,1),maj
  onboarding_completed_at=clock_timestamp()
 WHERE id IN (SELECT pg_temp.uid(i) FROM generate_series(1,9) i WHERE i<>8);
 UPDATE public.profiles SET is_discoverable=false WHERE id=pg_temp.uid(4);
+INSERT INTO public.academic_terms(id,code,display_name,year,season,starts_on,ends_on,status)
+VALUES(pg_temp.uid(100),'2098-fall','Fall 2098',2098,'fall','2098-09-01','2098-12-31','current');
+INSERT INTO public.courses(id,code,title,term_id,campus_id,status)
+SELECT pg_temp.uid(i),'MSG 101','Message privacy fixture',pg_temp.uid(100),
+  (SELECT id FROM public.campuses WHERE slug=campus),'active'
+FROM (VALUES(101,'burnaby'),(102,'surrey')) AS campuses_to_test(i,campus);
+INSERT INTO public.course_memberships(course_id,profile_id,status)
+SELECT pg_temp.uid(offering),pg_temp.uid(student),'enrolled'
+FROM (VALUES(101,1),(102,3),(102,6),(102,7)) AS classmates(offering,student);
 DELETE FROM auth.users WHERE id=pg_temp.uid(9);
 CREATE FUNCTION pg_temp.login(i integer) RETURNS text LANGUAGE sql AS $$
  SELECT set_config('request.jwt.claim.sub',pg_temp.uid(i)::text,true);
@@ -66,8 +75,9 @@ SELECT is((SELECT count(*) FROM public.conversation_members WHERE conversation_i
 SELECT is((SELECT profile_id FROM public.conversation_members WHERE conversation_id=pg_temp.fixture('ab')),pg_temp.uid(1),'Peer read cursor is not visible in raw membership rows');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'other_profile_id',pg_temp.uid(2)::text,'Summary identifies the authorized other participant');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'other_display_name','Message Tester 2','Summary exposes counterpart display name');
+SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'can_open_peer_profile','true','Two discoverable peers can open each other’s profiles');
 SELECT is((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(public.get_conversation_summary(pg_temp.fixture('ab'))) k),
- ARRAY['blocked_by_me','created_at','id','interaction_blocked','last_activity_at','last_message_at','last_message_body','last_message_sequence','last_read_sequence','other_display_name','other_profile_deleted','other_profile_id','status','type','unread_count']::text[],
+ ARRAY['blocked_by_me','can_open_peer_profile','created_at','id','interaction_blocked','last_activity_at','last_message_at','last_message_body','last_message_sequence','last_read_sequence','other_display_name','other_profile_deleted','other_profile_id','status','type','unread_count']::text[],
  'Summary exposes the approved fields without peer read cursor, email or account metadata');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'type','direct','New conversation is direct');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'status','active','New conversation is active');
@@ -99,11 +109,23 @@ SELECT ok((SELECT user_low_id<user_high_id FROM public.direct_conversation_pairs
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.login(1);
 SELECT is(public.start_direct_conversation(pg_temp.uid(2)),pg_temp.fixture('ab'),'Existing direct relationship remains accessible after target becomes private');
-SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'other_display_name','Message Tester 2','Private counterpart still has an authorized conversation display name');
+SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'other_display_name',NULL,'An empty pre-existing DM conceals a newly private counterpart');
+SELECT throws_ok($$SELECT public.start_direct_conversation(pg_temp.uid(5))$$,'42501',NULL,'A private viewer cannot start a new generic DM with an unrelated student by ID');
+SELECT public.set_student_block(pg_temp.uid(3), true, 0);
+SELECT throws_ok($$SELECT public.start_direct_conversation(pg_temp.uid(3))$$,'42501',NULL,'A shared course cannot grant contact through a block');
+SELECT public.set_student_block(pg_temp.uid(3), false, 1);
 INSERT INTO fixtures VALUES('ac',public.start_direct_conversation(pg_temp.uid(3)));
+SELECT ok(pg_temp.fixture('ac') IS NOT NULL,'A private viewer can start a DM across campuses for the same course and term');
+SELECT is(public.get_conversation_summary(pg_temp.fixture('ac'))->>'other_display_name',NULL,'A private student opening a new DM does not reveal a discoverable peer');
+SELECT is((SELECT other_display_name FROM public.get_my_conversations() WHERE id=pg_temp.fixture('ac')),NULL,'The inbox applies the same masking to an empty thread');
+SELECT pg_temp.login(3);
+SELECT is(public.get_conversation_summary(pg_temp.fixture('ac'))->>'other_display_name',NULL,'Opening a DM does not introduce its private sender to the recipient');
+SELECT pg_temp.login(1);
 
 -- Retry keys belong to the sender across conversations and compare normalized text.
 INSERT INTO sent VALUES('first',public.send_conversation_message(pg_temp.fixture('ab'),pg_temp.client_id(1),'  Hello campus  '));
+SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'other_display_name','Message Tester 2','A confirmed send reveals the recipient name to the private sender');
+SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'can_open_peer_profile','false','A confirmed DM does not grant access to the full profile');
 SELECT is((SELECT value->>'body' FROM sent WHERE name='first'),'Hello campus','Message body is normalized before storage');
 SELECT is((SELECT value->>'sender_id' FROM sent WHERE name='first'),pg_temp.uid(1)::text,'Server binds the message to the caller');
 SELECT is((SELECT value->>'conversation_id' FROM sent WHERE name='first'),pg_temp.fixture('ab')::text,'Server binds the message to the authorized conversation');
@@ -113,11 +135,14 @@ SELECT is(public.send_conversation_message(pg_temp.fixture('ab'),pg_temp.client_
 SELECT throws_ok($$SELECT public.send_conversation_message(pg_temp.fixture('ab'),pg_temp.client_id(1),'Changed body')$$,'22023',NULL,'Retry key cannot replace the original text');
 SELECT throws_ok($$SELECT public.send_conversation_message(pg_temp.fixture('ac'),pg_temp.client_id(1),'Hello campus')$$,'22023',NULL,'Sender retry key cannot create a copy in a different conversation');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ac'))->>'last_message_sequence','0','Conflicting conversation retry leaves its sequence unchanged');
+SELECT is(public.get_conversation_summary(pg_temp.fixture('ac'))->>'other_display_name',NULL,'A rejected send cannot reveal the peer identity');
 SELECT is((SELECT count(*) FROM public.messages WHERE conversation_id=pg_temp.fixture('ab')),1::bigint,'Retries and conflicts leave one message');
 SELECT is((public.get_conversation_summary(pg_temp.fixture('ab'))->>'unread_count')::integer,0,'Own send never counts as unread');
 SELECT pg_temp.login(2);
 SELECT is((public.get_conversation_summary(pg_temp.fixture('ab'))->>'unread_count')::integer,1,'Incoming message increments only receiver unread count');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'last_message_body','Hello campus','Summary preview follows persisted latest message');
+SELECT is((SELECT other_display_name FROM public.get_my_conversations() WHERE id=pg_temp.fixture('ab')),'Message Tester 1','Recipient sees who actually contacted them in the inbox');
+SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'can_open_peer_profile','false','Recipient cannot use contact as a full-profile grant');
 INSERT INTO sent VALUES('reply',public.send_conversation_message(pg_temp.fixture('ab'),pg_temp.client_id(1),'Hello back'));
 SELECT is((SELECT value->>'sequence' FROM sent WHERE name='reply'),'2','Second participant send advances the same conversation sequence');
 SELECT is((SELECT value->>'sender_id' FROM sent WHERE name='reply'),pg_temp.uid(2)::text,'Two senders may reuse the same client UUID independently');

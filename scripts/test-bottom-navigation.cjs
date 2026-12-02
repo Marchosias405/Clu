@@ -16,9 +16,10 @@ const routes = ['index', 'courses', 'requests', 'messages', 'profile'];
 const names = ['Home', 'Courses', 'Requests', 'Messages', 'Profile'];
 
 function harness() {
-  const state = { width: 320, fontScale: 1, bottom: 0, left: 0, right: 0, unread: 0 };
+  const state = { width: 320, fontScale: 1, bottom: 0, left: 0, right: 0, unread: 0, os: 'android' };
   let measured;
   const modules = {
+    '@/components/TabMasthead': { DesktopTabBar: 'DesktopTabBar' },
     '@/components/motion': require('./motion-test-mock.cjs'),
     react: { createElement, useState(initial) {
       measured ??= initial;
@@ -26,7 +27,7 @@ function harness() {
     } },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-router': { Tabs: { Screen: 'Screen' } },
-    'react-native': { Text: 'Text', useWindowDimensions: () => state },
+    'react-native': { Text: 'Text', Platform: { get OS() { return state.os; } }, useWindowDimensions: () => state },
     'react-native-safe-area-context': { useSafeAreaInsets: () => state },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ unreadCount: state.unread }) },
   };
@@ -40,6 +41,22 @@ function harness() {
   }));
   return { state, render, labels };
 }
+
+test('wide browsers use a bounded top bar and retain all five tab links and the messages badge', () => {
+  const app = harness();
+  Object.assign(app.state, { os: 'web', width: 1440, unread: 3 });
+  const tree = app.render(), options = tree.props.screenOptions;
+  assert.equal(options.tabBarPosition, 'top');
+  assert.equal(options.tabBarLabelPosition, 'beside-icon');
+  assert.ok(options.tabBarStyle.height >= 44);
+  assert.equal(tree.props.children[0].props.options.tabBarButtonTestID, 'clu-tab-home');
+  assert.deepEqual(Array.from(tree.props.children, tab => tab.props.options.title), names);
+  assert.equal(tree.props.children[3].props.options.tabBarBadge, 3);
+  app.state.width = 895;
+  assert.equal(app.render().props.screenOptions.tabBarPosition, 'bottom');
+  Object.assign(app.state, { width: 1440, os: 'android' });
+  assert.equal(app.render().props.screenOptions.tabBarPosition, 'bottom');
+});
 
 test('all five destinations retain their full labels and native tab navigation', () => {
   const app = harness();

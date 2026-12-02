@@ -14,9 +14,12 @@ function harness(restored=null, options={}) {
  };
  const mocks={'@/components/LoadingState':require('./loading-test-mock.cjs'),react:React,'@expo/vector-icons':{Ionicons:'Icon'},'react-native':{StyleSheet:{create:s=>s},Pressable:'Pressable',Keyboard:{dismiss:()=>{dismissals++;}},ActivityIndicator:'Spinner',KeyboardAvoidingView:'Keyboard',Platform:{OS:'android'},ScrollView:'Scroll',Text:'Text',TextInput:'Input',View:'View'},
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:24,bottom:24})},
-  './AuthContext':{useAuth:()=>({user:options.signedOut?null:{id:options.otherUser?'other-user':'fixture-user',email:'fixture@example.test'},signOut:async()=>{calls.push('signout');return null;}})},
+  '../lib/supabase':{reconcileDeletedSession:async id=>{
+   if (!options.signedOut && id === (options.otherUser?'other-user':'fixture-user')) calls.push('signout');
+  }},
+  './AuthContext':{useAuth:()=>({retrySessionRestore:async()=>{},user:options.signedOut?null:{id:options.otherUser?'other-user':'fixture-user',email:'fixture@example.test'},signOut:async()=>{calls.push('signout');return null;}})},
   '../components/ModerationShell':{ModerationButton:'Button',moderationStyles:{}},
-  '../lib/accountDeletion':{readDeletionReceipt:async()=>{reads++;if(state.readError)throw Error('storage unavailable');return restored;},clearDeletionReceipt:async()=>{calls.push('clear');if(state.clearError)throw Error('storage unavailable');},clearDeletedAccountDrafts:async id=>{calls.push('drafts:'+id);},
+  '../lib/accountDeletion':{readDeletionReceipt:async()=>{reads++;if(state.readError)throw Error('storage unavailable');return restored;},clearDeletionReceipt:async()=>{calls.push('clear');if(state.clearError)throw Error('storage unavailable');return true;},clearDeletedAccountDrafts:async id=>{calls.push('drafts:'+id);},
    confirmAccountDeletion:async(id,email,password,existing,saved)=>{calls.push('confirm');if(state.blocked)throw Error('Finish or cancel accepted jobs before deleting your account.');saved(receipt);return receipt;},
    finishAccountDeletion:async()=>{calls.push('finish');return state.finish;},
   },
@@ -73,6 +76,14 @@ function harness(restored=null, options={}) {
    absent.state.clearError=false;absent.press('Remove saved receipt');await absent.settle();assert.match(absent.text(),/Normal app/);
    assert.deepEqual(absent.calls,['finish','finish','clear','clear'],'Discard clears only local receipt state');
  }
+ const changing={};const switched=harness(null,changing);await switched.settle();switched.open();
+ switched.fill('Account password','fixture');switched.fill('Type DELETE to confirm','DELETE');
+ changing.otherUser=true;await switched.settle();assert.match(switched.text(),/Normal app/);
+ switched.open();assert.ok(switched.button('Permanently delete account').props.disabled);
+ const delayed={};const completing=harness(h.receipt,delayed);await completing.settle();
+ let finish;completing.state.finish=new Promise(resolve=>{finish=resolve;});
+ completing.press('Check deletion status');delayed.otherUser=true;await completing.settle();
+ finish('complete');await completing.settle();assert.equal(completing.calls.includes('signout'),false);
  const failedRead=harness(null,{readError:true});await failedRead.settle();
  assert.match(failedRead.text(),/Unable to open Clu/);assert.match(failedRead.text(),/Unable to load your saved account deletion/);
  assert.ok(!nodes(failedRead.tree()).some(n=>n.type==='LoadingState'));assert.ok(failedRead.button('Retry'));

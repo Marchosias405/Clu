@@ -228,8 +228,13 @@ export function createMessageThread(userId: string, conversationId: string, deps
       await mutateStorage(current => current.pending?.clientMessageId === pending.clientMessageId ? { ...EMPTY } : current);
       if (state.pending?.clientMessageId === pending.clientMessageId) {
         emit({ pending: null, draft: '', messages: merged(state.messages, [row]), sendError: '', storageError: '' });
-        // Receipt availability must not hold the composer after a confirmed send.
-        void refreshReceipts(focus);
+        // A committed first DM unlocks the counterpart's name even if the
+        // sender's own Realtime event arrives late or the connection is offline.
+        if (active && epoch === focus && state.summary?.type === 'direct' && !state.summary.other_display_name) {
+          invalidate();
+        } else {
+          void refreshReceipts(focus);
+        }
       }
     } catch (error) {
       emit(persisted ? { sendError: deps.errorText(error) } : { storageError: STORAGE_ERROR });
@@ -268,6 +273,13 @@ export function createMessageThread(userId: string, conversationId: string, deps
     }
   }
 
+  function invalidate() {
+    if (!active) return;
+    // Queue one catch-up refresh behind an in-flight load.
+    invalidated = true;
+    if (!state.loading && !state.loadingOlder) void refresh();
+  }
+
   return {
     getSnapshot: () => state,
     subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
@@ -278,13 +290,7 @@ export function createMessageThread(userId: string, conversationId: string, deps
       if (value) { void restore(); void refresh(); }
       else { queuedRead = null; emit({ loading: false, loadingOlder: false }); }
     },
-    invalidate() {
-      if (!active) return;
-      // Keep one catch-up refresh behind any in-flight load; manual refresh taps
-      // retain their existing behavior and never enqueue extra work.
-      invalidated = true;
-      if (!state.loading && !state.loadingOlder) void refresh();
-    },
+    invalidate,
     refresh, loadOlder, setDraft, send, observe, discardPending,
     retryStorage: async () => {
       if (!active) return;

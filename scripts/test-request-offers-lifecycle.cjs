@@ -88,6 +88,7 @@ function harness() {
   }
   const exports = {};
   const modules = {
+    '@/components/RequestLayout': { __esModule: true, default: "View" },
     react,
     'react-native': { Platform: { OS: 'android' }, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', Text: 'Text', TextInput: 'TextInput', View: 'View',
       StyleSheet: { create: value => value }, Alert: { alert: (title, message, buttons) => alerts.push({ title, message, buttons }) } },

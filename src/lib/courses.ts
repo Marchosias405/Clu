@@ -60,6 +60,8 @@ type CourseMembershipRow = {
 type CourseClassmateRow = {
   profile_id: string;
   display_name: string;
+  can_view_profile: boolean;
+  interests: string[] | null;
   major: string | null;
   year_of_study: number | null;
   campus_id: string | null;
@@ -153,17 +155,20 @@ function mapCourse(
 function mapClassmate(
   row: CourseClassmateRow
 ): CourseClassmate {
+  const canViewProfile = row.can_view_profile === true;
   return {
     profileId: row.profile_id,
-    displayName: row.display_name,
+    canViewProfile,
+    displayName: canViewProfile ? row.display_name : "Classmate",
+    interests: row.interests ?? [],
     major: row.major,
     yearOfStudy: row.year_of_study,
-    campusId: row.campus_id,
-    campusDisplayName: row.campus_display_name,
-    avatarPath: row.avatar_path,
+    campusId: canViewProfile ? row.campus_id : null,
+    campusDisplayName: canViewProfile ? row.campus_display_name : null,
+    avatarPath: canViewProfile ? row.avatar_path : null,
     sharedInterests: row.shared_interests ?? [],
     sharedInterestCount: row.shared_interest_count,
-    sameCampus: row.same_campus,
+    sameCampus: canViewProfile && row.same_campus,
   };
 }
 

@@ -215,3 +215,42 @@ test('invalid session data and missing encryption keys fail closed', async () =>
   await m.setSession({ ...session(bob), user: { id: alice } });
   await assert.rejects(m.forAccount(alice).getItem(dm(alice)), /session has ended/);
 });
+
+test('moderation retries retain the operation ID after upgrade and refresh, then clear on sign-out', async () => {
+  const keys = [
+    'moderation-decision:v1:' + encodeURIComponent(project),
+    'moderation-appeal:v1:' + encodeURIComponent(project),
+    ...['student', 'request', 'course_review'].map(target =>
+      'moderation-enforcement:v1:' + encodeURIComponent(project + '/direct/' + target)),
+    'moderation-enforcement:v1:' + encodeURIComponent(project),
+  ].map(prefix => 'campusclutch:' + prefix + ':' + alice + ':target');
+  for (const web of [false, true]) {
+    const { disk, local, open } = device(web);
+    const encrypted = new Map();
+    const browserOperations = {
+      getAllKeys: async () => [...encrypted.keys()], getItem: async k => encrypted.get(k) ?? null,
+      setItem: async (k,v) => encrypted.set(k,v), removeItem: async k => encrypted.delete(k),
+    };
+    function start() {
+      if (!web) return open();
+      const api = load('privateDrafts', { '@react-native-async-storage/async-storage':local,
+        'base64-js':require('base64-js'), 'react-native':{Platform:{OS:'web'}},
+        './credentialStorage':{}, './env':{env:{supabaseUrl:project}} });
+      return api.createPrivateDrafts(project, local, null, browserOperations);
+    }
+    const sessionA = session(alice);
+    disk.set('campusclutch:draft-upgrade:v1:' + encodeURIComponent(project), 'complete');
+    for (const k of keys) disk.set(k, 'pending-operation-123');
+    await start().setSession(sessionA, true);
+    const manager = start();
+    await manager.setSession(sessionA, true);
+    for (const k of keys) {
+      assert.equal(disk.has(k), false);
+      assert.equal(await manager.forAccount(alice).getItem(k), 'pending-operation-123');
+    }
+    await manager.setSession(null);
+    await manager.setSession(session(alice));
+    for (const k of keys) assert.equal(await manager.forAccount(alice).getItem(k), null);
+    assert.equal(encrypted.size, 0);
+  }
+});

@@ -1,12 +1,31 @@
-# 🎓 Clu
+# Clu for SFU students
 
-Clu helps SFU students find classmates, review courses, message each other, and exchange campus help for points. It runs on Expo, React Native, TypeScript, and Supabase.
+<img align="right" src="web/landing/assets/home-raccoon.webp" width="96" alt="Clu’s red-scarf raccoon waving hello">
 
-**Android Preview · November 25, 2026.** The signed Clu APK supports in-place upgrades. The launcher, splash screen and account access passed Preview testing. The branded DM notification still needs a physical Android check. [Branding PR](https://github.com/Marchosias405/Clu/pull/35)
+See what a course is like before enrolling. Clu brings student-written reviews, classmates and campus requests into one app. Android and the web pilot share accounts, messages and points through Supabase.
+
+[Explore the project](https://clu.expo.app/) · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory) · [Open the web pilot](https://clu--pilot.expo.app/)
+
+## Inside Clu
+
+| Course reviews | Find classmates | Campus requests |
+| --- | --- | --- |
+| <img src="web/landing/assets/reviews-small.webp" width="220" alt="Course review with workload, difficulty and a grade distribution chart"> | <img src="web/landing/assets/classmates-small.webp" width="220" alt="Class roster with fictional student profiles and interests"> | <img src="web/landing/assets/requests-small.webp" width="220" alt="Campus help requests with categories and point rewards"> |
+| Compare student-reported grades and review counts. | Meet students in the same class and choose what to share. | Offer help, complete a request and earn points. |
+
+Screens show sample reviews, profiles and postings.
+
+## Recent improvements
+
+- **Points and referrals.** Open **Profile → Your points** for six months of dated transactions and a shareable invite. A verified student earns 50 points once a new student uses their invite and verifies their email. Re-registering the same verified email earns no second reward.
+- **Web and Android.** Desktop screens use the extra width across courses, requests, conversations, profiles, notifications and moderation. Shared links survive sign-in and Back works after a refresh. Each main tab has its own animated raccoon pose, with reduced-motion support.
+- **Privacy and release checks.** Classmate discovery respects reciprocal profile visibility. Preview builds are tied to the tested commit, public build settings are checked before bundling, and private account operations enforce account access on the server.
+
+<img src="docs/images/clu-referral-banner.png" width="680" alt="Clu’s raccoon holding a 50 points banner beside the invitation to bring a friend">
 
 ## 🛠️ Project milestones
 
-Clu began as a five-tab prototype with sample data. These milestones track its development into a multi-user Android Preview.
+Clu began as a five-tab prototype with sample data. These milestones track its development into a shared Android and web Preview built with Expo, React Native, TypeScript and Postgres.
 
 | Phase | What we built and verified |
 | --- | --- |
@@ -28,7 +47,7 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 
 ## 🚧 Remaining before launch
 
-- **Preview rollout.** Complete the automated release and deploy the branded notices and account-recovery pages. The earlier cloud build reached Expo’s free Android quota. Check the deployment token when the quota resets, then refresh the friend-testing branch after the phone check. [Deployment run](https://github.com/Marchosias405/Clu/actions/runs/45369404498) · [Release guide](docs/preview-deployment.md)
+- **Preview rollout.** The earlier Android, iPhone Safari and desktop checks passed on revision `b12aeaf`, including a background Android DM. The new invite and history flow passed a two-student browser test and the database suite passed 3,098 assertions locally. Physical-device confirmation of the new APK is pending. [Preview release workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) · [Release guide](docs/preview-deployment.md)
 - **Privacy and production readiness.** Retention holds and cleanup passed local tests, including preserving held evidence after account deletion. Deploy the schedules and deferred migrations, verify a hosted backup restore, enable SFU-only signup, and publish the operator name, privacy mailbox and final policies. Preview accepts other verified emails.
 - **Phases 16–17 · Store submission and operations (planned).** Finish production credentials and internal testing, submit the store listings and privacy disclosures, and set up crash monitoring, support and rollback procedures.
 
@@ -42,9 +61,7 @@ The consolidated checklist has **31 of 33** confirmed passes. The later UI and p
 | **33 · Restore points once** | Delete and recreate a disposable account with the same email. The exact prior balance returns once, survives restart and sign-in, and earns no second welcome grant. |
 | **M6 · Sign-in and profile setup** | An unverified sign-in reaches verification recovery. The sign-in screen has no permanent verification shortcut, and the Continue and Delete account buttons on profile setup have visible space between them. |
 
-- **Clu branding checks 1, 2 and 4 passed in Preview.** The launcher shows the graduation badge. The splash screen, existing account and courses, and sign-out/sign-in flow passed.
-- **Check 3 is pending on a physical Android phone.** Put Clu in the background and have another account send a DM. Check the notification icon and Clu app label, then tap the notification to open the app.
-- **After the hosted rollout:** Check the Clu wording in a new notification and on the email verification and password-reset pages.
+- **After the hosted rollout** check the Clu wording on the email verification and password-reset pages.
 - **Later:** Run the multi-user notification pilot across accounts and devices. TalkBack testing is deferred. Group conversations and creator-made quests are also deferred.
 
 ## 🧪 Run the tester emulator on Windows

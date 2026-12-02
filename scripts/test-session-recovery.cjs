@@ -59,7 +59,7 @@ function provider() {
     '@/lib/privateDrafts': { privateDrafts: { setSession: async (session, restored) => { draftEvents.push({ session, restored }); } } },
     '@/lib/passwordRecovery': { sendPasswordRecoveryEmail: async () => null },
     '@/lib/env': { env: { supabaseUrl: 'https://preview.example.test' } },
-    '@/lib/supabase': { supabase: { auth: {
+    '@/lib/supabase': { onDeletedSession:()=>()=>{}, supabase: { auth: {
       getSession: () => new Promise((resolve, reject) => reads.push({ resolve, reject })),
       onAuthStateChange(callback) {
         authEvent = callback;
@@ -244,5 +244,8 @@ test('signup and resend use the public browser callback, independent of the emai
   assert.equal(app.resends[0].type, 'signup');
   assert.equal(app.signups[0].options.emailRedirectTo, 'https://preview.example.test/functions/v1/email-verified');
   assert.equal(app.resends[0].options.emailRedirectTo, app.signups[0].options.emailRedirectTo);
+  assert.equal(app.signups[0].options.data, undefined);
+  await app.render().signUp('referred@example.com', 'fixture-password', 'ABCD0123456789EF');
+  assert.equal(app.signups[1].options.data.clu_referral_code, 'ABCD0123456789EF');
   app.unmount();
 });

@@ -141,6 +141,11 @@ SELECT is((SELECT count(*) FROM public.points_ledger WHERE request_id=pg_temp.fi
 UPDATE public.profiles SET is_discoverable=true WHERE id=pg_temp.uid(2);
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.login(7);
+SELECT throws_ok($$SELECT public.get_profile_rating_summary(pg_temp.uid(2))$$,'42501',NULL,'A private viewer cannot read a discoverable student’s reliability outside a request');
+RESET ROLE;
+UPDATE public.profiles SET is_discoverable=true WHERE id=pg_temp.uid(7);
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.login(7);
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'rating_count')::integer,1,'Completed discoverable profile exposes only the aggregate');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'average_score')::numeric,5::numeric,'Discoverable summary reports the published average');
 SELECT is((SELECT count(*) FROM public.request_ratings WHERE request_id=pg_temp.fixture('main')),0::bigint,'Profile discovery does not expose raw request rating rows');

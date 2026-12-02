@@ -85,12 +85,39 @@ jobs:
           cli=./node_modules/.bin/supabase
           "$cli" link --project-ref "$PREVIEW_REF" --workdir "$RUNNER_TEMP/preview-db"
           test "$(cat "$RUNNER_TEMP/preview-db/supabase/.temp/project-ref")" = "$PREVIEW_REF"
-          "$cli" db push --linked --dry-run --workdir "$RUNNER_TEMP/preview-db"
-      - name: Build or reuse the signed Preview APK for this commit
+          # Pilot fixes may already be live ahead of an older, reviewed main migration.
+          "$cli" db push --linked --include-all --dry-run --workdir "$RUNNER_TEMP/preview-db"
+      - name: Restore this workflow run's previous Android build receipt
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.expired == false) | .name')
+          for ((attempt=GITHUB_RUN_ATTEMPT-1; attempt>=1; attempt--)); do
+            name="preview-apk-$GITHUB_RUN_ID-$attempt"
+            if grep -Fxq "$name" <<< "$names"; then
+              gh run download "$GITHUB_RUN_ID" --name "$name" --dir "$RUNNER_TEMP/apk-receipt"
+              test -s "$RUNNER_TEMP/apk-receipt/build.json"
+              break
+            fi
+          done
+      - name: Submit or resume this workflow's signed Preview APK
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk-receipt"
+          node scripts/release/preview-apk.cjs submit "$RUNNER_TEMP/apk-receipt/build.json"
+      - name: Save the submitted build ID before waiting
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: preview-apk-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apk-receipt/build.json
+          if-no-files-found: error
+      - name: Wait for the recorded Preview APK
         id: apk
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: node scripts/release/preview-apk.cjs
+        run: node scripts/release/preview-apk.cjs wait "$RUNNER_TEMP/apk-receipt/build.json"
       - name: Confirm main still points at this release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,7 +129,7 @@ jobs:
         run: |
           cli=./node_modules/.bin/supabase
           test "$(cat "$RUNNER_TEMP/preview-db/supabase/.temp/project-ref")" = "$PREVIEW_REF"
-          "$cli" db push --linked --yes --workdir "$RUNNER_TEMP/preview-db"
+          "$cli" db push --linked --include-all --yes --workdir "$RUNNER_TEMP/preview-db"
           "$cli" functions deploy account-deletion android-push email-verified --use-api --project-ref "$PREVIEW_REF"
       - name: Verify Preview and publish the install link
         env:

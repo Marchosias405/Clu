@@ -44,7 +44,7 @@ export default function AccountAppeals({ userId, onClose, active = true }: { use
     return () => { clearInterval(timer); subscription.remove(); cancelLoad(); };
   }, [active,load,cancelLoad]);
   const refresh = useCallback(() => { void load(); }, [load]);
-  return <ScrollView contentContainerStyle={[styles.content, { paddingTop: 56 }]}>
+  return <ScrollView nativeID="clu-profile-scroll-appeals" contentContainerStyle={[styles.content, { paddingTop: 56 }]}>
     <ModerationButton title="Back" onPress={onClose} />
     <Text style={styles.heading}>Account decisions & appeals</Text>
     <Text style={styles.body}>See account decisions or ask for a review.</Text>

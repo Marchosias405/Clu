@@ -14,7 +14,7 @@ import React, {
 } from "react";
 import { AppState } from "react-native";
 
-import { supabase } from "@/lib/supabase";
+import { onDeletedSession, supabase } from "@/lib/supabase";
 import { env } from "@/lib/env";
 import { privateDrafts } from "@/lib/privateDrafts";
 import { sendPasswordRecoveryEmail } from "@/lib/passwordRecovery";
@@ -39,7 +39,8 @@ type AuthContextValue = {
   ) => Promise<AuthError | null>;
   signUp: (
     email: string,
-    password: string
+    password: string,
+    referralCode?: string
   ) => Promise<SignUpResult>;
   resendVerification: (
     email: string
@@ -47,11 +48,6 @@ type AuthContextValue = {
   requestPasswordReset: (
     email: string
   ) => Promise<AuthError | null>;
-  updatePassword: (
-    password: string
-  ) => Promise<AuthError | null>;
-  beginPasswordRecovery: () => void;
-  endPasswordRecovery: () => void;
   signOut: () => Promise<AuthError | null>;
 };
 
@@ -66,8 +62,6 @@ function normalizeEmail(email: string) {
 // Signup confirmation must be readable on devices without the app or PKCE state.
 // Supabase verifies the email before redirecting; the app then uses password sign-in.
 const AUTH_CALLBACK_URL = `${env.supabaseUrl}/functions/v1/email-verified`;
-
-
 
 export function AuthProvider({
   children,
@@ -92,6 +86,7 @@ export function AuthProvider({
 
   const restoreSequence = useRef(0);
   const initialAuthRead = useRef(true);
+  const recoveryOwner = useRef<string | undefined>(undefined);
   const retrySessionRestore = useCallback(async () => {
     const sequence = ++restoreSequence.current;
     setIsRestoringSession(true);
@@ -107,6 +102,10 @@ export function AuthProvider({
     }
     if (sequence !== restoreSequence.current) return;
     if (!restoreError) {
+      if (recoveryOwner.current && recoveryOwner.current !== restoredSession?.user.id) {
+        recoveryOwner.current = undefined;
+        setIsPasswordRecovery(false);
+      }
       void privateDrafts.setSession(restoredSession, initialAuthRead.current).catch(() => undefined);
       initialAuthRead.current = false;
     }
@@ -118,6 +117,7 @@ export function AuthProvider({
   useEffect(() => {
     let isMounted = true;
     void retrySessionRestore();
+    const stopDeletionListener = onDeletedSession(() => { void retrySessionRestore(); });
 
     const updateAutoRefresh = (state: string) => {
       if (state === "active") {
@@ -147,10 +147,12 @@ export function AuthProvider({
         ++restoreSequence.current;
 
         if (event === "PASSWORD_RECOVERY") {
-          setIsPasswordRecovery(true);
+          recoveryOwner.current = nextSession?.user.id;
+          setIsPasswordRecovery(!!recoveryOwner.current);
         }
 
-        if (event === "SIGNED_OUT") {
+        if (event === "SIGNED_OUT" || (recoveryOwner.current && recoveryOwner.current !== nextSession?.user.id)) {
+          recoveryOwner.current = undefined;
           setIsPasswordRecovery(false);
         }
 
@@ -168,6 +170,7 @@ export function AuthProvider({
       isMounted = false;
       restoreSequence.current += 1;
       appStateSubscription.remove();
+      stopDeletionListener();
       authSubscription.unsubscribe();
       supabase.auth.stopAutoRefresh();
     };
@@ -193,7 +196,8 @@ export function AuthProvider({
   const signUp = useCallback(
     async (
       email: string,
-      password: string
+      password: string,
+      referralCode?: string
     ): Promise<SignUpResult> => {
       initialAuthRead.current = false;
       const { data, error } =
@@ -202,6 +206,7 @@ export function AuthProvider({
           password,
           options: {
             emailRedirectTo: AUTH_CALLBACK_URL,
+            ...(referralCode ? { data: { clu_referral_code: referralCode } } : {}),
           },
         });
 
@@ -237,32 +242,6 @@ export function AuthProvider({
     []
   );
 
-  const beginPasswordRecovery =
-    useCallback(() => {
-      setIsPasswordRecovery(true);
-    }, []);
-
-  const endPasswordRecovery =
-    useCallback(() => {
-      setIsPasswordRecovery(false);
-    }, []);
-
-  const updatePassword = useCallback(
-    async (password: string) => {
-      const { error } =
-        await supabase.auth.updateUser({
-          password,
-        });
-
-      if (!error) {
-        setIsPasswordRecovery(false);
-      }
-
-      return error;
-    },
-    []
-  );
-
   const signOut = useCallback(async () => {
     const previous = privateDrafts.sessionId;
     const { error } =
@@ -288,9 +267,6 @@ export function AuthProvider({
       signUp,
       resendVerification,
       requestPasswordReset,
-      updatePassword,
-      beginPasswordRecovery,
-      endPasswordRecovery,
       signOut,
     }),
     [
@@ -303,9 +279,6 @@ export function AuthProvider({
       signUp,
       resendVerification,
       requestPasswordReset,
-      updatePassword,
-      beginPasswordRecovery,
-      endPasswordRecovery,
       signOut,
     ]
   );

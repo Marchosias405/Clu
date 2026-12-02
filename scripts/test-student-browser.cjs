@@ -13,7 +13,7 @@ const { localClientConfig, createStudentFixture, cleanupStudentFixtures } = requ
 async function register(page, origin, credentials, name) {
   await page.goto(origin);
   await page.getByText('New to Clu? Create Account', { exact: true }).click();
-  await page.getByRole('textbox', { name: 'student@example.com', exact: true }).fill(credentials.email);
+  await page.getByRole('textbox', { name: 'Email address', exact: true }).fill(credentials.email);
   await page.getByPlaceholder('At least 8 characters').fill(credentials.password);
   await page.getByPlaceholder('Enter your password again').fill(credentials.password);
   await page.getByText('Create Account', { exact: true }).click();
@@ -30,12 +30,73 @@ async function enroll(page, offering) {
   const add = offering ? page.getByRole('button', { name: 'Add ' + offering, exact: true })
     : page.getByRole('button', { name: /^Add [A-Z]+ [^,]+,/ }).first();
   const label = (await add.getAttribute('aria-label')).slice('Add '.length);
-  await add.click();
+  for (const confirm of [false, true]) {
+    const [prompt] = await Promise.all([
+      page.waitForEvent('dialog').then(async dialog => {
+        const message = dialog.message();
+        if (confirm) await dialog.accept(); else await dialog.dismiss();
+        return message;
+      }),
+      add.click(),
+    ]);
+    assert.ok(prompt.includes(label.split(',')[0]) && prompt.includes('My Courses?'));
+    if (!confirm) assert.ok(await add.isEnabled());
+  }
   await page.getByText('Course added to My Courses.', { exact: true }).waitFor();
   return label;
 }
 
+async function checkConversationLayout(page, peerName) {
+  const original = page.viewportSize();
+  const inbox = page.getByRole('complementary', { name: 'Conversation inbox' });
+  const composer = page.getByLabel('Message text', { exact: true });
+  const initialDraft = await composer.inputValue();
+  try {
+    await composer.fill('Continue this conversation later');
+    for (const width of [896, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await inbox.getByRole('button', { name: peerName, exact: true }).waitFor();
+      const selected = inbox.locator('[aria-current="page"]');
+      assert.equal(await selected.getAttribute('aria-label'), peerName);
+      const rail = await inbox.boundingBox(), input = await composer.boundingBox();
+      assert.ok(input.x >= rail.x + rail.width && input.y + input.height <= 801);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await inbox.getByLabel('Search loaded conversations').fill('No matching conversation');
+    await inbox.getByText('No conversations match this view.').waitFor();
+    await inbox.getByRole('button', { name: 'Clear conversation search' }).click();
+    await page.setViewportSize(original);
+    await inbox.waitFor({ state: 'detached' });
+    assert.equal(await composer.inputValue(), 'Continue this conversation later');
+  } finally {
+    await page.setViewportSize(original);
+    await composer.fill(initialDraft);
+  }
+}
+
+async function checkHomeColumns(page, courseAction) {
+  const requests = page.getByRole('button', { name: 'Find a campus request', exact: true });
+  await courseAction.waitFor();
+  for (const width of [390, 768, 1024, 1366, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    const course = await courseAction.boundingBox();
+    const request = await requests.boundingBox();
+    assert.ok(course && request);
+    if (width < 896) {
+      assert.ok(request.y >= course.y + course.height, 'Courses precede requests on narrow screens');
+    } else {
+      assert.ok(request.x >= course.x + course.width, 'Requests sit beside current courses');
+      assert.ok(Math.abs(request.y - course.y) <= 2, 'First actions align across columns');
+      assert.ok(course.width > request.width, 'Courses get the wider column');
+      assert.ok(request.x + request.width - course.x <= 1100, 'Desktop content stays readable');
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await page.setViewportSize({ width: 320, height: 760 });
+}
+
 async function checkHomeLayout(page, name) {
+  await checkHomeColumns(page, page.getByRole('button', { name: 'Add a course', exact: true }));
   await page.setViewportSize({ width: 320, height: 760 });
   for (const label of ['View points', 'View all courses', 'Add a course', 'Find a campus request']) {
     const control = page.getByRole('button', { name: label, exact: true });
@@ -89,10 +150,39 @@ async function checkHomeRetry(page, code) {
 }
 
 async function targetFits(page, control, name) {
-  await control.scrollIntoViewIfNeeded();
-  const box = await control.boundingBox();
-  assert.ok(box && box.width >= 48 && box.height >= 48, name + ' has a 48px target');
-  assert.ok(box.x >= -1 && box.x + box.width <= 321, name + ' fits at 320px');
+  // Resizing replaces the desktop masthead with the mobile header. Re-resolve
+  // the control on each frame until the visible replacement fits the viewport.
+  const deadline = Date.now() + 5000;
+  let box;
+  do {
+    box = await control.evaluate(element => {
+      element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const { x, width, height } = element.getBoundingClientRect();
+      return { x, width, height };
+    });
+    if (box.width >= 48 && box.height >= 48 && box.x >= -1 && box.x + box.width <= 321) return;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+  } while (Date.now() < deadline);
+  assert.fail(name + ' must fit at 320px with a 48px target. Measured ' + JSON.stringify(box));
+}
+
+async function checkResponsivePair(page, first, second) {
+  const original = page.viewportSize();
+  try {
+    for (const width of [390, 896, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const [left, right] = await Promise.all([first.boundingBox(), second.boundingBox()]);
+      assert.ok(left && right, 'Both controls are visible');
+      if (width < 896) {
+        assert.ok(right.y >= left.y + left.height - 1, 'Content stacks on phones');
+      } else {
+        assert.ok(right.x >= left.x + left.width - 1, 'Content sits side by side on desktop');
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+  } finally {
+    await page.setViewportSize(original);
+  }
 }
 
 async function checkStudentScreens(page, origin, code) {
@@ -100,12 +190,16 @@ async function checkStudentScreens(page, origin, code) {
   await page.getByRole('tab', { name: 'Courses', exact: true }).click();
   const reviews = page.getByRole('button', { name: new RegExp('^Read reviews for ' + code + ',') });
   await reviews.waitFor();
+  await checkResponsivePair(page, page.getByRole('button', { name: 'Browse course reviews' }),
+    page.getByRole('textbox', { name: 'Search your courses' }));
   for (const control of [reviews, page.getByRole('button', { name: 'Find classmates in ' + code, exact: true }),
     page.getByRole('button', { name: 'Remove ' + code, exact: true }), page.getByRole('button', { name: 'Add a course', exact: true })]) {
     await targetFits(page, control, await control.getAttribute('aria-label'));
   }
   await reviews.click();
   await page.getByText('Reviews from all terms', { exact: true }).waitFor();
+  await checkResponsivePair(page, page.getByRole('heading', { name: 'At a glance' }),
+    page.getByTestId('grade-distribution'));
   const writeReview = page.getByRole('button', { name: 'Write a review', exact: true });
   await targetFits(page, writeReview, 'Write a review');
   await writeReview.click();
@@ -115,19 +209,74 @@ async function checkStudentScreens(page, origin, code) {
   await page.getByRole('button', { name: 'Back to courses', exact: true }).click();
   await page.getByRole('tab', { name: 'Profile', exact: true }).click();
   const edit = page.getByRole('button', { name: 'Edit profile', exact: true });
+  await checkResponsivePair(page, page.getByText('Your points', { exact: true }),
+    page.getByRole('heading', { name: 'Your account' }));
   await targetFits(page, edit, 'Edit profile');
   await edit.click();
   const major = page.getByRole('textbox', { name: 'Major (optional)', exact: true });
+  await checkResponsivePair(page, major, page.getByLabel('Search interests', { exact: true }));
   await major.fill('Computing Science and Interactive Arts');
+  const instagram = page.getByRole('textbox', { name: 'Instagram username', exact: true });
+  const sharing = page.getByRole('switch', { name: 'Show my Instagram', exact: true });
+  assert.ok(await sharing.isDisabled());
+  await instagram.fill('clu_fixture');
+  const sharingLabel = page.getByText('Show my Instagram', { exact: true });
+  await sharingLabel.scrollIntoViewIfNeeded();
+  const labelBox = await sharingLabel.boundingBox();
+  assert.ok(labelBox);
+  await page.mouse.click(labelBox.x + 5, labelBox.y + labelBox.height / 2);
+  assert.ok(await sharing.isChecked(), 'Clicking the visible label toggles profile sharing');
+  await instagram.fill('');
+  assert.ok(await sharing.isDisabled());
+  assert.equal(await sharing.isChecked(), false);
   await targetFits(page, page.getByRole('button', { name: 'Save Changes', exact: true }), 'Save profile');
   await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
   await page.getByText('Profile updated.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Back from Edit Profile', exact: true }).click();
   await edit.waitFor();
+  const direct = await page.context().newPage();
+  try {
+    const back = direct.getByRole('button', { name: 'Back from Edit Profile', exact: true });
+    const profile = direct.getByRole('button', { name: 'Edit profile', exact: true });
+    await direct.goto(origin + '/profile/settings');
+    await back.click();
+    await profile.waitFor();
+    await profile.click();
+    await back.waitFor();
+    await direct.reload();
+    await back.click();
+    await profile.waitFor();
+    assert.equal(new URL(direct.url()).pathname, '/profile');
+  } finally { await direct.close(); }
   await openRoute(page, origin + '/notification-preferences');
-  await page.getByRole('switch', { name: 'Allow push notifications', exact: true }).waitFor();
+  const pushSwitch = page.getByRole('switch', { name: 'Allow push notifications', exact: true });
+  await pushSwitch.waitFor();
+  await checkResponsivePair(page, page.getByRole('heading', { name: 'Alerts outside the app' }), pushSwitch);
   await targetFits(page, page.getByRole('button', { name: 'Back', exact: true }), 'Push settings Back');
   await openRoute(page, origin);
+}
+
+async function checkCourseReviewBack(page, origin) {
+  const search = page.getByRole('textbox', { name: 'Search by course code or title' });
+  const back = page.getByRole('button', { name: 'Back', exact: true });
+  await page.goto(origin + '/courses/review-directory');
+  await search.waitFor();
+  await checkResponsivePair(page, search, page.locator('#clu-directory-results'));
+  await back.click();
+  await page.getByRole('tab', { name: 'Home', selected: true }).waitFor();
+
+  await page.getByRole('tab', { name: 'Courses', exact: true }).click();
+  await page.getByRole('button', { name: 'Browse course reviews' }).click();
+  await search.fill('CMPT');
+  await back.click();
+  await page.getByRole('tab', { name: 'Courses', selected: true }).waitFor();
+
+  await page.goto(origin + '/courses/reviews?code=CMPT+120');
+  await page.getByRole('button', { name: 'Back to courses', exact: true }).click();
+  await search.waitFor();
+  await page.reload();
+  await back.click();
+  await page.getByRole('tab', { name: 'Home', selected: true }).waitFor();
 }
 
 async function run() {
@@ -174,16 +323,39 @@ async function run() {
 
     await poster.page.getByText('Profile', { exact: true }).last().click();
     await poster.page.getByText('Log Out', { exact: true }).click();
-    await poster.page.getByRole('textbox', { name: 'student@example.com', exact: true }).fill(accounts[0].email);
+    await poster.page.getByRole('textbox', { name: 'Email address', exact: true }).fill(accounts[0].email);
     await poster.page.getByPlaceholder('Enter your password').fill(accounts[0].password);
     await poster.page.getByText('Sign In', { exact: true }).click();
     await poster.page.getByText('Hi, ' + poster.name).waitFor();
+    const sessionKey = 'sb-' + new URL(backend.url).hostname.split('.')[0] + '-auth-token';
+    assert.equal(await poster.page.evaluate(async key => {
+      if (localStorage.getItem(key) || sessionStorage.getItem(key)) return false;
+      const db = await new Promise((resolve, reject) => {
+        const open = indexedDB.open('campusclutch-deletion-receipts');
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+      try {
+        const record = await new Promise((resolve, reject) => {
+          const read = db.transaction('receipts').objectStore('receipts').get(key);
+          read.onsuccess = () => resolve(read.result);
+          read.onerror = () => reject(read.error);
+        });
+        return record?.ciphertext instanceof ArrayBuffer && record.key instanceof CryptoKey && !record.key.extractable;
+      } finally { db.close(); }
+    }, sessionKey), true, 'Web login is persisted with a non-extractable encryption key');
     await reloadSignedIn(poster.page, accounts[0]);
     await poster.page.getByText('Hi, ' + poster.name).waitFor();
-    console.log('PASS a student signs out and signs in again after a browser reload');
+    console.log('PASS sign-out, fresh sign-in and session restoration on reload');
+
+    await checkCourseReviewBack(poster.page, origin);
+    console.log('PASS Back from direct and refreshed course search reaches Home, in-app search returns to Courses, and a direct review returns to search');
+    await require('./browser-back-navigation.cjs').checkDirectPageBack(poster.page.context(), origin);
+    console.log('PASS direct and refreshed course, student and request screens return to their tabs');
 
     const offering = await enroll(poster.page);
     await openRoute(poster.page, origin);
+    await checkHomeColumns(poster.page, poster.page.getByRole('button', { name: /View classmates$/ }).first());
     await checkHomeRetry(poster.page, offering.split(',')[0]);
     console.log('PASS Home retains current courses through failed refresh and reconnects with Retry');
     await checkStudentScreens(poster.page, origin, offering.split(',')[0]);
@@ -194,6 +366,29 @@ async function run() {
     await targetFits(helper.page, helper.page.getByLabel("View " + poster.name + "'s profile", { exact: true }), 'Classmate profile');
     await helper.page.getByLabel("View " + poster.name + "'s profile", { exact: true }).click();
     await helper.page.waitForURL(/\/students\//);
+    await checkResponsivePair(helper.page, helper.page.getByRole('button', { name: 'Report student', exact: true }),
+      helper.page.getByText('Student Details', { exact: true }));
+    const sharedProfile = helper.page.url();
+    await openRoute(helper.page, origin + '/profile');
+    await helper.page.getByRole('button', { name: 'Log Out', exact: true }).click();
+    const emailField = helper.page.getByRole('textbox', { name: 'Email address', exact: true });
+    await emailField.waitFor();
+    await helper.page.goto(sharedProfile);
+    await emailField.waitFor();
+    await helper.page.reload();
+    await emailField.fill(accounts[1].email);
+    await helper.page.getByPlaceholder('Enter your password').fill(accounts[1].password);
+    await helper.page.getByText('Sign In', { exact: true }).click();
+    await helper.page.waitForURL(sharedProfile);
+    const secondTab = await helper.page.context().newPage();
+    try {
+      await secondTab.goto(sharedProfile);
+      await secondTab.getByRole('button', { name: 'Report student', exact: true }).waitFor();
+      await secondTab.reload();
+      await secondTab.getByRole('button', { name: 'Report student', exact: true }).waitFor();
+      assert.equal(secondTab.url(), sharedProfile);
+    } finally { await secondTab.close(); }
+    console.log('PASS protected profile link after login, new tab and refresh');
     await require('./browser-safety-report.cjs').checkStudentReport(helper.page, accounts[1]);
     const posterProfileUrl = helper.page.url();
     await helper.page.getByRole('button').filter({ has: helper.page.getByText('Message', { exact: true }) }).click();
@@ -216,7 +411,11 @@ async function run() {
     try {
       await helper.page.getByRole('button', { name: 'Send message', exact: true }).click();
       const retry = helper.page.getByRole('button', { name: 'Retry saved message', exact: true });
-      await retry.waitFor({ timeout: 30000 });
+      // A saved retry ID exists before the network request starts. Keep the
+      // connection offline until the failed send has reached the recovery UI.
+      await helper.page.getByText(/Unable to confirm the message status/).first().waitFor({ timeout: 30000 });
+      await helper.page.getByRole('button', { name: 'Discard saved attempt', exact: true }).waitFor();
+      assert.ok(await retry.isEnabled(), 'The failed message can be retried');
       const box = await retry.boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= 501,
         'Offline Retry stays inside the short viewport');
@@ -227,6 +426,8 @@ async function run() {
     await helper.page.getByRole('button', { name: 'Retry saved message', exact: true }).click();
     await helper.page.getByText(body, { exact: true }).waitFor();
     assert.equal(await helper.page.getByText(body, { exact: true }).count(), 1);
+    await checkConversationLayout(helper.page, poster.name);
+    console.log('PASS desktop inbox selection and search alongside a conversation, and draft retention across resizing');
     await helper.page.setViewportSize({ width: 320, height: 760 });
     console.log('PASS offline DM retains its message and exposes Retry in a short viewport, then sends once');
     console.log('PASS classmates find each other, open a profile and send a direct message');
@@ -234,7 +435,9 @@ async function run() {
     await openRoute(poster.page, origin);
     await poster.page.getByRole('tab', { name: 'Messages, 1 unread messages', exact: true }).waitFor();
     await poster.page.getByRole('button', { name: /^Notifications,/ }).click();
-    await poster.page.getByRole('button', { name: /^New message\./ }).click();
+    const messageNotice = poster.page.getByRole('button', { name: /^New message\./ });
+    await checkResponsivePair(poster.page, messageNotice.getByTestId('notification-title'), messageNotice.getByTestId('notification-time'));
+    await messageNotice.click();
     await poster.page.getByText(body, { exact: true }).waitFor();
     console.log('PASS the notification opens the conversation containing the new message');
 

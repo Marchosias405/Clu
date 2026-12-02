@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { eligible, target, prepare, project, expoProject, deferred } = require('./preview.cjs');
-const { ensureApk } = require('./preview-apk.cjs');
+const { submitOrResume, waitForApk } = require('./preview-apk.cjs');
 
 test('Clu builds use the existing Expo project and its permanent slug', () => {
   const { expo } = require('../../app.json');
@@ -99,28 +99,40 @@ test('the isolated workdir excludes deferred versions, credentials and seeds and
 const built = { app:{id:expoProject}, platform:'ANDROID',distribution:'INTERNAL',buildProfile:'preview',
   gitCommitHash:sha,message:'Preview CI '+sha,id:'12345678-1234-1234-1234-123456789012',
   status:'FINISHED',artifacts:{buildUrl:'https://example.invalid/preview.apk'} };
-function api(list, results) {
-  const commands=[];
+function expoFixture(results) {
+  const commands = [];
   return { commands, eas(args) {
-    commands.push(args[0]);
-    if (args[0]==='build:list') return list;
-    if (args[0]==='build') return [{id:built.id}];
-    if (args[0]==='build:view') return results.shift();
-    assert.fail('Unexpected EAS command');
+    commands.push(args);
+    if (args[0] === 'build') return [{ id: built.id }];
+    assert.equal(args[0], 'build:view');
+    return results.shift();
   } };
 }
-test('retries reuse completed and in-flight Preview APKs for the exact tested commit',async()=>{
-  for (const status of ['FINISHED','IN_QUEUE']) {
-    const fixture=api([{...built,status}],[{...built,status:'IN_PROGRESS'},built]);
-    assert.ok((await ensureApk(sha,fixture.eas,async()=>{})).endsWith(built.id));
-    assert.deepEqual(fixture.commands,['build:list','build:view','build:view']);
+
+test('only this workflow receipt can resume a Preview APK', async () => {
+  const fresh = expoFixture([]);
+  const receipt = submitOrResume(sha, null, fresh.eas);
+  assert.deepEqual(receipt, { id: built.id, sha });
+  assert.deepEqual(fresh.commands.map(args => args[0]), ['build']);
+  for (const status of ['FINISHED', 'IN_QUEUE']) {
+    const previous = expoFixture([{ ...built, status }, built]);
+    assert.deepEqual(submitOrResume(sha, receipt, previous.eas), receipt);
+    assert.ok((await waitForApk(receipt, previous.eas)).endsWith(built.id));
+    assert.ok(previous.commands.every(args => args[0] === 'build:view' && args[1] === receipt.id));
   }
+  assert.throws(() => submitOrResume('b'.repeat(40), receipt, fresh.eas));
 });
-test('expired, failed, and unrelated builds are replaced, and a failed new build stops the release',async()=>{
-  const fixture=api([{...built,expirationDate:'2020-01-01'}, {...built,status:'ERRORED'}, {...built,gitCommitHash:'b'.repeat(40)}],[built]);
-  await ensureApk(sha,fixture.eas);
-  assert.deepEqual(fixture.commands,['build:list','build','build:view']);
-  for (const changes of [{status:'ERRORED'}, {app:{id:'other'}}, {distribution:'STORE'}, {message:'other'}]) {
-    await assert.rejects(ensureApk(sha,api([],[{...built,...changes}]).eas));
+
+test('terminal receipts can be replaced and mismatched builds fail closed', async () => {
+  const receipt = { id: built.id, sha };
+  for (const changes of [{ status:'ERRORED' }, { status:'CANCELED' }, { expirationDate:'2020-01-01' }]) {
+    const fixture = expoFixture([{ ...built, ...changes }]);
+    submitOrResume(sha, receipt, fixture.eas);
+    assert.deepEqual(fixture.commands.map(args => args[0]), ['build:view', 'build']);
   }
+  for (const changes of [{ id:'other' }, { app:{id:'other'} }, { gitCommitHash:'b'.repeat(40) }, { distribution:'STORE' }, { message:'other' }]) {
+    assert.throws(() => submitOrResume(sha, receipt, expoFixture([{ ...built, ...changes }]).eas));
+    await assert.rejects(waitForApk(receipt, expoFixture([{ ...built, ...changes }]).eas));
+  }
+  await assert.rejects(waitForApk(receipt, expoFixture([{ ...built, status:'ERRORED' }]).eas));
 });

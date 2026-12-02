@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { privateDrafts } from './privateDrafts';
 import { env } from './env';
 import { moderationAccessLost, moderationCode, normalizeDecision, recordModerationDecision } from './moderation';
 import type { DecisionAttempt, DecisionReceipt, TriageStatus } from './moderation';
@@ -27,7 +27,7 @@ export function decisionKey(namespace: string, userId: string, reportId: string)
 export function createModerationDecision(userId: string, reportId: string, overrides: Partial<Dependencies> = {}) {
   if (!isReportId(userId) || !isReportId(reportId)) throw new Error('Invalid moderation route.');
   const scope = { userId: userId.toLowerCase(), reportId: reportId.toLowerCase() };
-  const deps: Dependencies = { namespace: env.supabaseUrl, storage: AsyncStorage,
+  const deps: Dependencies = { namespace: env.supabaseUrl, storage: privateDrafts.forAccount(userId),
     randomUUID: () => globalThis.crypto.randomUUID(), send: recordModerationDecision, ...overrides };
   const namespace = deps.namespace.replace(/\/+$/, '');
   const key = decisionKey(namespace, scope.userId, scope.reportId);

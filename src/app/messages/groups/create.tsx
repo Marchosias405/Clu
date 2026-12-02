@@ -242,6 +242,7 @@ function CreateGroupScreen({ userId }: { userId: string }) {
       submitEpoch.current += 1;
       setCoursesLoading(false);
       setClassmatesLoading(false);
+      setClassmates([]);
     }
   }, []);
 
@@ -531,13 +532,13 @@ function CreateGroupScreen({ userId }: { userId: string }) {
                 disabled={!!pending || submitting} onPress={() => toggleClassmate(id)}
                 style={[styles.classmate, selected && styles.classmateSelected]}>
                 <View style={[styles.avatar, selected && styles.avatarSelected]}>
-                  <Text style={[styles.avatarText, selected && styles.avatarTextSelected]}>
+                  {classmate.canViewProfile ? <Text style={[styles.avatarText, selected && styles.avatarTextSelected]}>
                     {classmate.displayName.split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}
-                  </Text>
+                  </Text> : <Ionicons name="person-outline" size={20} color={COLORS.primary} />}
                 </View>
                 <View style={styles.choiceBody}>
                   <Text style={styles.classmateName} numberOfLines={1}>{classmate.displayName}</Text>
-                  <Text style={styles.muted} numberOfLines={1}>{classmate.major || "Classmate"}</Text>
+                  <Text style={styles.muted} numberOfLines={1}>{[classmate.major, classmate.yearOfStudy && `Year ${classmate.yearOfStudy}`].filter(Boolean).join(" · ") || "Course member"}</Text>
                 </View>
                 <Ionicons name={selected ? "checkbox" : "square-outline"} size={23} color={COLORS.primary} />
               </Pressable>;

@@ -52,7 +52,7 @@ function harness(component = 'AccountAppeals', options = {}) {
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/motion': require('./motion-test-mock.cjs'),
     react,
-    'react-native': { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    'react-native': { Platform: { OS: 'android' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
       ...Object.fromEntries(['ActivityIndicator','ScrollView','Pressable','Text','TextInput','View'].map(name => [name, name])), StyleSheet: { create: value => value } },
     '@expo/vector-icons': { Ionicons: 'Icon' },
     'expo-router': { useRouter: () => ({}), useFocusEffect: callback => react.useEffect(callback, [callback]) },
@@ -67,6 +67,9 @@ function harness(component = 'AccountAppeals', options = {}) {
       getState: () => ({ loading: false, busy: false, data: { blocked_by_me: false, interaction_blocked: false, revision: '0' }, pending: null, error: '' }),
       subscribe: () => () => {}, dispose() {}, setActive() {}, refresh: async () => {},
     }) },
+    'env': { env: { appEnvironment: 'preview' } },
+    'offers': {},
+    'supabase': {},
     'AuthContext': { useAuth: () => ({ user: { id: 'student' } }) },
     'points': { pointsError: () => 'Couldn’t load points. Retry.', readWallet: async () => ({ available: 80, reserved: 20, balance: 100,
       history: [{ id: 'grant', kind: config.restored ? 'balance_restored' : 'starter_grant', created_at: '2026-11-01T12:00:00Z', amount: 100 }] }) },
@@ -86,6 +89,7 @@ function harness(component = 'AccountAppeals', options = {}) {
     } }, { filename: file });
     return out;
   }
+  stubs.points = { ...load(path.join(root, 'src/lib/points.ts')), ...stubs.points };
   const Component = load(path.join(root, 'src/components/' + component + '.tsx')).default;
   function expand(node, location = 'root') {
     if (node == null || typeof node !== 'object') return node;

@@ -53,6 +53,26 @@ async function ready(model) { model.setActive(true); await until(() => model.get
 async function test(name, run) { await run(); count++; console.log('PASS ' + name); }
 
 (async () => {
+  await test('a confirmed first DM loads the peer name without a realtime event', async () => {
+    const f = fixture();
+    f.state.summary = { ...summary, other_display_name: null, can_open_peer_profile: false };
+    const send = f.deps.send;
+    f.deps.send = async (...args) => {
+      const receipt = await send(...args);
+      f.state.page.items = [receipt];
+      f.state.summary = { ...summary, can_open_peer_profile: false, last_message_sequence: '1' };
+      return receipt;
+    };
+    const model = f.create();
+    await ready(model);
+    model.setDraft('Hello');
+    assert.equal(model.getSnapshot().summary.other_display_name, null);
+    await model.send();
+    await until(() => model.getSnapshot().summary.other_display_name === 'Student B');
+    assert.equal(model.getSnapshot().summary.can_open_peer_profile, false);
+    assert.equal(model.getSnapshot().messages.length, 1);
+    model.setActive(false);
+  });
   await test('live block invalidation preserves history and draft, stops new sends, and unblock restores composing', async () => {
     const f = fixture(); f.state.page.items = [row(1)];
     const model = f.create(); await ready(model); model.setDraft('Keep my unsent text');

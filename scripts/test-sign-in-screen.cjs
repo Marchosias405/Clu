@@ -42,6 +42,7 @@ function screen(params = {}) {
     useRef(initial) { return state[cursor++] ??= { current: initial }; },
   };
   const mocks = {
+    '@/components/AuthPanel': { AuthPanel: 'Fragment', AuthBrand: 'Fragment' },
     '@/assets/images/splash-icon.png': 1,
     '@/components/motion': require('./motion-test-mock.cjs'),
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },

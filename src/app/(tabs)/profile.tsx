@@ -1,3 +1,5 @@
+import { TabRaccoon } from '@/components/TabRaccoon';
+import ProfileRegion from "@/components/ProfileRegion";
 import LegalLinks from "@/components/LegalLinks";
 import { DeleteAccountButton } from "@/context/AccountDeletionProvider";
 import { useAuth } from "@/context/AuthContext";
@@ -116,11 +118,13 @@ export default function ProfileScreen() {
   };
   return (
     <View style={styles.safeArea}>
-      <View style={styles.screen}>
-        <ScreenHeader>
+      <View nativeID="clu-profile-page-own" style={styles.screen}>
+        <TabRaccoon scene="profile" />
+        <ScreenHeader tab="profile" rowID="clu-profile-header-own">
           <Text style={styles.headerTitle}>Profile</Text>
 
           <Pressable
+            nativeID="clu-profile-edit"
             accessibilityRole="button"
             accessibilityLabel="Edit profile"
             style={styles.headerIconButton}
@@ -131,67 +135,72 @@ export default function ProfileScreen() {
           </Pressable>
         </ScreenHeader>
 
-        <ScrollView
+        <ScrollView nativeID="clu-profile-scroll-own"
           style={styles.scrollView}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
 
-          <View style={styles.profileSection}>
-            <View style={styles.avatarOuter}>
-              {avatarSignedUrl ? (
-                <Image
-                  source={{ uri: avatarSignedUrl }}
-                  style={styles.avatarImage}
-                  contentFit="cover"
-                />
-              ) : isLoadingAvatar ? (
-                <ActivityIndicator color={COLORS.primary} />
-              ) : (
-                <View style={styles.avatarFallback}>
-                  <Text style={styles.avatarInitials}>
-                    {initials || "S"}
-                  </Text>
-                </View>
-              )}
+          <ProfileRegion area="overview">
+            <View nativeID="clu-profile-identity" style={styles.profileSection}>
+              <View style={styles.avatarOuter}>
+                {avatarSignedUrl ? (
+                  <Image
+                    source={{ uri: avatarSignedUrl }}
+                    style={styles.avatarImage}
+                    contentFit="cover"
+                  />
+                ) : isLoadingAvatar ? (
+                  <ActivityIndicator color={COLORS.primary} />
+                ) : (
+                  <View style={styles.avatarFallback}>
+                    <Text style={styles.avatarInitials}>
+                      {initials || "S"}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.profileInfo}>
+                <Text style={styles.profileName}>{displayName}</Text>
+                <Text style={styles.profileMajor}>{major}</Text>
+
+                <Text style={styles.visibilityText}>
+                  {profile?.isDiscoverable
+                    ? "Visible to other students"
+                    : "Profile is private"}
+                </Text>
+              </View>
             </View>
 
-            <View style={styles.profileInfo}>
-              <Text style={styles.profileName}>{displayName}</Text>
-              <Text style={styles.profileMajor}>{major}</Text>
+            {user && <ProfileInterests key={`interests:${user.id}`} profileId={user.id} />}
 
-              <Text style={styles.visibilityText}>
-                {profile?.isDiscoverable
-                  ? "Visible to other students"
-                  : "Profile is private"}
-              </Text>
+            <PointsBalance key={`points:${user?.id}`} />
+            {user && <RatingSummary key={`rating:${user.id}`} profileId={user.id} />}
+          </ProfileRegion>
+
+          <ProfileRegion area="account">
+            <View style={styles.accountSection}>
+              <Text accessibilityRole="header" style={styles.accountHeading}>Your account</Text>
+              <View style={styles.accountActions}>
+                <ProfileActionRow label="Blocked students" icon="ban-outline"
+                  onPress={() => router.push('/profile/blocked' as any)} />
+                <ProfileActionRow label="Account decisions & appeals" accessibilityLabel="Account decisions and appeals"
+                  icon="document-text-outline" onPress={() => router.push('/profile/appeals' as any)} />
+                <DeleteAccountButton variant="profile" />
+                {signOutError ? (
+                  <Text accessibilityLiveRegion="polite" style={styles.signOutError}>{signOutError}</Text>
+                ) : null}
+                <ProfileActionRow label="Log Out" icon="log-out-outline" chevron={false}
+                  busy={isSigningOut} onPress={() => { void handleSignOut(); }} />
+              </View>
             </View>
-          </View>
 
-          {user && <ProfileInterests key={`interests:${user.id}`} profileId={user.id} />}
+            <LegalLinks variant="profile" />
 
-          <PointsBalance key={`points:${user?.id}`} />
-          {user && <RatingSummary key={`rating:${user.id}`} profileId={user.id} />}
+            {user && <ModerationEntry key={`moderation:${user.id}`} userId={user.id} />}
+          </ProfileRegion>
 
-          <View style={styles.accountSection}>
-            <Text accessibilityRole="header" style={styles.accountHeading}>Your account</Text>
-            <View style={styles.accountActions}>
-              <ProfileActionRow label="Blocked students" icon="ban-outline"
-                onPress={() => router.push('/profile/blocked' as any)} />
-              <ProfileActionRow label="Account decisions & appeals" accessibilityLabel="Account decisions and appeals"
-                icon="document-text-outline" onPress={() => router.push('/profile/appeals' as any)} />
-              <DeleteAccountButton variant="profile" />
-              {signOutError ? (
-                <Text accessibilityLiveRegion="polite" style={styles.signOutError}>{signOutError}</Text>
-              ) : null}
-              <ProfileActionRow label="Log Out" icon="log-out-outline" chevron={false}
-                busy={isSigningOut} onPress={() => { void handleSignOut(); }} />
-            </View>
-          </View>
-
-          <LegalLinks variant="profile" />
-
-          {user && <ModerationEntry key={`moderation:${user.id}`} userId={user.id} />}
         </ScrollView>
       </View>
     </View>

@@ -58,6 +58,7 @@ function harness(options = {}) {
       FlatList: 'FlatList', Pressable: 'Pressable', RefreshControl: 'RefreshControl', StyleSheet: { create: value => value }, Text: 'Text', View: 'View' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
     '../components/ScreenHeader': { __esModule: true, default: 'ScreenHeader' },
+    '../components/NotificationLayout': { NotificationPage: 'View' },
     '../context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '../context/NotificationsContext': { useNotifications: () => ({ refreshUnread: async () => { calls.push(['badge']); },
       subscribeNotifications: listener => { changed = listener; return () => {}; } }) },
@@ -162,6 +163,35 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       assert.equal(bell.props.accessibilityLabel, `Notifications, ${count} unread`);
       assert.equal(textOf(bell), count === 0 ? '' : count > 99 ? '99+' : String(count));
       bell.props.onPress(); assert.equal(routes[0], '/notifications');
+    });
+  }
+  for (const [os, permission] of [['android', true], ['android', false], ['web', false]]) {
+    await test(`push opt-in on ${os} with device permission ${permission}`, async () => {
+      let settings = { registered: false, push_enabled: false, messages: true };
+      const calls = [], effects = [], values = [], refs = [];
+      let stateIndex = 0, refIndex = 0;
+      const screen = production('src/app/notification-preferences.tsx', {
+        react: { createElement, useCallback: fn => fn, useEffect: fn => effects.push(fn),
+          useRef(value) { const i = refIndex++; return refs[i] ??= { current: value }; },
+          useState(value) { const i = stateIndex++; return [values[i] ?? value, next => { values[i] = next; }]; } },
+        'expo-router': { useRouter: () => ({}) },
+        'react-native': { Platform: { OS: os, select: choices => choices[os] ?? choices.default },
+          Switch: 'Switch', StyleSheet: { create: value => value } },
+        '../components/ScreenHeader': {}, '../components/NotificationLayout': {}, '../constants/actionStyles': {},
+        '../context/AuthContext': { useAuth: () => ({user: {id: A}}) },
+        '../lib/androidPush': { androidPushToken: async prompt => { calls.push(['permission', prompt]); return permission ? 'fixture-token' : null; } },
+        '../lib/notifications': { loadPushSettings: async () => settings,
+          savePushPreference: async (_, key, enabled) => { calls.push([key, enabled]); return settings = {...settings, [key]: enabled}; },
+          savePushDevice: async (_, token) => { calls.push(['register', token]); return settings = {...settings, registered: true}; } },
+      }).default();
+      function render() { stateIndex = refIndex = 0; return screen.type(screen.props); }
+      render(); effects[0](); await flush();
+      const toggle = nodes(render()).find(n => n.props.accessibilityLabel === 'Allow push notifications');
+      toggle.props.onValueChange(true); await flush();
+      assert.deepEqual(calls, [['push_enabled', true], ...(os === 'android' ? [['permission', true]] : []),
+        ...(permission ? [['register', 'fixture-token']] : [])]);
+      assert.equal(settings.registered, permission);
+      if (os === 'android' && !permission) assert.match(textOf(render()), /Allow notifications in Android settings/);
     });
   }
   console.log(`Notifications UI: ${checks} checks passed.`);

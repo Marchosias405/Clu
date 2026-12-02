@@ -1,0 +1,142 @@
+.clu-push-section { display: contents; }
+
+@media (min-width: 56rem) {
+  #clu-notifications, #clu-notification-preferences {
+    --alerts-width: 60rem;
+    --alerts-rule: #ded6d5;
+    --alerts-accent: #9b1c31;
+    background-color: #f7f5f3;
+  }
+
+  #clu-notifications-header, #clu-push-header {
+    width: 100%;
+    max-width: var(--alerts-width);
+    align-self: center;
+    gap: 0.75rem;
+  }
+
+  #clu-notifications-settings, #clu-notifications-refresh {
+    flex-direction: row;
+    gap: 0.5rem;
+    padding-inline: 0.875rem;
+    border: 1px solid #ffffff70;
+    border-radius: 0.75rem;
+    font: 700 0.9rem system-ui, sans-serif;
+    color: white;
+  }
+  #clu-notifications-settings::after, #clu-notifications-refresh::after { content: attr(aria-label); }
+  #clu-notifications-refresh[aria-disabled="true"] { opacity: 0.65; }
+
+  /* Keep the FlatList in charge of scrolling, item measurement and pagination. */
+  #clu-notifications-list > div, #clu-push-scroll > div {
+    box-sizing: border-box;
+    width: calc(100% - 3rem);
+    max-width: var(--alerts-width);
+    margin-inline: auto;
+    padding: clamp(1.5rem, 3vw, 2.5rem) 0 3rem;
+  }
+
+  #clu-notifications-toolbar {
+    padding: 0.5rem 1.25rem;
+    margin-bottom: 1rem;
+    border-bottom: 1px solid var(--alerts-rule);
+  }
+  #clu-notifications-toolbar [aria-live] { font-size: 1.25rem; }
+  #clu-notifications-empty, #clu-notifications-list [data-testid="notification-read"],
+  #clu-notifications-list [data-testid="notification-unread"] {
+    background-color: white;
+    border: 1px solid var(--alerts-rule);
+    border-radius: 0.875rem;
+  }
+  #clu-notifications-empty { padding: 3rem 1.5rem; }
+
+  #clu-notifications-list :is([data-testid="notification-read"], [data-testid="notification-unread"]) {
+    display: grid;
+    grid-template-columns: 2.375rem minmax(0, 1fr) 1.5rem;
+    padding: 1rem 1.25rem;
+    gap: 1rem;
+  }
+  #clu-notifications-list :is([data-testid="notification-read"], [data-testid="notification-unread"]) > :last-child {
+    justify-self: center;
+  }
+  #clu-notifications-list [data-testid="notification-unread"] {
+    background-color: #fff8f9;
+    border-inline-start: 3px solid var(--alerts-accent);
+    padding-inline-start: calc(1.25rem - 2px);
+  }
+  #clu-notifications-list [data-testid="notification-content"] {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(10rem, 13rem);
+    grid-template-areas: "title time" "body destination";
+    gap: 0.25rem 1.5rem;
+    align-items: baseline;
+    overflow-wrap: anywhere;
+  }
+  #clu-notifications-list [data-testid="notification-title"] { grid-area: title; }
+  #clu-notifications-list [data-testid="notification-description"] { grid-area: body; margin: 0; }
+  #clu-notifications-list [data-testid="notification-time"] { grid-area: time; }
+  #clu-notifications-list [data-testid="notification-destination"] { grid-area: destination; }
+  #clu-notifications-list :is([data-testid="notification-time"], [data-testid="notification-destination"]) {
+    margin: 0;
+    text-align: end;
+  }
+
+  #clu-push-scroll > div {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.5fr);
+    gap: clamp(1.5rem, 4vw, 3rem);
+    align-items: start;
+  }
+  .clu-push-section {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.875rem;
+  }
+  .clu-push-intro { padding-block: 1.25rem; }
+  .clu-push-intro [role="heading"] { font-size: 1.5rem; }
+  #clu-push-device-note { display: block; }
+  .clu-push-settings {
+    --clu-push-off: #807579;
+    padding: clamp(1.25rem, 2.4vw, 1.75rem);
+    background-color: white;
+    border: 1px solid var(--alerts-rule);
+    border-radius: 1rem;
+    gap: 0;
+  }
+  .clu-push-settings:empty { display: none; }
+  .clu-push-settings [id^="clu-push-option-"] {
+    min-height: 3.75rem;
+    padding: 0.75rem 1rem;
+  }
+  #clu-push-option-push_enabled {
+    background-color: #fbf1f3;
+    border: 1px solid #e8cdd3;
+    border-radius: 0.75rem;
+    margin-bottom: 0.5rem;
+  }
+  #clu-push-option-request_updates { border-bottom-width: 0; }
+  .clu-push-settings [id^="clu-push-option-"]:has(:disabled) { filter: grayscale(1); }
+  .clu-push-settings [role="switch"] {
+    top: -12px;
+    bottom: auto;
+    height: calc(100% + 24px);
+  }
+  .clu-push-settings [role="alert"] { margin-block: 1rem 0.5rem; }
+  #clu-notifications :focus-visible, #clu-notification-preferences :focus-visible {
+    outline: 3px solid var(--alerts-accent);
+    outline-offset: 2px;
+  }
+  #clu-notifications-header :focus-visible, #clu-push-header :focus-visible { outline-color: white; }
+}
+
+@media (min-width: 56rem) and (hover: hover) {
+  #clu-notifications-settings:hover, #clu-notifications-refresh:not([aria-disabled="true"]):hover {
+    background-color: #ffffff18;
+  }
+  #clu-notifications-list :is([data-testid="notification-read"], [data-testid="notification-unread"]):not([aria-disabled="true"]):hover {
+    border-color: #bb8590;
+    background-color: #fbf0f2;
+  }
+}

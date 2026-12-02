@@ -25,6 +25,7 @@ function harness(params = {}, appEnvironment = 'preview') {
     },
   };
   const mocks = {
+    '@/components/AuthPanel': { AuthPanel: 'Fragment', AuthBrand: 'Fragment' },
     '@/assets/images/splash-icon.png': 1,
     '@/lib/env': { env: { appEnvironment } },
     '@/components/motion': require('./motion-test-mock.cjs'),
@@ -38,7 +39,7 @@ function harness(params = {}, appEnvironment = 'preview') {
     'expo-router': { useLocalSearchParams: () => params, useRouter: () => ({ replace: route => routes.push(route) }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 24 }) },
     '@/context/AuthContext': { useAuth: () => ({
-      signUp: async (email, password) => { calls.push(['signup', email, password]); return state.signup(); },
+      signUp: async (email, password, code) => { calls.push(['signup', email, password, code]); return state.signup(); },
       resendVerification: async email => { calls.push(['resend', email]); return state.resend(); },
     }) },
   };
@@ -68,6 +69,17 @@ function harness(params = {}, appEnvironment = 'preview') {
 (async () => {
   let groups = 0;
   const pass = label => { groups++; console.log('PASS ' + label); };
+  const referred = harness({ ref: 'aabbccddeeff1122' });
+  referred.enterSignup();
+  assert.equal(referred.find(n => n.props?.placeholder === '16-character code').props.value, 'AABBCCDDEEFF1122');
+  referred.fill('16-character code', 'incomplete');
+  referred.press('Create Account'); await referred.settle();
+  assert.equal(referred.calls.length, 0);
+  assert.match(referred.text(), /16-character invite code/);
+  referred.fill('16-character code', '123456abcdefabcd');
+  referred.press('Create Account'); await referred.settle();
+  assert.equal(referred.calls[0][3], '123456ABCDEFABCD');
+  pass('a referral link prefills signup and a manually entered invite is validated and normalized');
   const production = harness({}, 'production');
   assert.ok(production.text().includes('SFU email address'));
   for (const address of ['student@example.com', 'a@notsfu.ca', 'a@alumni.sfu.ca', 'a@sfu.ca.example.com', 'a@@sfu.ca']) {

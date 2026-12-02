@@ -143,13 +143,14 @@ function summary(value: unknown, userId: string): ConversationSummary {
   if (row.type === 'direct') {
     const otherId = uuid(row.other_profile_id, 'profile');
     if (otherId === userId.toLowerCase()) throw new Error();
-    for (const field of ['interaction_blocked', 'blocked_by_me', 'other_profile_deleted']) {
+    for (const field of ['interaction_blocked', 'blocked_by_me', 'other_profile_deleted', 'can_open_peer_profile']) {
       if (row[field] !== undefined && typeof row[field] !== 'boolean') throw new Error();
     }
     if (row.blocked_by_me === true && row.interaction_blocked !== true) throw new Error();
     return {
       ...base, type: 'direct', other_profile_id: otherId,
       other_display_name: nullableText(row.other_display_name),
+      ...(typeof row.can_open_peer_profile === 'boolean' ? { can_open_peer_profile: row.can_open_peer_profile } : {}),
       ...(row.other_profile_deleted !== undefined ? { other_profile_deleted: row.other_profile_deleted as boolean } : {}),
       ...(row.interaction_blocked !== undefined ? { interaction_blocked: row.interaction_blocked as boolean } : {}),
       ...(row.blocked_by_me !== undefined ? { blocked_by_me: row.blocked_by_me as boolean } : {}),

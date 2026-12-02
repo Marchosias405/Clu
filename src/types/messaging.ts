@@ -27,6 +27,7 @@ export type DirectConversationSummary = ConversationSummaryBase & {
   /** Optional for compatibility with summaries loaded before blocking was deployed. */
   interaction_blocked?: boolean;
   other_profile_deleted?: boolean;
+  can_open_peer_profile?: boolean;
   blocked_by_me?: boolean;
 };
 

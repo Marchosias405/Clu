@@ -18,6 +18,7 @@ import {
   View,
 } from "react-native";
 
+import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "../../components/ScreenHeader";
 
 import { useAuth } from "@/context/AuthContext";
@@ -96,6 +97,8 @@ function getConnectionNote(
 
 export default function ClassmateMatchesScreen() {
   const { user } = useAuth();
+  const { profile } = useProfile();
+  const showProfiles = !!user && profile?.id === user.id && profile.isDiscoverable === true;
   const params = useLocalSearchParams<{
     courseId?: string | string[];
   }>();
@@ -106,10 +109,10 @@ export default function ClassmateMatchesScreen() {
     ? params.courseId[0] ?? ""
     : params.courseId ?? "";
 
-  return <ClassmateMatchesContent key={`${user?.id}:${routeCourseId}`} viewerId={user?.id} routeCourseId={routeCourseId} />;
+  return <ClassmateMatchesContent key={`${user?.id}:${routeCourseId}:${showProfiles}`} viewerId={user?.id} routeCourseId={routeCourseId} showProfiles={showProfiles} />;
 }
 
-function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: string; routeCourseId: string }) {
+function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles }: { viewerId?: string; routeCourseId: string; showProfiles: boolean }) {
   const router = useRouter();
   const { profile } = useProfile();
   const canMessage = !!viewerId && profile?.id === viewerId && !!profile?.onboardingCompletedAt;
@@ -188,7 +191,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
         const displayClassmates =
           await Promise.all(
             result.map(async (classmate) => {
-              if (!classmate.avatarPath) {
+              if (!showProfiles || !classmate.canViewProfile || !classmate.avatarPath) {
                 return {
                   ...classmate,
                   avatarSignedUrl: null,
@@ -227,7 +230,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
         if (isCurrent()) setIsLoading(false);
       }
     },
-    [routeCourseId, viewerId]
+    [routeCourseId, viewerId, showProfiles]
   );
 
   useFocusEffect(useCallback(() => {
@@ -237,6 +240,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
     void loadClassmates();
     return () => {
       focused.current = false; ++focusEpoch.current; ++generation.current;
+      setClassmates([]);
       opening.current = null; setOpeningProfileId(null);
     };
   }, [loadClassmates]));
@@ -246,6 +250,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
       foreground.current = state === "active";
       if (!foreground.current) {
         ++focusEpoch.current; ++generation.current;
+        setClassmates([]);
         opening.current = null; setOpeningProfileId(null);
       }
       else if (focused.current) void loadClassmates();
@@ -258,13 +263,11 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
       (a, b) =>
         b.sharedInterestCount -
           a.sharedInterestCount ||
-        a.displayName.localeCompare(
-          b.displayName
-        )
+        (showProfiles && a.canViewProfile && b.canViewProfile ? a.displayName.localeCompare(b.displayName) : 0)
     );
-  }, [classmates]);
+  }, [classmates, showProfiles]);
 
-  const handleViewProfile = (
+  const openStudent = (
     profileId: string
   ) => {
     if (!focused.current || !foreground.current || isLoading || opening.current) return;
@@ -303,14 +306,14 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
 
   return (
     <View style={styles.safeArea}>
-      <View style={styles.screen}>
-        <ScreenHeader>
+      <CoursePage nativeID="clu-course-page-people" style={styles.screen}>
+        <ScreenHeader rowID="clu-course-header-people">
           <Pressable
             style={styles.backRow}
             accessibilityRole="button"
             accessibilityLabel="Back from classmates"
             hitSlop={10}
-            onPress={() => router.back()}
+            onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/courses")}
           >
             <Ionicons
               name="arrow-back"
@@ -327,11 +330,11 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
         </ScreenHeader>
 
         {isLoading && visibleClassmates.length === 0 && !errorMessage ? (
-          <ScrollView contentContainerStyle={styles.scrollContent}>
+          <ScrollView nativeID="clu-course-scroll-people" contentContainerStyle={styles.scrollContent}>
             <LoadingSkeleton variant="people" label="Loading classmates…" />
           </ScrollView>
         ) : errorMessage ? (
-          <ScrollView contentContainerStyle={styles.stateContainer} accessibilityLiveRegion="polite">
+          <ScrollView nativeID="clu-course-scroll-people" contentContainerStyle={styles.stateContainer} accessibilityLiveRegion="polite">
             <Ionicons
               name="alert-circle-outline"
               size={56}
@@ -362,7 +365,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
             </Pressable>
           </ScrollView>
         ) : (
-          <ScrollView
+          <ScrollView nativeID="clu-course-scroll-people"
             style={styles.scrollView}
             contentContainerStyle={
               styles.scrollContent
@@ -381,6 +384,14 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
             </Text>
 
             <Text style={[styles.subtitle, { marginBottom: 16 }]}>Sorted by shared interests</Text>
+            {(!showProfiles || visibleClassmates.some(item => !item.canViewProfile)) && (
+              <View style={styles.privacyNote}>
+                <Text style={styles.privacyText}>Your profile is hidden. You can see classmates’ interests, majors and years. Sending a direct message shares your names with each other.</Text>
+                <Pressable accessibilityRole="button" onPress={() => router.push("/profile/settings")} style={styles.visibilityLink}>
+                  <Text style={styles.visibilityLinkText}>Edit profile visibility</Text>
+                </Pressable>
+              </View>
+            )}
             {isLoading && <LoadingNotice label="Refreshing classmates…" />}
 
             {visibleClassmates.length === 0 ? (
@@ -400,13 +411,12 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
                 </Text>
               </View>
             ) : (
-              <View style={styles.studentsList}>
+              <View nativeID="clu-classmate-cards" style={styles.studentsList}>
                 {visibleClassmates.map(
                   (item) => {
-                    const initials =
-                      getInitials(
-                        item.displayName
-                      );
+                    const identified = showProfiles && item.canViewProfile;
+                    const displayName = identified ? item.displayName : "Classmate";
+                    const interests = identified ? item.sharedInterests : item.interests;
 
                     const year = formatYear(
                       item.yearOfStudy
@@ -437,7 +447,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
                               styles.avatarWrap
                             }
                           >
-                            {item.avatarSignedUrl ? (
+                            {identified && item.avatarSignedUrl ? (
                               <Image
                                 source={{
                                   uri: item.avatarSignedUrl,
@@ -452,14 +462,9 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
                                   styles.avatarFallback
                                 }
                               >
-                                <Text
-                                  style={
-                                    styles.avatarInitials
-                                  }
-                                >
-                                  {initials ||
-                                    "S"}
-                                </Text>
+                                {identified
+                                  ? <Text style={styles.avatarInitials}>{getInitials(displayName) || "S"}</Text>
+                                  : <Ionicons name="person-outline" size={24} color={COLORS.primary} />}
                               </View>
                             )}
                           </View>
@@ -475,7 +480,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
                               }
                             >
                               {
-                                item.displayName
+                                displayName
                               }
                             </Text>
 
@@ -520,14 +525,13 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
                           )}
                         </View>
 
-                        {item.sharedInterests
-                          .length > 0 ? (
+                        {interests.length > 0 ? (
                           <View
                             style={
                               styles.interestsRow
                             }
                           >
-                            {item.sharedInterests.map(
+                            {interests.map(
                               (interest) => (
                                 <View
                                   key={
@@ -556,8 +560,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
                               styles.noInterestsText
                             }
                           >
-                            No shared interests
-                            yet.
+                            {identified ? "No shared interests yet." : "No interests listed yet."}
                           </Text>
                         )}
 
@@ -589,14 +592,14 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
                         >
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={`View ${item.displayName}'s profile`}
+                            accessibilityLabel={identified ? `View ${displayName}'s profile` : "Classmate safety options"}
                             style={
                               styles.actionButton
                             }
                             disabled={isLoading || !!openingProfileId}
                             accessibilityState={{ disabled: isLoading || !!openingProfileId }}
                             onPress={() =>
-                              handleViewProfile(
+                              openStudent(
                                 item.profileId
                               )
                             }
@@ -606,7 +609,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
                                 styles.viewProfileText
                               }
                             >
-                              View Profile
+                              {identified ? "View Profile" : "Safety options"}
                             </Text>
                           </Pressable>
 
@@ -619,7 +622,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
 
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={`Message ${item.displayName}`}
+                            accessibilityLabel={identified ? `Message ${displayName}` : "Message classmate"}
                             disabled={isLoading || !canMessage || !!openingProfileId}
                             accessibilityState={{ disabled: isLoading || !canMessage || !!openingProfileId, busy: openingProfileId === item.profileId }}
                             onPress={() => { void handleMessage(item.profileId); }}
@@ -648,12 +651,16 @@ function ClassmateMatchesContent({ viewerId, routeCourseId }: { viewerId?: strin
             )}
           </ScrollView>
         )}
-      </View>
+      </CoursePage>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  privacyNote: { paddingHorizontal: 16, paddingTop: 12, marginBottom: 16, borderRadius: 12, backgroundColor: COLORS.softPink },
+  privacyText: { fontSize: 14, lineHeight: 21, color: COLORS.textDark },
+  visibilityLink: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
+  visibilityLinkText: { color: COLORS.primary, fontWeight: "700", fontSize: 14 },
   safeArea: {
     flex: 1,
     backgroundColor: COLORS.background,

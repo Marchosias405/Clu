@@ -1,8 +1,9 @@
 import { MotionSelection } from '@/components/motion';
+import { DesktopTabBar } from '@/components/TabMasthead';
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import React, { useState } from "react";
-import { Text, useWindowDimensions } from "react-native";
+import { Platform, Text, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUnreadMessages } from "../../context/UnreadMessagesContext";
 
@@ -16,6 +17,7 @@ const COLORS = {
 export default function TabLayout() {
   const { unreadCount } = useUnreadMessages();
   const { width, fontScale } = useWindowDimensions();
+  const desktop = Platform.OS === "web" && width >= 896;
   const insets = useSafeAreaInsets();
   const labelWidth = Math.max(1, (width - 2 * Math.max(insets.left, insets.right)) / 5 - 2);
   const layoutKey = `${width}:${fontScale}:${insets.left}:${insets.right}`;
@@ -32,14 +34,19 @@ export default function TabLayout() {
   return (
     <Tabs
       initialRouteName="index"
+      tabBar={desktop ? props => <DesktopTabBar {...props} /> : undefined}
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: COLORS.primary,
-        tabBarInactiveTintColor: COLORS.inactiveGray,
-        tabBarLabelPosition: "below-icon",
+        tabBarActiveTintColor: desktop ? "#FFFFFF" : COLORS.primary,
+        tabBarInactiveTintColor: desktop ? "#F9E6EA" : COLORS.inactiveGray,
+        tabBarPosition: desktop ? "top" : "bottom",
+        tabBarLabelPosition: desktop ? "beside-icon" : "below-icon",
+        tabBarActiveBackgroundColor: desktop ? "#741427" : undefined,
         tabBarAllowFontScaling: true,
         tabBarLabel: ({ color, children }) => (
-          <Text
+          desktop ? <Text allowFontScaling style={{ color, marginStart: 8, fontSize: 15, fontWeight: "700" }}>
+            {children}
+          </Text> : <Text
             allowFontScaling
             onLayout={({ nativeEvent }) => {
               const height = Math.ceil(nativeEvent.layout.height);
@@ -52,13 +59,19 @@ export default function TabLayout() {
             {children}
           </Text>
         ),
-        tabBarIconStyle: { width: Math.max(31, badgeWidth), height: iconHeight, marginBottom: 4 },
+        tabBarIconStyle: { width: Math.max(31, badgeWidth), height: iconHeight, marginBottom: desktop ? 0 : 4 },
         tabBarBadgeStyle: {
           backgroundColor: COLORS.primary, color: "#FFFFFF", fontSize: 12, lineHeight: 16,
           width: badgeWidth, height: badgeHeight, minWidth: badgeHeight, borderRadius: badgeHeight / 2,
           paddingHorizontal: 3, textAlignVertical: "center", includeFontPadding: false, end: 0,
         },
-        tabBarStyle: {
+        tabBarStyle: desktop ? {
+          height: 64,
+          backgroundColor: COLORS.primary,
+          borderBottomWidth: 0,
+          paddingTop: 8,
+          paddingBottom: 8,
+        } : {
           backgroundColor: COLORS.cardWhite,
           borderTopWidth: 1,
           borderTopColor: COLORS.border,
@@ -72,6 +85,7 @@ export default function TabLayout() {
         name="index"
         options={{
           title: "Home",
+          tabBarButtonTestID: "clu-tab-home",
           tabBarAccessibilityLabel: "Home",
           tabBarIcon: ({ color, size, focused }) => (
             <MotionSelection active={focused} accessible={false}><Ionicons name="home" size={size ?? 22} color={color} /></MotionSelection>

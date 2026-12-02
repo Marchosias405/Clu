@@ -63,6 +63,8 @@ export type MyCourse = CourseCatalogItem & {
 export type CourseClassmate = {
   profileId: string;
   displayName: string;
+  canViewProfile: boolean;
+  interests: string[];
 
   major: string | null;
   yearOfStudy: number | null;

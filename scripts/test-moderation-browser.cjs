@@ -36,7 +36,7 @@ async function student(name) {
 async function rpc(user, name, args) { const { data, error } = await user.client.rpc(name, args); assert.ifError(error); return data; }
 function grant(user, enabled = true) { sql(`select safety_private.assign_staff_role('${user.id}','moderator',${enabled},'Disposable local browser test assignment')`); }
 async function login(page, user) {
-  await page.getByRole('textbox', { name: 'student@example.com', exact: true }).fill(user.credentials.email);
+  await page.getByRole('textbox', { name: 'Email address', exact: true }).fill(user.credentials.email);
   await page.getByPlaceholder('Enter your password').fill(user.credentials.password);
   await page.getByText('Sign In', { exact: true }).click();
   await page.getByText('Hi, ' + user.name, { exact: true }).waitFor();
@@ -101,6 +101,20 @@ async function main() {
     assert.equal(await page.getByText('Conflicted report must be excluded.', { exact: true }).count(), 0);
     const controls = ['New', 'Reviewing', 'Escalated', 'Dismissed', 'Refresh reports', 'Load more reports'];
     for (const label of controls) await fits(page, page.getByRole('button', { name: label, exact: true }));
+    const firstReport = page.getByTestId('moderation-report-row').first();
+    for (const width of [320, 895, 896, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 820 });
+      const [intro, row, reason, date] = await Promise.all([
+        page.getByText('Reports to review', { exact: true }), firstReport,
+        firstReport.getByTestId('report-reason'), firstReport.getByTestId('report-date'),
+      ].map(locator => locator.boundingBox()));
+      if (width >= 896) {
+        assert.ok(row.x >= intro.x + intro.width && date.x >= reason.x + reason.width);
+      } else {
+        assert.ok(row.y >= intro.y + intro.height && date.y >= reason.y + reason.height - 1);
+      }
+      assert.ok(row.x >= 0 && row.x + row.width <= width + 1);
+    }
     await page.getByRole('button', { name: 'Load more reports', exact: true }).click();
     await page.getByRole('button', { name: /^Review (message|student) report / }).nth(21).waitFor();
     await page.getByRole('button', { name: 'Load more reports', exact: true }).waitFor({ state: 'hidden' });
@@ -111,17 +125,40 @@ async function main() {
     await page.getByText('No reviewing reports available to your account.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
     const queueEndpoint = '**/rest/v1/rpc/list_moderation_reports';
-    const failedQueue = route => route.abort('connectionfailed');
-    await page.route(queueEndpoint, failedQueue); await page.getByRole('button', { name: 'New', exact: true }).click();
-    await page.getByRole('button', { name: 'Retry reports', exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
-    await page.unroute(queueEndpoint, failedQueue); await page.getByRole('button', { name: 'Retry reports', exact: true }).click();
-    await page.getByRole('button', { name: 'Load more reports', exact: true }).waitFor();
+    // Exercise recovery from a service error without disconnecting the browser.
+    // The next request can succeed only after Chrome activates the Retry button.
+    await page.evaluate(() => {
+      const activate = event => {
+        if (event.target.closest('button')?.textContent.trim() === 'Retry reports') {
+          document.documentElement.dataset.queueRetry = 'yes';
+          document.removeEventListener('click', activate, true);
+        }
+      };
+      document.addEventListener('click', activate, true);
+    });
+    const simulateQueue = async route => {
+      if (await page.evaluate(() => document.documentElement.dataset.queueRetry === 'yes')) return route.continue();
+      return route.fulfill({ status: 400, contentType: 'application/json',
+        body: JSON.stringify({ code: 'CC_TEST_UNAVAILABLE', message: 'Temporary fixture service error' }) });
+    };
+    await page.route(queueEndpoint, simulateQueue);
+    try {
+      await page.getByRole('button', { name: 'New', exact: true }).click();
+      const retryQueue = page.getByRole('button', { name: 'Retry reports', exact: true });
+      await retryQueue.waitFor();
+      assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
+      await retryQueue.click();
+      await page.getByRole('button', { name: 'Load more reports', exact: true }).waitFor();
+    } finally { await page.unroute(queueEndpoint, simulateQueue); }
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 20);
     pass('assigned staff queue paginates without duplicates and keeps evidence out of summaries');
 
     await page.getByRole('button', { name: 'Review message report ' + report.report_id.slice(0, 8), exact: true }).click();
     await page.getByText(evidence, { exact: true }).waitFor();
+    const evidenceBox = await page.getByText('Submitted evidence', { exact: true }).boundingBox();
+    const decisionBox = await page.getByRole('textbox', { name: 'Reason for decision' }).boundingBox();
+    assert.ok(decisionBox.x >= evidenceBox.x + evidenceBox.width);
+    await page.setViewportSize({ width: 320, height: 760 });
     await fits(page, page.getByRole('button', { name: 'Back', exact: true }));
     await fits(page, page.getByRole('button', { name: 'Record decision', exact: true }));
     assert.equal(await page.getByRole('button', { name: 'Record decision', exact: true }).isDisabled(), true);
@@ -144,8 +181,11 @@ async function main() {
     await page.getByRole('button', { name: 'Retry saved decision', exact: true }).waitFor(); await page.unroute(endpoint, lost);
     assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '1');
     await reloadSignedIn(page, mod.credentials); await page.getByRole('button', { name: 'Retry saved decision', exact: true }).waitFor();
-    const saved = await page.evaluate(() => Object.entries(localStorage).filter(([name]) => name.startsWith('campusclutch:moderation-decision:')).map(([, raw]) => JSON.parse(raw)));
-    assert.equal(saved.length, 1); assert.equal(saved[0].attempt.note, note); assert.equal(JSON.stringify(saved).includes(evidence), false);
+    const leakedDraft = await page.evaluate(({ note, evidence }) =>
+      [localStorage, sessionStorage].some(storage => Object.values(storage).some(value =>
+        value.includes(note) || value.includes(evidence))), { note, evidence });
+    assert.equal(leakedDraft, false, 'The decision and report evidence stay out of plaintext browser storage');
+    assert.equal(committed.p_note, note);
     assert.equal(await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).count(), 0);
     const exactRetry = async route => { assert.deepEqual(route.request().postDataJSON(), committed); await route.continue(); };
     await page.route(endpoint, exactRetry); await page.getByRole('button', { name: 'Retry saved decision', exact: true }).click();
@@ -178,12 +218,13 @@ async function main() {
     await openRoute(page, origin + '/moderation/' + report.report_id); await page.getByText('Moderation access required', { exact: true }).waitFor();
     assert.equal(await page.getByText('Pending decision belongs only to this moderator.', { exact: true }).count(), 0);
     await profile(page, origin); await page.getByRole('button', { name: 'Log Out', exact: true }).click(); await login(page, mod);
-    await openRoute(page, origin + '/moderation/' + report.report_id); await page.getByRole('button', { name: 'Retry saved decision', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Retry saved decision', exact: true }).click(); await page.getByText('Decision recorded', { exact: true }).waitFor();
-    assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '3');
-    pass('offline attempts persist across real sign-out, stay isolated, and reconcile only in the original account');
+    await openRoute(page, origin + '/moderation/' + report.report_id);
+    await page.getByText(evidence, { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Retry saved decision', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).inputValue(), '');
+    assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '2');
+    pass('sign-out clears the offline decision and a fresh session cannot replay it');
 
-    await page.getByRole('button', { name: 'Reload report', exact: true }).click(); await page.getByText(evidence, { exact: true }).waitFor();
     const readEndpoint = '**/rest/v1/rpc/get_moderation_report'; await page.route(readEndpoint, offline); await reloadSignedIn(page, mod.credentials);
     await page.getByRole('button', { name: 'Reload report', exact: true }).waitFor(); assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);
     await page.unroute(readEndpoint, offline); await page.getByRole('button', { name: 'Reload report', exact: true }).click();
@@ -191,7 +232,15 @@ async function main() {
     pass('failed evidence loading hides private content and recovers through explicit retry');
 
     grant(mod, false);
-    await page.getByText('Moderation access required', { exact: true }).waitFor({ timeout: 45000 });
+    const denied = page.getByText('Moderation access required', { exact: true });
+    const unverified = page.getByText('Unable to verify access', { exact: true });
+    // A rejected detail request can hide evidence before the next role poll.
+    await denied.or(unverified).waitFor({ timeout: 45000 });
+    assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);
+    if (await unverified.isVisible()) {
+      await page.getByRole('button', { name: 'Retry access', exact: true }).click();
+    }
+    await denied.waitFor();
     assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);
     await profile(page, origin); assert.equal(await page.getByRole('button', { name: 'Review reports', exact: true }).count(), 0);
     grant(mod); await openRoute(page, origin + '/moderation/' + own.report_id);
@@ -200,6 +249,11 @@ async function main() {
     pass('live role revocation hides evidence and self-involved reports remain inaccessible');
   } catch (error) {
     console.error('Browser check failed:', error);
+    if (page) console.error('Fixture screen', await page.evaluate(() => ({
+      path: location.pathname.replace(/[0-9a-f-]{36}/g, '[id]'),
+      buttons: Array.from(document.querySelectorAll('button')).map(button => button.textContent.trim()).slice(0, 12),
+      errors: Array.from(document.querySelectorAll('[role="alert"]')).map(alert => alert.textContent.slice(0, 120)),
+    })).catch(() => 'unavailable'));
     if (page) await page.screenshot({ path: '.expo/moderation-failure.png' }).catch(() => undefined);
     throw error;
   } finally {

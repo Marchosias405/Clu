@@ -33,6 +33,7 @@ function harness(screen = 'sign-up', params = {}, { privacyEmail, mailAppAvailab
     '@/assets/images/splash-icon.png': 1,
     react, 'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' }, 'react-native': native,
     '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-status-bar': { StatusBar: 'StatusBar' },
+    '@react-navigation/bottom-tabs': { BottomTabBar: () => assert.fail('The offline reader should not mount the tab bar') },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 24 }) },
     '@/lib/motionPreference': { useMotionAllowed: () => allowed },
     '@/components/motion': { MotionPressable: 'Pressable' },

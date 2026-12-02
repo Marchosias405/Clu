@@ -89,10 +89,14 @@ function harness(screen = 'add', initial = {}) {
       item.units == null ? null : `${item.units} units`].filter(Boolean).join(separator),
   };
   const modules = {
+    '@/components/CoursePage': { default: 'View', __esModule: true },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/motion': require('./motion-test-mock.cjs'),
     react,
-    'react-native': { ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', FlatList: 'FlatList',
+    'react-native': { Platform: { OS: 'android' }, Alert: { alert(title, details, actions) {
+      if (initial.confirmAdd) initial.confirmAdd(title, details, actions);
+      else actions.find(action => action.text === 'Add course').onPress();
+    } }, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', FlatList: 'FlatList',
       TextInput: 'TextInput', ScrollView: 'ScrollView', StyleSheet: { create: value => value } },
     '@react-navigation/native': { useFocusEffect },
     'expo-router': { useRouter: () => ({ push: value => navigation.push(value), back: () => blur() }) },
@@ -100,6 +104,7 @@ function harness(screen = 'add', initial = {}) {
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '@/lib/courses': api,
+    '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../components/NotificationBell': { default: 'NotificationBell', __esModule: true },
   };
@@ -163,6 +168,16 @@ let checks = 0;
 async function test(name, run) { await run(); checks += 1; console.log('PASS ' + name); }
 async function ready(initial) { const app = harness('add', initial); await app.settle(); app.advance(); return app; }
 (async () => {
+  await test('course confirmation identifies the offering and cancel leaves memberships untouched', async () => {
+    let confirm;
+    const app = await ready({ confirmAdd(title, details, actions) {
+      assert.match(title, /CMPT 120/); assert.match(details, /Fall 2026/);
+      assert.equal(actions[0].style, 'cancel'); confirm = actions[1].onPress;
+    } });
+    app.searches[0].resolve(page([course()])); await app.settle();
+    app.press('Add CMPT 120'); assert.equal(app.joins.length, 0);
+    app.query('BISC'); confirm(); assert.equal(app.joins.length, 0);
+  });
   await test('empty Courses opens the independent review directory', async () => {
     const app = harness('index'); await app.settle();
     app.press('Browse course reviews');

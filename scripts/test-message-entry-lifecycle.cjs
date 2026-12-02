@@ -16,7 +16,7 @@ const compiled = Object.fromEntries(Object.entries(files).map(([key, file]) => [
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true },
 }).outputText]));
 const assignment = (overrides = {}) => ({ request_id: REQUEST, offer_round: 2, poster_id: A, helper_id: B, status: 'reserved', ...overrides });
-const profile = id => ({ id, displayName: 'Student ' + id[0], onboardingCompletedAt: '2026-01-01T00:00:00Z', yearOfStudy: 2 });
+const profile = id => ({ id, displayName: 'Student ' + id[0], isDiscoverable: true, onboardingCompletedAt: '2026-01-01T00:00:00Z', yearOfStudy: 2 });
 const textOf = node => node == null || typeof node === 'boolean' ? ''
   : typeof node === 'string' || typeof node === 'number' ? String(node)
     : Array.isArray(node) ? node.map(textOf).join('') : textOf(node.props.children);
@@ -92,6 +92,7 @@ function harness(kind, { initialUser = A, initialRoute = B, dependencies = {} } 
     '@/lib/profiles': { getProfileById: async id => { calls.push([id]); return state.profiles ? profile(id) : null; },
       getCampuses: async () => [], getProfileInterests: async () => [], getProfileSocialLinks: async () => ({}) },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
+    '@/components/ProfileRegion': { default: 'ProfileRegion', __esModule: true },
     '../../components/RatingSummary': { default: 'RatingSummary', __esModule: true },
     '../../components/BlockStudentControl': { default: 'BlockStudentControl', __esModule: true },
     '../../constants/mockData': { mockStudents: [{ id: 'demo', name: 'Demo student', sharedInterests: [] }] },

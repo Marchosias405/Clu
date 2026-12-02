@@ -40,6 +40,9 @@ SELECT is((SELECT count(*) FROM public.profiles WHERE id=pg_temp.uid(1)),0::bigi
 SELECT is(public.get_request_contact(pg_temp.fixture('request'),pg_temp.uid(1))->>'display_name','Contact Tester','Helper sees poster identity before any offer');
 SELECT is((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(public.get_request_contact(pg_temp.fixture('request'),pg_temp.uid(1))) k),
  ARRAY['campus_display_name','display_name','major','profile_id','year_of_study']::text[],'Contact excludes emails, settings and social links');
+SELECT is(public.get_request_contact(pg_temp.fixture('request'),pg_temp.uid(1))->>'campus_display_name',NULL,'Private request contacts omit campus');
+SELECT is((public.get_profile_rating_summary(pg_temp.uid(1),pg_temp.fixture('request'))->>'rating_count')::integer,0,'A private viewer can check poster reliability before offering');
+SELECT throws_ok($$SELECT public.get_profile_rating_summary(pg_temp.uid(3),pg_temp.fixture('request'))$$,'42501',NULL,'An open request does not grant a private viewer a third party’s rating');
 SELECT is((SELECT count(*) FROM public.conversations),0::bigint,'Reading identity never creates a conversation');
 SELECT throws_ok($$SELECT public.start_direct_conversation(pg_temp.uid(1))$$,'42501',NULL,'Global discovery still rejects hidden stranger');
 SELECT throws_ok($$SELECT public.get_request_contact(pg_temp.fixture('request'),pg_temp.uid(3))$$,'42501',NULL,'Live request cannot authorize a third-party profile');
@@ -60,6 +63,10 @@ INSERT INTO fixture VALUES('offer',public.create_my_request_offer_for_terms(pg_t
 SELECT is(public.get_my_unread_message_count(),1::bigint,'Helper sees only the incoming reply');
 SELECT pg_temp.login(1);
 SELECT is(public.get_request_contact(pg_temp.fixture('request'),pg_temp.uid(2))->>'profile_id',pg_temp.uid(2)::text,'Poster sees hidden pending helper identity before acceptance');
+SELECT is((SELECT helper_campus FROM public.get_request_offer_page(pg_temp.fixture('request'),20,0)),NULL,'Private helper campus omitted from offer page');
+SELECT is((SELECT helper_campus FROM public.get_request_offer_page_v2(pg_temp.fixture('request'),20,0)),NULL,'Private helper campus omitted from offer page_v2');
+SELECT is((SELECT helper_campus FROM public.get_request_offer_page_v3(pg_temp.fixture('request'),20,0)),NULL,'Private helper campus omitted from offer page_v3');
+SELECT is((SELECT helper_campus FROM public.get_request_offer_page_v4(pg_temp.fixture('request'),20,0)),NULL,'Private helper campus omitted from offer page_v4');
 SELECT is(public.start_request_contact_conversation(pg_temp.fixture('request'),pg_temp.uid(2)),pg_temp.fixture('ab'),'Poster contact reuses preoffer conversation');
 SELECT public.decide_request_offer_for_round(pg_temp.fixture('offer'),'accepted',1,10);
 SELECT is(public.open_request_conversation(pg_temp.fixture('request'),1),pg_temp.fixture('ab'),'Acceptance links the same existing pair');

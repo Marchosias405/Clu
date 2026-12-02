@@ -1,11 +1,14 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { TabHeaderSlot, type MainTab } from './TabMasthead';
 
 const PRIMARY = "#9B1C31";
 
 type ScreenHeaderProps = {
   children: React.ReactNode;
+  rowID?: string;
+  tab?: MainTab;
 };
 
 /**
@@ -13,14 +16,15 @@ type ScreenHeaderProps = {
  * so it sits flush with the top of the screen. Header content (text/icons)
  * should be white to stay legible on the red background.
  */
-export default function ScreenHeader({ children }: ScreenHeaderProps) {
+export default function ScreenHeader({ children, rowID, tab }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
 
-  return (
+  const header = (
     <View style={[styles.header, { paddingTop: insets.top }]}>
-      <View style={styles.row}>{children}</View>
+      <View nativeID={rowID} style={styles.row}>{children}</View>
     </View>
   );
+  return tab ? <TabHeaderSlot tab={tab}>{header}</TabHeaderSlot> : header;
 }
 
 const styles = StyleSheet.create({

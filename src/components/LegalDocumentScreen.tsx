@@ -31,7 +31,7 @@ export default function LegalDocumentScreen({ documentId, onClose, onDocument }:
   }
   return <View style={styles.screen} accessibilityViewIsModal>
     <StatusBar style="light" />
-    <ScreenHeader>
+    <ScreenHeader rowID="clu-profile-header-legal">
       <Text accessibilityRole="header" style={styles.headerTitle}>{document.title}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={`Close ${document.title}`}
         onPress={onClose} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>

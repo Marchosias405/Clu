@@ -15,7 +15,7 @@ const moderation={decisionValidation:v=>Array.from(v.trim()).length<10||Array.fr
 const enforcement=load('src/lib/moderationEnforcement.ts',{'./moderation':moderation,'./safetyReports':reports});
 const api=load('src/lib/moderationAppeals.ts',{'./moderation':moderation,'./moderationEnforcement':enforcement,'./safetyReports':reports});
 const modelApi=load('src/lib/appealOperation.ts',{'./moderation':moderation,'./moderationAppeals':api,'./safetyReports':reports,
-  './env':{env:{supabaseUrl:'https://example.test'}},'@react-native-async-storage/async-storage':{default:{}}});
+  './env':{env:{supabaseUrl:'https://example.test'}},'./privateDrafts': { privateDrafts: { forAccount: () => ({}) } }});
 const fields={expectedVersion:0,outcome:'upheld',reason:'Please reconsider the context of this decision.'};
 const attempt={...fields,targetId:id(2),operationId:id(4),kind:'submit'};
 let serial=0,checks=0;

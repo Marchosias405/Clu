@@ -27,20 +27,21 @@ const clients = [];
 let checks = 0;
 async function test(name, run) { await run(); checks++; console.log('PASS ' + name); }
 
-function production(os, storage, createClient, browserWindow) {
+function production(os, storage, createClient, browserWindow, returnModule = false) {
   const modules = {
     '@/lib/crypto': {}, 'react-native-url-polyfill/auto': {},
     '@react-native-async-storage/async-storage': { default: storage, __esModule: true },
-    '@supabase/supabase-js': { createClient, processLock: sdk.processLock },
+    '@supabase/supabase-js': { createClient, processLock: sdk.processLock, navigatorLock: sdk.navigatorLock },
     'react-native': { Platform: { OS: os } },
     '@/lib/env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
   };
-  const globals = browserWindow === undefined ? {} : { window: browserWindow };
+  const globals = browserWindow === undefined ? {} : { window: browserWindow, navigator: { locks: {} } };
   modules['./credentialMigration'] = load('credentialMigration.ts', {});
   modules['expo-secure-store'] = storage.keychain;
   modules['react-native-quick-crypto'] = { ...crypto, Buffer };
   modules['./credentialStorage'] = load(os === 'web' ? 'credentialStorage.ts' : 'credentialStorage.native.ts', modules, globals);
-  return load('supabase.ts', modules, globals).supabase;
+  const runtime = load('supabase.ts', modules, globals);
+  return returnModule ? runtime : runtime.supabase;
 }
 
 function browserStorage() {
@@ -88,7 +89,7 @@ function fakeSession() {
 
 function realClient(os, storage, browserWindow) {
   const requests = [];
-  const supabase = production(os, storage, (url, publishableKey, options) => {
+  const {supabase, reconcileDeletedSession} = production(os, storage, (url, publishableKey, options) => {
     assert.equal(url, backend); assert.equal(publishableKey, key);
     const client = sdk.createClient(url, publishableKey, { ...options, global: {
       fetch: async (input, init) => {
@@ -102,8 +103,8 @@ function realClient(os, storage, browserWindow) {
     } });
     clients.push(client);
     return client;
-  }, browserWindow);
-  return { supabase, requests };
+  }, browserWindow, true);
+  return { supabase, requests, reconcileDeletedSession };
 }
 
 async function session(client) {
@@ -127,23 +128,23 @@ async function syntheticSignIn(client) {
     assert.equal(config.auth.autoRefreshToken, false);
   });
 
-  await test('only native uses protected persistent storage; browser and native refresh while running', () => {
+  await test('browser and native use protected persistent storage and refresh while running', () => {
     for (const [os, browserWindow] of [['web', browserStorage().browserWindow], ['android', undefined], ['ios', undefined]]) {
       const storage = {};
       const config = production(os, storage, (_url, _key, options) => options, browserWindow);
-      assert.equal(Boolean(config.auth.storage), os !== 'web', os);
+      assert.ok(config.auth.storage, os);
       assert.notEqual(config.auth.storage, storage, os);
-      assert.equal(config.auth.persistSession, os !== 'web', os);
+      assert.equal(config.auth.persistSession, true, os);
       assert.equal(config.auth.autoRefreshToken, true, os);
     }
   });
 
-  await test('all runtimes preserve PKCE, explicit URL handling and process locking', () => {
+  await test('all runtimes preserve PKCE and explicit URL handling, and browser tabs coordinate refreshes', () => {
     for (const [os, browserWindow] of [['web', undefined], ['web', browserStorage().browserWindow], ['android', undefined], ['ios', undefined]]) {
       const config = production(os, {}, (_url, _key, options) => options, browserWindow);
       assert.equal(config.auth.flowType, 'pkce');
       assert.equal(config.auth.detectSessionInUrl, false);
-      assert.equal(config.auth.lock, sdk.processLock);
+      assert.equal(config.auth.lock, browserWindow ? sdk.navigatorLock : sdk.processLock);
     }
   });
 
@@ -185,22 +186,16 @@ async function syntheticSignIn(client) {
     assert.equal(next.requests.length, 0);
   });
 
-  await test('browser removes legacy credentials and keeps a real SDK sign-in only in memory', async () => {
+  await test('browser removes legacy plaintext credentials before opening protected storage', async () => {
     const browser = browserStorage();
     const item = 'sb-campusclutch-runtime-auth-token';
     for (const suffix of ['', '-user', '-code-verifier']) browser.values.set(item + suffix, 'old credential');
     browser.values.set('sb-other-dev-auth-token', 'old development credential');
     browser.values.set('unrelated', 'retained');
-    const first = realClient('web', browser.storage, browser.browserWindow);
-    assert.equal(await session(first.supabase), null);
-    await syntheticSignIn(first.supabase);
-    assert.equal((await session(first.supabase)).user.id, userId);
+    const config = production('web', browser.storage, (_url, _key, options) => options, browser.browserWindow);
+    assert.ok(config.auth.storage);
     assert.deepEqual([...browser.values], [['unrelated','retained']]);
     assert.ok(!browser.operations.some(([operation]) => operation === 'set'));
-    const next = realClient('web', browser.storage, browser.browserWindow);
-    assert.equal(await session(next.supabase), null);
-    assert.equal(first.requests.length, 1);
-    assert.equal(next.requests.length, 0);
   });
 
   await test('browser startup migrates every legacy receipt independently and retries an interrupted write', async () => {
@@ -235,7 +230,7 @@ async function syntheticSignIn(client) {
       },
     }, { window: browserWindow });
     async function start() {
-      assert.equal(web.sessionStorageForProject(), undefined, 'Web sign-in still uses memory');
+      assert.ok(web.sessionStorageForProject());
       await new Promise(setImmediate); // Drain the in-memory stores' queued promises.
     }
     await start();
@@ -250,6 +245,71 @@ async function syntheticSignIn(client) {
     assert.equal(protectedValues.get(previous), 'pending previous receipt');
     assert.deepEqual([...values], [[unrelated, 'keep']]);
     assert.equal(protectedValues.has(unrelated), false);
+  });
+
+  await test('a delayed browser receipt migration cannot restore a cleared receipt or overwrite its replacement', async () => {
+    const {storage, browserWindow, values} = browserStorage();
+    const name = 'campusclutch:account-deletion:v1:' + encodeURIComponent(backend);
+    const records = new Map();
+    // Each synthetic transaction runs to completion in one turn, including
+    // requests added by its read callback. This test exercises the actual
+    // migration, encryption and compare-exchange code without a browser.
+    const indexedDB = {open() {
+      const open = {result: {close() {}, transaction() {
+        let read;
+        const store = {
+          get(key) { read = {result: records.get(key)}; return read; },
+          put(value, key) { records.set(key, value); return {result: key}; },
+          delete(key) { records.delete(key); return {}; },
+        };
+        const tx = {objectStore: () => store};
+        queueMicrotask(() => { read?.onsuccess?.(); tx.oncomplete(); });
+        return tx;
+      }}};
+      queueMicrotask(() => open.onsuccess());
+      return open;
+    }};
+    let delayed, resume;
+    const waiting = () => new Promise(resolve => { delayed = resolve; });
+    const cryptoForSlowTab = {
+      getRandomValues: bytes => crypto.webcrypto.getRandomValues(bytes),
+      subtle: { async generateKey(...args) {
+        if (delayed) {
+          const notify = delayed; delayed = undefined;
+          await new Promise(resolve => { resume = resolve; notify(); });
+        }
+        return crypto.webcrypto.subtle.generateKey(...args);
+      },
+      encrypt: (...args) => crypto.webcrypto.subtle.encrypt(...args),
+      decrypt: (...args) => crypto.webcrypto.subtle.decrypt(...args) },
+    };
+    function tab(webCrypto) {
+      return load('credentialStorage.ts', {
+        '@react-native-async-storage/async-storage': {default: storage, __esModule: true},
+        './credentialMigration': load('credentialMigration.ts', {}),
+      }, {window: browserWindow, indexedDB, crypto: webCrypto, TextEncoder, TextDecoder}).credentialStorage;
+    }
+    const slow = tab(cryptoForSlowTab), active = tab(crypto.webcrypto);
+    for (const next of [null, 'replacement receipt']) {
+      values.set(name, 'legacy receipt');
+      const started = waiting();
+      const lateRead = slow.getItem(name);
+      await started;
+      assert.equal(await active.compareExchange(name, 'legacy receipt', next), true);
+      resume();
+      assert.equal(await lateRead, next);
+      assert.equal(await active.getItem(name), next);
+    }
+    await active.removeItem(name);
+    values.set(name, 'legacy receipt');
+    const started = waiting();
+    const lateRead = slow.getItem(name);
+    await started;
+    values.set(name, 'new legacy receipt');
+    resume();
+    assert.equal(await lateRead, null);
+    assert.equal(values.get(name), 'new legacy receipt');
+    assert.equal(await active.getItem(name), 'new legacy receipt');
   });
 
   await test('native restores signed-in sessions across launches with only ciphertext in AsyncStorage', async () => {
@@ -307,6 +367,16 @@ async function syntheticSignIn(client) {
     const bytes = Buffer.from(native.values.get(sealed), 'base64'); bytes[28] ^= 1;
     native.values.set(sealed,bytes.toString('base64'));
     await assert.rejects(adapter.getItem('receipt'));
+  });
+  await test('completed deletion retires the matching unexpired session and preserves a replacement login', async () => {
+    const {supabase, requests, reconcileDeletedSession} = realClient('android', nativeStorage().storage);
+    await syntheticSignIn(supabase);
+    assert.ok((await session(supabase)).expires_at > Date.now() / 1000);
+    await reconcileDeletedSession('previous-account');
+    assert.equal((await session(supabase)).user.id, userId);
+    await reconcileDeletedSession(userId);
+    assert.equal(await session(supabase), null);
+    assert.equal(requests.length, 1, 'Completion is local after server deletion');
   });
   console.log(`Supabase runtime regressions: ${checks} passed.`);
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

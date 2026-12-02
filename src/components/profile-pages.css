@@ -1,0 +1,239 @@
+.clu-profile-region { display: contents; }
+
+.clu-visibility-setting {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3rem;
+  box-sizing: border-box;
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.25rem;
+  color: #2b2525;
+  font-family: system-ui, sans-serif;
+}
+.clu-visibility-boxed {
+  margin-top: 1.5rem;
+  padding: 0.9375rem;
+  border: 1px solid #e8dddf;
+  border-radius: 0.75rem;
+  background: #fbf8f8;
+}
+.clu-visibility-copy { display: grid; min-width: 0; gap: 0.2rem; }
+.clu-visibility-copy strong { font-size: 0.9375rem; line-height: 1.35; font-weight: 750; }
+.clu-visibility-copy > span { font-size: 0.8125rem; line-height: 1.4; color: #635c5c; }
+
+.clu-visibility-setting > input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.clu-visibility-track {
+  display: flex;
+  align-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 2.75rem;
+  height: 1.625rem;
+  padding: 0.1875rem;
+  border: 1px solid #71676a;
+  border-radius: 999px;
+  background: #71676a;
+  pointer-events: none;
+}
+.clu-visibility-track::before {
+  content: "";
+  height: 1rem;
+  width: 1rem;
+  border-radius: 50%;
+  background: white;
+}
+.clu-visibility-setting > input:checked + .clu-visibility-track {
+  justify-content: flex-end;
+  background: #9b1c31;
+  border-color: #9b1c31;
+}
+.clu-visibility-setting > input:disabled { cursor: default; }
+.clu-visibility-setting > input:disabled + .clu-visibility-track { opacity: 0.48; }
+.clu-visibility-setting > input:focus-visible + .clu-visibility-track {
+  outline: 3px solid #9b1c31;
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  .clu-visibility-track { forced-color-adjust: none; border-color: ButtonText; background: Canvas; }
+  .clu-visibility-track::before { background: ButtonText; }
+  .clu-visibility-setting > input:checked + .clu-visibility-track { background: Highlight; border-color: Highlight; }
+  .clu-visibility-setting > input:checked + .clu-visibility-track::before { background: HighlightText; }
+  .clu-visibility-setting > input:focus-visible + .clu-visibility-track { outline-color: Highlight; }
+}
+
+@media (min-width: 56rem) {
+  [id^="clu-profile-scroll-"] {
+    --profile-gap: clamp(1rem, 2.2vw, 1.75rem);
+    --profile-pad: clamp(1.25rem, 2.4vw, 2rem);
+    --profile-rule: #ded6d5;
+    background: #f7f5f3;
+  }
+  #clu-profile-page-own { background-color: #f7f5f3; }
+  #clu-profile-scroll-own { background-color: transparent; }
+
+  [id^="clu-profile-header-"] {
+    width: 100%;
+    max-width: 68rem;
+    margin-inline: auto;
+  }
+
+  #clu-profile-header-legal { max-width: 42.5rem; }
+  #clu-profile-header-blocked { max-width: 46rem; }
+
+  #clu-profile-edit {
+    flex-direction: row;
+    gap: 0.5rem;
+    padding-inline: 1rem;
+    border: 1px solid #ffffff70;
+    border-radius: 0.75rem;
+    color: white;
+    font: 700 1rem system-ui, sans-serif;
+  }
+  #clu-profile-edit::after { content: attr(aria-label); }
+  #clu-profile-edit:hover { background-color: #ffffff18; }
+
+  [id^="clu-profile-scroll-"] > div {
+    box-sizing: border-box;
+    width: calc(100% - 3rem);
+    max-width: 68rem;
+    margin-inline: auto;
+    padding: clamp(1.5rem, 3vw, 2.5rem) 0 3rem;
+    overflow-wrap: anywhere;
+  }
+
+  #clu-profile-scroll-own > div, #clu-profile-scroll-student > div,
+  #clu-profile-scroll-settings > div, #clu-profile-scroll-onboarding > div {
+    display: grid;
+    align-items: start;
+    align-content: start;
+    gap: var(--profile-gap);
+  }
+
+  #clu-profile-scroll-own > div { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  #clu-profile-scroll-student > div { grid-template-columns: minmax(16rem, 0.8fr) minmax(0, 1.5fr); }
+
+  .clu-profile-region {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .clu-profile-overview, .clu-profile-account, .clu-profile-student, .clu-profile-details {
+    gap: 1rem;
+  }
+
+  .clu-profile-overview > div, .clu-profile-account > div,
+  .clu-profile-student > div, .clu-profile-details > div,
+  .clu-profile-basics, .clu-profile-social, .clu-profile-interests {
+    box-sizing: border-box;
+    min-width: 0;
+    margin-block: 0;
+    padding: var(--profile-pad);
+    border: 1px solid var(--profile-rule);
+    border-radius: 1rem;
+    background-color: white;
+  }
+
+  #clu-profile-identity {
+    border-top: 3px solid #9b1c31;
+    background-color: #fffafb;
+  }
+
+  #clu-profile-scroll-own :is(.clu-profile-overview, .clu-profile-account) > div {
+    background-color: rgb(255 255 255 / 40%);
+  }
+
+  #clu-profile-scroll-settings > div, #clu-profile-scroll-onboarding > div {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
+    grid-template-areas: "basics interests" "social interests";
+    grid-template-rows: max-content 1fr;
+  }
+
+  #clu-profile-scroll-onboarding > div {
+    grid-template-areas: "intro intro" "basics interests" "social interests";
+    grid-template-rows: auto max-content 1fr;
+  }
+
+  .clu-profile-intro { grid-area: intro; align-items: center; }
+  .clu-profile-intro > :last-child { margin-bottom: 0; }
+  .clu-profile-basics { grid-area: basics; }
+  .clu-profile-interests { grid-area: interests; }
+  .clu-profile-social { grid-area: social; }
+  #clu-profile-edit-years, #clu-profile-onboarding-years {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .clu-profile-interests > :first-child, .clu-profile-social > :first-child {
+    margin-top: 0;
+    font-size: 1.375rem;
+  }
+
+  #clu-profile-interest-categories > div {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  #clu-profile-scroll-blocked > div, #clu-profile-scroll-appeals > div,
+  #clu-profile-scroll-deletion > div {
+    max-width: 46rem;
+    margin-block: var(--profile-pad);
+    padding: var(--profile-pad);
+    border: 1px solid var(--profile-rule);
+    border-radius: 1rem;
+    background: white;
+  }
+
+  #clu-profile-scroll-state > div { max-width: 40rem; }
+  #clu-profile-scroll-blocked > div > [role="button"],
+  #clu-profile-scroll-appeals > div > [role="button"] {
+    align-self: flex-start;
+    min-width: 7rem;
+  }
+  [id^="clu-profile-scroll-"] :focus-visible, [id^="clu-profile-header-"] :focus-visible {
+    outline: 3px solid #9b1c31;
+    outline-offset: 2px;
+  }
+  [id^="clu-profile-header-"] :focus-visible { outline-color: white; }
+}
+
+.clu-invite-backdrop {
+  border-radius: 20px;
+  background: linear-gradient(112deg, #f7dfe4, #ffefd8 85%);
+}
+.clu-invite-glass {
+  position: relative;
+  isolation: isolate;
+  padding: 18px;
+  border: 1px solid #debdbf;
+  border-radius: inherit;
+  background-color: rgba(255, 250, 249, .76);
+  -webkit-backdrop-filter: blur(4px) saturate(150%);
+  backdrop-filter: blur(4px) saturate(150%);
+}
+.clu-invite-glass > span[aria-hidden] {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .clu-invite-backdrop .clu-invite-glass[data-glass-host] {
+    background: #fff8f5 !important;
+    border: 1px solid currentColor !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .clu-invite-glass > canvas, .clu-invite-glass > span[aria-hidden] { display: none; }
+}

@@ -69,6 +69,7 @@ function harness(kind = 'contact', options = {}) {
     list.push({ args, resolve, reject }); return promise;
   };
   const modules = {
+    '@/components/RequestLayout': { __esModule: true, default: "View" },
     react,
     'react-native': { AppState, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', TextInput: 'TextInput',
       Alert: { alert() {} }, StyleSheet: { create: value => value } },

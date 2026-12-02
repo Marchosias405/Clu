@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { ActivityIndicator, AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenHeader from '../components/ScreenHeader';
+import { NotificationPage } from '../components/NotificationLayout';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationsContext';
 import { createNotificationInbox } from '../lib/notificationInbox';
@@ -81,8 +82,8 @@ function AccountNotifications({ userId }: { userId: string }) {
   };
   const busy = state.markingAllRead || state.mutatingIds.length > 0;
 
-  return <View style={styles.screen}>
-    <ScreenHeader>
+  return <NotificationPage nativeID="clu-notifications" style={styles.screen}>
+    <ScreenHeader rowID="clu-notifications-header">
       <View style={styles.heading}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.headerButton}
           onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}>
@@ -90,21 +91,22 @@ function AccountNotifications({ userId }: { userId: string }) {
         </Pressable>
         <Text style={styles.title}>Notifications</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Push notification settings" style={styles.headerButton}
+      <Pressable nativeID="clu-notifications-settings" accessibilityRole="button" accessibilityLabel="Push notification settings" style={styles.headerButton}
         onPress={() => router.push('/notification-preferences')}>
         <Ionicons name="settings-outline" size={23} color="white" />
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Refresh notifications" style={styles.headerButton}
+      <Pressable nativeID="clu-notifications-refresh" accessibilityRole="button" accessibilityLabel="Refresh notifications" style={styles.headerButton}
         disabled={state.loading || state.refreshing} accessibilityState={{ disabled: state.loading || state.refreshing }} onPress={refresh}>
         <Ionicons name="refresh" size={24} color="white" />
       </Pressable>
     </ScreenHeader>
     <FlatList
+      nativeID="clu-notifications-list"
       data={state.items} keyExtractor={item => item.id}
       contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 28 }]}
       refreshControl={<RefreshControl refreshing={state.refreshing} onRefresh={refresh} tintColor={COLORS.primary} />}
       ListHeaderComponent={<>
-        <View style={styles.toolbar}>
+        <View nativeID="clu-notifications-toolbar" style={styles.toolbar}>
           <Text accessibilityLiveRegion="polite" style={styles.count}>{state.unreadCount} unread</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Mark all notifications read"
             disabled={!state.loaded || busy || state.unreadCount === 0}
@@ -122,12 +124,12 @@ function AccountNotifications({ userId }: { userId: string }) {
         </View>}
         {state.loading && !state.loaded && state.items.length === 0 && !state.error && !navigationError && <LoadingSkeleton variant="inbox" label="Loading notifications" rows={4} style={styles.loading} />}
       </>}
-      ListEmptyComponent={state.loaded && !state.error ? <View style={styles.empty}>
+      ListEmptyComponent={state.loaded && !state.error ? <View nativeID="clu-notifications-empty" style={styles.empty}>
         <Ionicons name="notifications-outline" size={36} color={COLORS.primary} />
         <Text style={styles.emptyTitle}>You’re all caught up</Text>
         <Text style={styles.emptyBody}>Help offers, request updates, messages and account warnings will appear here.</Text>
       </View> : null}
-      renderItem={({ item }) => <Pressable accessibilityRole="button"
+      renderItem={({ item }) => <Pressable testID={item.read_at ? 'notification-read' : 'notification-unread'} accessibilityRole="button"
         accessibilityLabel={`${item.title}. ${item.body}${item.read_at ? '' : '. Unread'}`}
         disabled={busy || openingId !== null} accessibilityState={{ disabled: busy || openingId !== null, busy: openingId === item.id }}
         style={[styles.row, !item.read_at && styles.unreadRow]}
@@ -135,11 +137,11 @@ function AccountNotifications({ userId }: { userId: string }) {
         <View style={styles.icon}>
           <Ionicons name={item.navigation_key === 'account_notice' ? 'alert-circle-outline' : item.navigation_key === 'conversation' ? 'chatbubble-outline' : 'list-outline'} size={22} color={COLORS.primary} />
         </View>
-        <View style={styles.body}>
-          <Text style={styles.rowTitle}>{item.title}</Text>
-          <Text style={styles.bodyText}>{item.body}</Text>
-          <Text style={styles.time}>{new Date(item.created_at.replace(/\.\d+/, fraction => fraction.slice(0, 4))).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</Text>
-          <Text style={styles.actionHint}>{item.navigation_key === 'account_notice' ? 'View decision & warning count'
+        <View testID="notification-content" style={styles.body}>
+          <Text testID="notification-title" style={styles.rowTitle}>{item.title}</Text>
+          <Text testID="notification-description" style={styles.bodyText}>{item.body}</Text>
+          <Text testID="notification-time" style={styles.time}>{new Date(item.created_at.replace(/\.\d+/, fraction => fraction.slice(0, 4))).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</Text>
+          <Text testID="notification-destination" style={styles.actionHint}>{item.navigation_key === 'account_notice' ? 'View decision & warning count'
             : !getNotificationTarget(item) ? 'No longer available' : item.navigation_key === 'conversation' ? 'Open conversation' : 'View request'}</Text>
         </View>
         {openingId === item.id ? <ActivityIndicator color={COLORS.primary} />
@@ -150,7 +152,7 @@ function AccountNotifications({ userId }: { userId: string }) {
         style={[styles.loadMore, (state.loadingMore || busy) && styles.disabled]}
         onPress={() => { void model.loadMore(); }}><Text style={styles.action}>{state.loadingMore ? 'Loading…' : 'Load older notifications'}</Text></Pressable> : null}
     />
-  </View>;
+  </NotificationPage>;
 }
 
 const styles = StyleSheet.create({

@@ -38,7 +38,7 @@ function fingerprint() {
     .split(/\r?\n/).filter(Boolean);
   assert.ok(tables.every(table => /^[a-z_]+\.[a-z_]+$/.test(table)));
   // Only counts and digests leave PostgreSQL; raw Auth data and HMAC keys never do.
-  return sql(tables.map(table => `select '${table}' || ':' || count(*)::text || ':' || md5(coalesce(string_agg(row_to_json(t)::text, chr(10) order by row_to_json(t)::text), '')) from ${table} t`).join(' union all '));
+  return sql(tables.map(table => `select '${table}' || ':' || count(*)::text || ':' || md5(coalesce(string_agg(row_to_json(t)::text, chr(10) order by row_to_json(t)::text), '')) from ${table} t`).join(' union all ') + ' order by 1');
 }
 const compile = relative => ts.transpileModule(fs.readFileSync(path.join(root, relative), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },

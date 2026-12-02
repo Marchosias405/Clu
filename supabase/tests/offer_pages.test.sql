@@ -28,7 +28,7 @@ SELECT is((SELECT count(*) FROM public.get_request_offer_page((SELECT id FROM fi
 SELECT pg_temp.login(1);
 SELECT is((SELECT count(*) FROM public.get_request_offer_page((SELECT id FROM fixtures WHERE name='first'))),2::bigint,'Owner sees both helpers');
 SELECT is((SELECT count(*) FROM public.profiles WHERE id='77777777-7777-4777-8777-000000000002'),0::bigint,'Private profile remains hidden from general queries');
-SELECT ok((SELECT bool_and(helper_display_name='Private Offer Helper' AND helper_major='Computing Science' AND helper_year=2 AND helper_campus IS NOT NULL) FROM public.get_request_offer_page((SELECT id FROM fixtures WHERE name='first'))),'Owner receives approved summary despite disabled discovery');
+SELECT ok((SELECT bool_and(helper_display_name='Private Offer Helper' AND helper_major='Computing Science' AND helper_year=2 AND helper_campus IS NULL) FROM public.get_request_offer_page((SELECT id FROM fixtures WHERE name='first'))),'Private offer shows the helper’s name, major and year while withholding campus');
 SELECT is((SELECT to_jsonb(p) ?| array['email','avatar_path','social_links','interests','onboarding_completed_at'] FROM public.get_request_offer_page((SELECT id FROM fixtures WHERE name='first'),1,0) p),false,'Summary omits private/contact/profile fields');
 SELECT is((SELECT count(*) FROM public.get_request_offer_page((SELECT id FROM fixtures WHERE name='first'),1,0)),1::bigint,'Page size enforced');
 SELECT isnt((SELECT id FROM public.get_request_offer_page((SELECT id FROM fixtures WHERE name='first'),1,0)),(SELECT id FROM public.get_request_offer_page((SELECT id FROM fixtures WHERE name='first'),1,1)),'Next page returns different offer');
