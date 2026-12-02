@@ -142,7 +142,7 @@ export default function ResetPasswordScreen() {
 
   if (isPreparing) {
     return (
-      <ScrollView style={styles.screen} contentContainerStyle={[styles.centeredScreen, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
+      <ScrollView nativeID="clu-auth-result-pending" style={styles.screen} contentContainerStyle={[styles.centeredScreen, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
         <ActivityIndicator size="large" color={COLORS.primary} />
         <Text style={styles.loadingText}>
           Verifying your reset link...
@@ -153,12 +153,12 @@ export default function ResetPasswordScreen() {
 
   if (errorMessage && !password && !confirmPassword) {
     return (
-      <ScrollView style={styles.screen} contentContainerStyle={[styles.centeredScreen, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
+      <ScrollView nativeID="clu-auth-result-invalid" style={styles.screen} contentContainerStyle={[styles.centeredScreen, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
         <View style={styles.brandIcon}>
           <Ionicons name="alert-outline" size={34} color="#FFFFFF" />
         </View>
 
-        <Text style={styles.title}>Reset link unavailable</Text>
+        <Text accessibilityRole="header" style={styles.title}>Reset link unavailable</Text>
 
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{errorMessage}</Text>
@@ -193,6 +193,7 @@ export default function ResetPasswordScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <ScrollView
+        nativeID="clu-auth-result-password"
         contentContainerStyle={[
           styles.scrollContent,
           {
@@ -207,7 +208,7 @@ export default function ResetPasswordScreen() {
           <Ionicons name="lock-closed-outline" size={34} color="#FFFFFF" />
         </View>
 
-        <Text style={styles.title}>Choose a new password</Text>
+        <Text accessibilityRole="header" style={styles.title}>Choose a new password</Text>
 
         <Text style={styles.subtitle}>
           Enter a new password for your Clu account.
@@ -217,6 +218,7 @@ export default function ResetPasswordScreen() {
 
         <View style={styles.passwordInputContainer}>
           <TextInput
+            accessibilityLabel="New password"
             style={styles.passwordInput}
             value={password}
             onChangeText={setPassword}
@@ -229,6 +231,8 @@ export default function ResetPasswordScreen() {
           />
 
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={passwordVisible ? "Hide password" : "Show password"}
             style={styles.visibilityButton}
             onPress={() => setPasswordVisible((current) => !current)}
             disabled={isSubmitting}
@@ -248,6 +252,7 @@ export default function ResetPasswordScreen() {
         </Text>
 
         <TextInput
+          accessibilityLabel="Confirm new password"
           style={styles.input}
           value={confirmPassword}
           onChangeText={setConfirmPassword}
@@ -270,6 +275,7 @@ export default function ResetPasswordScreen() {
         ) : null}
 
         <Pressable
+          accessibilityRole="button"
           style={[
             styles.primaryButton,
             isSubmitting && styles.primaryButtonDisabled,

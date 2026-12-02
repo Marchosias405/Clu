@@ -98,7 +98,7 @@ export default function AuthCallbackScreen() {
   ]);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: COLORS.background }} contentContainerStyle={[styles.screen, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
+    <ScrollView nativeID="clu-auth-result-verification" style={styles.page} contentContainerStyle={[styles.screen, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
       <View style={styles.brandIcon}>
         <Ionicons
           name={
@@ -111,7 +111,7 @@ export default function AuthCallbackScreen() {
         />
       </View>
 
-      <Text style={styles.title}>
+      <Text accessibilityRole="header" style={styles.title}>
         {errorMessage
           ? "Verification failed"
           : "Verifying your email"}
@@ -156,6 +156,7 @@ export default function AuthCallbackScreen() {
 }
 
 const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: COLORS.background },
   screen: {
     flexGrow: 1,
     alignItems: "center",

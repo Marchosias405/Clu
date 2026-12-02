@@ -32,6 +32,7 @@ function harness(kind = 'standing') {
     '../lib/accountStanding': { getAccountStanding: () => { const request = deferred(); requests.push(request); return request.promise; }, acknowledgeAccountNotice: async () => {} },
     './ModerationShell': { ModerationButton: 'Button', moderationStyles: {} },
     './AccountAppeals': { default: 'Appeals', __esModule: true },
+    './ModerationRegion': { default: 'Region', __esModule: true },
     'expo-router': { useRouter: () => ({}) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({}) },
     './ScreenHeader': { default: 'Header', __esModule: true },

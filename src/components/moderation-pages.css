@@ -1,7 +1,7 @@
 .clu-mod-region { display: contents; }
 
 @media (min-width: 56rem) {
-  #clu-moderation, #clu-safety-report {
+  #clu-moderation, #clu-safety-report, #clu-account-standing {
     --mod-width: 72rem;
     --mod-pad: clamp(1.125rem, 2vw, 1.75rem);
     --mod-gap: clamp(1rem, 2.2vw, 2rem);
@@ -42,6 +42,10 @@
   #clu-mod-scroll-holds > div:has(> .clu-mod-records),
   #clu-mod-scroll-appeals > div:has(> .clu-mod-panel) {
     grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  }
+  #clu-mod-scroll-standing > div:has(> .clu-mod-context) {
+    max-width: 62rem;
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
   }
   #clu-mod-scroll-case > div > :first-child,
   #clu-mod-scroll-direct > div > :not(.clu-mod-stack) {
@@ -96,7 +100,7 @@
     align-items: center;
   }
   [data-testid="moderation-appeal-row"] > [role="button"] { grid-area: 1 / 2 / 3 / 3; }
-  :is(#clu-moderation, #clu-safety-report) :focus-visible {
+  :is(#clu-moderation, #clu-safety-report, #clu-account-standing) :focus-visible {
     outline: 3px solid var(--mod-accent);
     outline-offset: 2px;
   }
