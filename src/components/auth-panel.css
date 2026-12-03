@@ -1,0 +1,107 @@
+.clu-auth-panel {
+  --auth-accent: #9b1c31;
+  --auth-ink: #2b2525;
+  --auth-paper: #fff;
+  --auth-edge: #e2dada;
+  --auth-field-edge: #998c8e;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-self: center;
+  width: 100%;
+  max-width: 31.5rem;
+  min-width: 0;
+}
+
+.clu-auth-brand {
+  display: flex;
+  flex-direction: column;
+}
+
+.clu-auth-panel :is(input, button, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--auth-accent);
+  outline-offset: 2px;
+}
+
+.clu-auth-panel input {
+  caret-color: var(--auth-accent);
+}
+
+@media (min-width: 44rem) {
+  [id^="clu-auth-result-"] {
+    background-color: #f7f5f3;
+    padding-block: 1.5rem;
+  }
+
+  [id^="clu-auth-result-"] > div {
+    flex: 0 0 auto;
+    width: min(31.5rem, calc(100% - 3rem));
+    margin: auto;
+    padding-inline: clamp(1.5rem, 3vw, 2.5rem);
+    border: 1px solid #e2dada;
+    border-radius: 1.25rem;
+    background-color: #fff;
+  }
+
+  [id^="clu-auth-result-"] :focus-visible {
+    outline: 2px solid #9b1c31;
+    outline-offset: 2px;
+  }
+
+  [id^="clu-auth-page-"] {
+    background-color: #f7f5f3;
+  }
+
+  .clu-auth-panel {
+    padding: 2rem 2.5rem 1.25rem;
+    border: 1px solid var(--auth-edge);
+    border-radius: 1.25rem;
+    background: var(--auth-paper);
+  }
+
+  .clu-auth-brand {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.625rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .clu-auth-brand > :first-child {
+    align-self: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    margin: 0;
+  }
+
+  .clu-auth-brand > :nth-child(2) {
+    align-self: center;
+    margin: 0;
+    font-size: 1.375rem;
+  }
+
+  .clu-auth-panel :is(h1, [role="heading"]) {
+    margin: 0;
+    color: var(--auth-ink);
+    font-size: 2rem;
+    line-height: 1.18;
+    letter-spacing: -0.025em;
+    text-align: left;
+  }
+
+  .clu-auth-panel :is(h1, [role="heading"]) + * {
+    margin: 0.5rem 0 1.375rem;
+    padding: 0;
+    text-align: left;
+  }
+
+  .clu-auth-panel input,
+  .clu-auth-panel div:has(> input + :is(button, [role="button"])) {
+    border-color: var(--auth-field-edge);
+  }
+
+  #clu-sign-up-links {
+    flex-flow: row wrap;
+    justify-content: space-between;
+    column-gap: 0.75rem;
+  }
+}

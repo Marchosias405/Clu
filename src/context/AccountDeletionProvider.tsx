@@ -3,6 +3,7 @@ import { LoadingState, LoadingNotice } from '@/components/LoadingState';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { reconcileDeletedSession } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { ModerationButton, moderationStyles as styles } from '../components/ModerationShell';
 import { clearDeletedAccountDrafts, clearDeletionReceipt, confirmAccountDeletion, finishAccountDeletion, readDeletionReceipt } from '../lib/accountDeletion';
@@ -15,7 +16,8 @@ export function DeleteAccountButton({ variant = 'default' }: { variant?: 'defaul
   return <ModerationButton title="Delete account" onPress={open} />;
 }
 export function AccountDeletionProvider({ children }: { children: React.ReactNode }) {
-  const { user, signOut } = useAuth();
+  const { user, draftSessionId, retrySessionRestore } = useAuth();
+  const principal = user ? user.id + ':' + (draftSessionId ?? '') : null;
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [receipt, setReceipt] = useState<DeletionReceipt | null>(null);
@@ -25,6 +27,18 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [recovery, setRecovery] = useState<'unavailable' | 'retry' | null>(null);
+  const [formOwner, setFormOwner] = useState(principal);
+  const livePrincipal = useRef(principal);
+  livePrincipal.current = principal;
+  if (formOwner !== principal) {
+    setFormOwner(principal);
+    setPassword('');
+    setConfirmation('');
+    setOpen(false);
+    setDone(false);
+    setError('');
+    setRecovery(null);
+  }
   const running = useRef(false);
   const confirmationInput = useRef<TextInput>(null);
   const insets = useSafeAreaInsets();
@@ -40,17 +54,21 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
       // Clear only this account's local drafts, and sign out before the next
       // student can use the app. Keep the receipt if local cleanup fails.
       await clearDeletedAccountDrafts(value.userId);
-      if (user?.id === value.userId) { const failed = await signOut(); if (failed) throw failed; }
-      await clearDeletionReceipt(); setReceipt(null); setDone(true); setOpen(true); setRecovery(null);
+      await reconcileDeletedSession(value.userId);
+      await retrySessionRestore();
+      if (!await clearDeletionReceipt(value)) { await load(); return; }
+      setReceipt(null);
+      const showCompletion = livePrincipal.current === null || livePrincipal.current.startsWith(value.userId + ':');
+      setDone(showCompletion); setOpen(showCompletion); setRecovery(null);
     } else if (status === 'unconfirmed') {
       setRecovery('unavailable'); setConfirmation('');
     } else { setError('Cleanup is in progress. You can close the app and check again later.'); }
   }
   async function forgetUnavailableReceipt() {
-    if (running.current || recovery !== 'unavailable') return;
+    if (running.current || !receipt || recovery !== 'unavailable') return;
     running.current = true; setBusy(true); setError('');
     try {
-      await clearDeletionReceipt();
+      if (!await clearDeletionReceipt(receipt)) { await load(); return; }
       setReceipt(null); setRecovery(null); setConfirmation(''); setOpen(false);
     } catch { setError('Unable to remove the saved receipt. Please try again.'); }
     finally { running.current = false; setBusy(false); }
@@ -65,7 +83,7 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
       if (confirm) {
         if (!user?.email || confirmation !== 'DELETE' || !password) throw new Error('Enter your password and type DELETE.');
         value = await confirmAccountDeletion(user.id, user.email, password, receipt,
-          saved => { setReceipt(saved); setRecovery(null); }, () => { setReceipt(null); setRecovery(null); });
+          saved => { setReceipt(saved); setRecovery(null); }, next => { setReceipt(next); setRecovery(null); });
       }
       if (value) await finish(value);
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to finish deletion. Please retry.'); }
@@ -74,13 +92,13 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
   const showing = open || receipt || !loaded;
   return <Context.Provider value={() => { Keyboard.dismiss(); setOpen(true); setDone(false); setError(''); setConfirmation(''); setPassword(''); }}>
     {showing ? <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.content, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }, !loaded && { flexGrow: 1, justifyContent: 'center' }]}>
+      <ScrollView nativeID="clu-profile-scroll-deletion" style={{ flex: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.content, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }, !loaded && { flexGrow: 1, justifyContent: 'center' }]}>
         {loaded && <Text accessibilityRole="header" style={styles.heading}>{done ? 'Account deleted' : recovery === 'unavailable' ? 'Deletion status unavailable' : receipt ? 'Finishing account deletion' : 'Delete your account?'}</Text>}
         {!loaded ? error ? <>
-          <Text accessibilityRole="header" style={styles.heading}>Unable to open CampusClutch</Text>
+          <Text accessibilityRole="header" style={styles.heading}>Unable to open Clu</Text>
           <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>
           <ModerationButton title="Retry" onPress={() => { void load(); }} />
-        </> : <LoadingState title="Opening CampusClutch" /> : done ? <>
+        </> : <LoadingState title="Opening Clu" /> : done ? <>
           <Text style={styles.body}>Your account and photo have been removed. Past messages remain as “Deleted student”.</Text>
           <ModerationButton title="Return to sign in" primary onPress={() => { setOpen(false); setDone(false); }} />
         </> : <>

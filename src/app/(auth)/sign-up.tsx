@@ -1,3 +1,4 @@
+import { AuthBrand, AuthPanel } from "@/components/AuthPanel";
 import LegalLinks from "@/components/LegalLinks";
 import { MotionPressable as Pressable } from '@/components/motion';
 import { Ionicons } from "@expo/vector-icons";
@@ -5,6 +6,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -46,11 +48,12 @@ function signupRateLimitMessage(error: { code?: string; status?: number }) {
 
 export default function SignUpScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ verify?: string; email?: string }>();
+  const params = useLocalSearchParams<{ verify?: string; email?: string; ref?: string }>();
   const insets = useSafeAreaInsets();
   const { signUp, resendVerification } = useAuth();
 
   const [email, setEmail] = useState("");
+  const [referralCode, setReferralCode] = useState(typeof params.ref === "string" ? params.ref.trim().toUpperCase() : "");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -88,13 +91,19 @@ export default function SignUpScreen() {
       return;
     }
 
+    const invite = referralCode.trim().toUpperCase();
+    if (invite && !/^[A-F0-9]{16}$/.test(invite)) {
+      setErrorMessage("Check the 16-character invite code, or leave it blank to continue.");
+      return;
+    }
+
     requestInFlight.current = true;
     setIsSubmitting(true);
     setErrorMessage(null);
     setMessage(null);
 
     try {
-      const result = await signUp(normalizedEmail, password);
+      const result = await signUp(normalizedEmail, password, invite || undefined);
 
       if (result.error) {
         const alreadyRegistered =
@@ -104,7 +113,7 @@ export default function SignUpScreen() {
           signupRateLimitMessage(result.error) ??
             (alreadyRegistered
               ? "This email is already registered. Sign in with your existing password or reset it."
-              : "Unable to create the account. Check your information and try again.")
+              : invite ? "Unable to sign up. Check your details and invite code, or clear the code and try again." : "Unable to create the account. Check your information and try again.")
         );
         requestInFlight.current = false;
         setIsSubmitting(false);
@@ -173,6 +182,7 @@ export default function SignUpScreen() {
     return (
       <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView
+        nativeID="clu-auth-page-verify-email"
         style={styles.screen}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
@@ -183,100 +193,107 @@ export default function SignUpScreen() {
           },
         ]}
       >
-        <View style={styles.brandIcon}>
-          <Ionicons name="mail-outline" size={34} color="#FFFFFF" />
-        </View>
+        <AuthPanel>
+          <AuthBrand>
+            <View style={styles.brandIcon}>
+              <Ionicons name="mail-outline" size={34} color="#FFFFFF" />
+            </View>
+          </AuthBrand>
 
-        <Text style={styles.title}>Check your email</Text>
+          <Text accessibilityRole="header" aria-level={1} style={styles.title}>Check your email</Text>
 
-        <Text style={styles.subtitle}>
-          Open the verification link on any device. Then return to CampusClutch and sign in.
-        </Text>
-        <Text style={styles.label}>Email address</Text>
-        <TextInput
-          style={styles.input}
-          accessibilityLabel="Verification email address"
-          value={verificationEmail}
-          onChangeText={value => {
-            setVerificationEmail(value);
-            setErrorMessage(null);
-            setMessage(null);
-          }}
-          placeholder="student@example.com"
-          placeholderTextColor={COLORS.mutedText}
-          autoCapitalize="none" autoCorrect={false}
-          keyboardType="email-address" autoComplete="email"
-          editable={!verificationBusy}
-        />
-        {message ? (
-          <View style={styles.messageBox}>
-            <Text style={styles.messageText}>{message}</Text>
-          </View>
-        ) : null}
+          <Text style={styles.subtitle}>
+            Open the verification link on any device. Then return to Clu and sign in.
+          </Text>
+          <Text style={styles.label}>Email address</Text>
+          <TextInput
+            style={styles.input}
+            accessibilityLabel="Verification email address"
+            value={verificationEmail}
+            onChangeText={value => {
+              setVerificationEmail(value);
+              setErrorMessage(null);
+              setMessage(null);
+            }}
+            placeholder="student@example.com"
+            placeholderTextColor={COLORS.mutedText}
+            autoCapitalize="none" autoCorrect={false}
+            keyboardType="email-address" autoComplete="email"
+            editable={!verificationBusy}
+          />
+          {message ? (
+            <View style={styles.messageBox} accessibilityLiveRegion="polite">
+              <Text style={styles.messageText}>{message}</Text>
+            </View>
+          ) : null}
 
-        {errorMessage ? (
-          <View style={styles.errorBox}>
-            <Ionicons
-              name="alert-circle-outline"
-              size={18}
-              color={COLORS.errorText}
-            />
-            <Text style={styles.errorText}>{errorMessage}</Text>
-          </View>
-        ) : null}
+          {errorMessage ? (
+            <View style={styles.errorBox} accessibilityRole="alert">
+              <Ionicons
+                name="alert-circle-outline"
+                size={18}
+                color={COLORS.errorText}
+              />
+              <Text style={styles.errorText}>{errorMessage}</Text>
+            </View>
+          ) : null}
 
-        <Pressable
-          style={[styles.primaryButton, verificationBusy && styles.primaryButtonDisabled]}
-          accessibilityRole="button"
-          disabled={verificationBusy}
-          onPress={() => router.replace({ pathname: "/sign-in", params: { email: verificationEmail.trim().toLowerCase() } })}
-        >
-          <Text style={styles.primaryButtonText}>Return to Sign In</Text>
-        </Pressable>
+          <Pressable
+            style={[styles.primaryButton, verificationBusy && styles.primaryButtonDisabled]}
+            accessibilityRole="button"
+            disabled={verificationBusy}
+            onPress={() => router.replace({ pathname: "/sign-in", params: { email: verificationEmail.trim().toLowerCase() } })}
+          >
+            <Text style={styles.primaryButtonText}>Return to Sign In</Text>
+          </Pressable>
 
-        <Text style={styles.accountGuidance}>
-          Already registered? Sign in with your existing password or reset it.
-          Verified accounts do not need another verification email.
-        </Text>
+          <Text style={styles.accountGuidance}>
+            Already registered? Sign in with your existing password or reset it.
+            Verified accounts do not need another verification email.
+          </Text>
 
-        <Pressable
-          style={[
-            styles.secondaryButton,
-            verificationBusy && styles.primaryButtonDisabled,
-          ]}
-          onPress={() => {
-            void handleResendVerification();
-          }}
-          disabled={verificationBusy}
-        >
-          {isResending ? (
-            <ActivityIndicator color={COLORS.primary} />
-          ) : (
-            <Text style={styles.secondaryButtonText}>
-              Resend Verification Email
-            </Text>
-          )}
-        </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            style={[
+              styles.secondaryButton,
+              verificationBusy && styles.primaryButtonDisabled,
+            ]}
+            onPress={() => {
+              void handleResendVerification();
+            }}
+            disabled={verificationBusy}
+          >
+            {isResending ? (
+              <ActivityIndicator color={COLORS.primary} />
+            ) : (
+              <Text style={styles.secondaryButtonText}>
+                Resend Verification Email
+              </Text>
+            )}
+          </Pressable>
 
-        <Pressable
-          style={styles.secondaryButton}
-          onPress={() => router.replace("/forgot-password" as never)}
-          disabled={verificationBusy}
-        >
-          <Text style={styles.secondaryButtonText}>Forgot Password?</Text>
-        </Pressable>
-        <Pressable
-          style={styles.secondaryButton}
-          onPress={() => {
-            setVerificationEmail(null);
-            setMessage(null);
-            setErrorMessage(null);
-          }}
-          disabled={verificationBusy}
-        >
-          <Text style={styles.secondaryButtonText}>Use a different email</Text>
-        </Pressable>
-        <LegalLinks disabled={verificationBusy} />
+          <Pressable
+            accessibilityRole="button"
+            style={styles.secondaryButton}
+            onPress={() => router.replace("/forgot-password" as never)}
+            disabled={verificationBusy}
+          >
+            <Text style={styles.secondaryButtonText}>Forgot Password?</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.secondaryButton}
+            onPress={() => {
+              setVerificationEmail(null);
+              setMessage(null);
+              setErrorMessage(null);
+            }}
+            disabled={verificationBusy}
+          >
+            <Text style={styles.secondaryButtonText}>Use a different email</Text>
+          </Pressable>
+          <LegalLinks disabled={verificationBusy} />
+        </AuthPanel>
       </ScrollView>
       </KeyboardAvoidingView>
     );
@@ -288,6 +305,7 @@ export default function SignUpScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <ScrollView
+        nativeID="clu-auth-page-sign-up"
         contentContainerStyle={[
           styles.scrollContent,
           {
@@ -298,129 +316,148 @@ export default function SignUpScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.brandIcon}>
-          <Ionicons name="school" size={34} color="#FFFFFF" />
-        </View>
+        <AuthPanel>
+          <AuthBrand>
+            <Image source={require("@/assets/images/splash-icon.png")} style={styles.brandLogo} resizeMode="contain" accessible={false} />
+            <Text style={styles.brandName}>Clu</Text>
+          </AuthBrand>
+          <Text accessibilityRole="header" aria-level={1} style={styles.title}>Create your account</Text>
+          <Text style={styles.subtitle}>
+            {requiresSfuEmail
+              ? "Use your @sfu.ca email so you can open the verification link."
+              : "Use an email address you can open to verify your account."}
+          </Text>
 
-        <Text style={styles.brandName}>CampusClutch</Text>
-        <Text style={styles.title}>Create your account</Text>
-        <Text style={styles.subtitle}>
-          {requiresSfuEmail
-            ? "Use your @sfu.ca email so you can open the verification link."
-            : "Use an email address you can open to verify your account."}
-        </Text>
-
-        <Text style={styles.label}>{requiresSfuEmail ? "SFU email address" : "Email address"}</Text>
-        <TextInput
-          style={styles.input}
-          value={email}
-          onChangeText={setEmail}
-          placeholder={requiresSfuEmail ? "computingID@sfu.ca" : "student@example.com"}
-          placeholderTextColor={COLORS.mutedText}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="email-address"
-          textContentType="emailAddress"
-          autoComplete="email"
-          editable={!isSubmitting}
-        />
-
-        <Text style={[styles.label, styles.spacedLabel]}>Password</Text>
-
-        <View style={styles.passwordInputContainer}>
+          <Text style={styles.label}>{requiresSfuEmail ? "SFU email address" : "Email address"}</Text>
           <TextInput
-            style={styles.passwordInput}
-            value={password}
-            onChangeText={setPassword}
-            placeholder="At least 8 characters"
+            style={styles.input}
+            accessibilityLabel={requiresSfuEmail ? "SFU email address" : "Email address"}
+            value={email}
+            onChangeText={setEmail}
+            placeholder={requiresSfuEmail ? "computingID@sfu.ca" : "student@example.com"}
+            placeholderTextColor={COLORS.mutedText}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            autoComplete="email"
+            editable={!isSubmitting}
+          />
+
+          <Text style={[styles.label, styles.spacedLabel]}>Invite code (optional)</Text>
+          <TextInput
+            style={styles.input} accessibilityLabel="Invite code (optional)"
+            placeholder="16-character code" placeholderTextColor={COLORS.mutedText}
+            value={referralCode} onChangeText={setReferralCode} autoCapitalize="characters"
+            autoCorrect={false} editable={!isSubmitting} maxLength={32}
+          />
+          {!!referralCode && <Text style={styles.accountGuidance}>Your friend earns 50 points when you verify a new account.</Text>}
+
+          <Text style={[styles.label, styles.spacedLabel]}>Password</Text>
+
+          <View style={styles.passwordInputContainer}>
+            <TextInput
+              style={styles.passwordInput}
+              accessibilityLabel="Password"
+              value={password}
+              onChangeText={setPassword}
+              placeholder="At least 8 characters"
+              placeholderTextColor={COLORS.mutedText}
+              secureTextEntry={!passwordVisible}
+              textContentType="newPassword"
+              autoComplete="new-password"
+              editable={!isSubmitting}
+            />
+
+            <Pressable
+              accessibilityRole="button"
+              style={styles.visibilityButton}
+              onPress={() => setPasswordVisible((current) => !current)}
+              disabled={isSubmitting}
+              accessibilityLabel={
+                passwordVisible ? "Hide password" : "Show password"
+              }
+            >
+              <Ionicons
+                name={passwordVisible ? "eye-off-outline" : "eye-outline"}
+                size={21}
+                color={COLORS.mutedText}
+              />
+            </Pressable>
+          </View>
+
+          <Text style={[styles.label, styles.spacedLabel]}>
+            Confirm password
+          </Text>
+          <TextInput
+            style={styles.input}
+            accessibilityLabel="Confirm password"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            placeholder="Enter your password again"
             placeholderTextColor={COLORS.mutedText}
             secureTextEntry={!passwordVisible}
             textContentType="newPassword"
             autoComplete="new-password"
             editable={!isSubmitting}
+            returnKeyType="done"
+            onSubmitEditing={() => {
+              void handleSignUp();
+            }}
           />
 
+          {errorMessage ? (
+            <View style={styles.errorBox} accessibilityRole="alert">
+              <Ionicons
+                name="alert-circle-outline"
+                size={18}
+                color={COLORS.errorText}
+              />
+              <Text style={styles.errorText}>{errorMessage}</Text>
+            </View>
+          ) : null}
+
+          <LegalLinks disabled={isSubmitting} />
+
           <Pressable
-            style={styles.visibilityButton}
-            onPress={() => setPasswordVisible((current) => !current)}
+            accessibilityRole="button"
+            style={[
+              styles.primaryButton,
+              isSubmitting && styles.primaryButtonDisabled,
+            ]}
+            onPress={() => {
+              void handleSignUp();
+            }}
             disabled={isSubmitting}
-            accessibilityLabel={
-              passwordVisible ? "Hide password" : "Show password"
-            }
           >
-            <Ionicons
-              name={passwordVisible ? "eye-off-outline" : "eye-outline"}
-              size={21}
-              color={COLORS.mutedText}
-            />
+            {isSubmitting ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.primaryButtonText}>Create Account</Text>
+            )}
           </Pressable>
-        </View>
 
-        <Text style={[styles.label, styles.spacedLabel]}>
-          Confirm password
-        </Text>
-        <TextInput
-          style={styles.input}
-          value={confirmPassword}
-          onChangeText={setConfirmPassword}
-          placeholder="Enter your password again"
-          placeholderTextColor={COLORS.mutedText}
-          secureTextEntry={!passwordVisible}
-          textContentType="newPassword"
-          autoComplete="new-password"
-          editable={!isSubmitting}
-          returnKeyType="done"
-          onSubmitEditing={() => {
-            void handleSignUp();
-          }}
-        />
-
-        {errorMessage ? (
-          <View style={styles.errorBox}>
-            <Ionicons
-              name="alert-circle-outline"
-              size={18}
-              color={COLORS.errorText}
-            />
-            <Text style={styles.errorText}>{errorMessage}</Text>
+          <View nativeID="clu-sign-up-links">
+            <Pressable
+              accessibilityRole="button"
+              style={styles.secondaryButton}
+              onPress={() => router.replace("/sign-in" as never)}
+              disabled={isSubmitting}
+            >
+              <Text style={styles.secondaryButtonText}>
+                Already have an account? Sign In
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              style={styles.secondaryButton}
+              onPress={() => router.replace("/forgot-password" as never)}
+              disabled={isSubmitting}
+            >
+              <Text style={styles.secondaryButtonText}>Forgot Password?</Text>
+            </Pressable>
           </View>
-        ) : null}
-
-        <LegalLinks disabled={isSubmitting} />
-
-        <Pressable
-          style={[
-            styles.primaryButton,
-            isSubmitting && styles.primaryButtonDisabled,
-          ]}
-          onPress={() => {
-            void handleSignUp();
-          }}
-          disabled={isSubmitting}
-        >
-          {isSubmitting ? (
-            <ActivityIndicator color="#FFFFFF" />
-          ) : (
-            <Text style={styles.primaryButtonText}>Create Account</Text>
-          )}
-        </Pressable>
-
-        <Pressable
-          style={styles.secondaryButton}
-          onPress={() => router.replace("/sign-in" as never)}
-          disabled={isSubmitting}
-        >
-          <Text style={styles.secondaryButtonText}>
-            Already have an account? Sign In
-          </Text>
-        </Pressable>
-        <Pressable
-          style={styles.secondaryButton}
-          onPress={() => router.replace("/forgot-password" as never)}
-          disabled={isSubmitting}
-        >
-          <Text style={styles.secondaryButtonText}>Forgot Password?</Text>
-        </Pressable>
+        </AuthPanel>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -446,6 +483,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
 
+  brandLogo: { width: 68, height: 68, alignSelf: "center", marginBottom: 16 },
   brandIcon: {
     width: 68,
     height: 68,

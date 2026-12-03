@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { privateDrafts } from './privateDrafts';
 import { env } from './env';
 import {
   isReportId, isReportReason, isReportTargetType, normalizeReportAttempt,
@@ -45,7 +45,7 @@ export function createReportDraftModel(options: ReportDraftOptions, overrides: P
   }
   const scope = { userId: options.userId.toLowerCase(), targetType: options.targetType, targetId: options.targetId.toLowerCase() };
   const deps: ReportDraftDependencies = {
-    namespace: env.supabaseUrl, storage: AsyncStorage,
+    namespace: env.supabaseUrl, storage: overrides.storage ?? privateDrafts.forAccount(scope.userId),
     randomUUID: () => globalThis.crypto.randomUUID(), send: submitSafetyReport, ...overrides,
   };
   const namespace = deps.namespace.replace(/\/+$/, '');

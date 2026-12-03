@@ -24,14 +24,14 @@ export default function LegalDocumentScreen({ documentId, onClose, onDocument }:
     setMailError(false);
     try {
       const [recipient, domain] = privacyEmail.split('@');
-      await Linking.openURL(`mailto:${encodeURIComponent(recipient)}@${domain}?subject=CampusClutch%20privacy%20request`);
+      await Linking.openURL(`mailto:${encodeURIComponent(recipient)}@${domain}?subject=Clu%20privacy%20request`);
     } catch {
       setMailError(true);
     }
   }
   return <View style={styles.screen} accessibilityViewIsModal>
     <StatusBar style="light" />
-    <ScreenHeader>
+    <ScreenHeader rowID="clu-profile-header-legal">
       <Text accessibilityRole="header" style={styles.headerTitle}>{document.title}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={`Close ${document.title}`}
         onPress={onClose} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>

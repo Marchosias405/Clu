@@ -1,3 +1,4 @@
+import { TabRaccoon } from '@/components/TabRaccoon';
 import { LoadingSkeleton } from '@/components/LoadingState';
 import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -16,6 +17,7 @@ import {
   View,
 } from "react-native";
 
+import HomeContent from "../../components/HomeContent";
 import ScreenHeader from "../../components/ScreenHeader";
 import NotificationBell from "../../components/NotificationBell";
 
@@ -119,13 +121,13 @@ export default function HomeDashboardScreen() {
   };
 
   return (
-    <View style={styles.screen}>
-      <ScreenHeader>
-        <Text style={styles.brandText}>
-          CampusClutch
-        </Text>
-
-        <NotificationBell />
+    <View nativeID="clu-home" style={styles.screen}>
+      <TabRaccoon scene="home" />
+      <ScreenHeader tab="index">
+        <View nativeID="clu-home-masthead" style={styles.masthead}>
+          <Text style={styles.brandText}>Clu</Text>
+          <NotificationBell />
+        </View>
       </ScreenHeader>
 
       <ScrollView
@@ -135,201 +137,204 @@ export default function HomeDashboardScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
-        {/* Combined greeting + balance hero */}
-        <View style={styles.heroCard}>
-          <View style={[styles.heroTopRow, compact && styles.stackedRow]}>
-            <View style={[styles.heroTextBlock, compact && styles.stackedTextBlock]}>
-              <Text style={styles.heroHello}>
-                Welcome back,
-              </Text>
-              <Text style={styles.heroName}>
-                Hi, {displayName}
-              </Text>
+        <HomeContent>
+          <View nativeID="clu-home-welcome" style={styles.heroCard}>
+            <View style={[styles.heroTopRow, compact && styles.stackedRow]}>
+              <View style={[styles.heroTextBlock, compact && styles.stackedTextBlock]}>
+                <Text style={styles.heroHello}>
+                  Welcome back,
+                </Text>
+                <Text accessibilityRole="header" aria-level={1} style={styles.heroName}>
+                  Hi, {displayName}
+                </Text>
+              </View>
+
+              <Pressable accessibilityRole="button" accessibilityLabel="View points" style={styles.pointsPill} onPress={() => router.push('/(tabs)/profile')}>
+                <FontAwesome5
+                  name="star"
+                  size={11}
+                  color="#FFFFFF"
+                  solid
+                />
+                <Text style={styles.pointsPillText}>
+                  View points
+                </Text>
+              </Pressable>
             </View>
 
-            <Pressable accessibilityRole="button" accessibilityLabel="View points" style={styles.pointsPill} onPress={() => router.push('/(tabs)/profile')}>
-              <FontAwesome5
-                name="star"
-                size={11}
-                color="#FFFFFF"
-                solid
-              />
-              <Text style={styles.pointsPillText}>
-                View points
-              </Text>
-            </Pressable>
+            <Text style={styles.heroSub}>
+              Earn points by helping other students
+            </Text>
           </View>
 
-          <Text style={styles.heroSub}>
-            Earn points by helping other students
-          </Text>
-        </View>
-
-        {/* Current courses */}
-        <View style={[styles.sectionHeaderRow, compact && styles.stackedRow]}>
-          <Text accessibilityRole="header" style={[styles.sectionTitle, styles.courseHeading]}>
-            Current Courses
-          </Text>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="View all courses"
-            style={styles.textButton}
-            onPress={() =>
-              router.push("/courses" as any)
-            }
-          >
-            <Text style={styles.viewAllText}>
-              View All
-            </Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.courseList}>
-          {isLoadingCourses && !courseError && currentCourses.length === 0 &&
-            <LoadingSkeleton variant="courses" rows={2} label="Loading courses…" />}
-          {courseError ? (
-            <View style={styles.courseState}>
-              <Text accessibilityLiveRegion="polite" style={styles.courseStateText}>
-                {courseError}
+          <View nativeID="clu-home-courses">
+            <View style={[styles.sectionHeaderRow, compact && styles.stackedRow]}>
+              <Text accessibilityRole="header" aria-level={2} style={[styles.sectionTitle, styles.courseHeading]}>
+                Current Courses
               </Text>
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Retry home courses"
+                accessibilityLabel="View all courses"
                 style={styles.textButton}
                 onPress={() =>
-                  void loadCurrentCourses()
+                  router.push("/courses" as any)
                 }
               >
-                <Text style={styles.retryText}>
-                  Try Again
+                <Text style={styles.viewAllText}>
+                  View All
                 </Text>
               </Pressable>
             </View>
-          ) : null}
-          {!isLoadingCourses && !courseError && currentCourses.length === 0 ? (
+
+            <View nativeID="clu-home-course-list" style={styles.courseList}>
+              {isLoadingCourses && !courseError && currentCourses.length === 0 &&
+                <LoadingSkeleton variant="courses" rows={2} label="Loading courses…" />}
+              {courseError ? (
+                <View style={styles.courseState}>
+                  <Text accessibilityLiveRegion="polite" style={styles.courseStateText}>
+                    {courseError}
+                  </Text>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Retry home courses"
+                    style={styles.textButton}
+                    onPress={() =>
+                      void loadCurrentCourses()
+                    }
+                  >
+                    <Text style={styles.retryText}>
+                      Try Again
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {!isLoadingCourses && !courseError && currentCourses.length === 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Add a course"
+                  style={styles.emptyCourseCard}
+                  onPress={() =>
+                    router.push("/courses/add" as any)
+                  }
+                >
+                  {!compact && <View style={styles.courseBadge}>
+                    <Ionicons
+                      name="add"
+                      size={22}
+                      color={COLORS.primary}
+                    />
+                  </View>}
+
+                  <View style={styles.courseInfo}>
+                    <Text style={styles.courseCode}>
+                      Add a course
+                    </Text>
+
+                    <Text style={styles.courseTitle}>
+                      Your current courses will appear
+                      here.
+                    </Text>
+                  </View>
+
+                  <Ionicons
+                    name="chevron-forward"
+                    size={20}
+                    color={COLORS.mutedText}
+                  />
+                </Pressable>
+              ) : null}
+              {
+                currentCourses.map((course) => (
+                  <Pressable
+                    key={course.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${course.code}, ${course.title}. View classmates`}
+                    style={styles.courseCard}
+                    onPress={() =>
+                      handleOpenCourse(course.id)
+                    }
+                  >
+                    {!compact && <View style={styles.courseBadge}>
+                      <Text
+                        style={
+                          styles.courseBadgeText
+                        }
+                      >
+                        {getCourseNumber(
+                          course.code
+                        )}
+                      </Text>
+                    </View>}
+
+                    <View style={styles.courseInfo}>
+                      <Text style={styles.courseCode}>
+                        {course.code}
+                      </Text>
+
+                      <Text
+                        style={styles.courseTitle}
+                      >
+                        {course.title}
+                      </Text>
+                    </View>
+
+                    <Ionicons
+                      name="chevron-forward"
+                      size={20}
+                      color={COLORS.mutedText}
+                    />
+                  </Pressable>
+                ))
+              }
+            </View>
+          </View>
+
+          <View nativeID="clu-home-requests">
+            <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>
+              Active Requests
+            </Text>
+
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Add a course"
-              style={styles.emptyCourseCard}
+              accessibilityLabel="Find a campus request"
+              style={styles.requestBanner}
               onPress={() =>
-                router.push("/courses/add" as any)
+                router.push("/requests" as any)
               }
             >
-              {!compact && <View style={styles.courseBadge}>
-                <Ionicons
-                  name="add"
-                  size={22}
-                  color={COLORS.primary}
+              {!compact && <View style={styles.requestIcon}>
+                <FontAwesome5
+                  name="route"
+                  size={15}
+                  color="#FFFFFF"
+                  solid
                 />
               </View>}
 
-              <View style={styles.courseInfo}>
-                <Text style={styles.courseCode}>
-                  Add a course
+              <View style={styles.requestText}>
+                <Text
+                  style={styles.requestTitle}
+                >
+                  Find a campus request
                 </Text>
 
-                <Text style={styles.courseTitle}>
-                  Your current courses will appear
-                  here.
+                <Text
+                  style={styles.requestSub}
+                >
+                  Help a student and earn their offered points
                 </Text>
               </View>
 
               <Ionicons
                 name="chevron-forward"
                 size={20}
-                color={COLORS.mutedText}
+                color={COLORS.primary}
               />
             </Pressable>
-          ) : null}
-          {
-            currentCourses.map((course) => (
-              <Pressable
-                key={course.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${course.code}, ${course.title}. View classmates`}
-                style={styles.courseCard}
-                onPress={() =>
-                  handleOpenCourse(course.id)
-                }
-              >
-                {!compact && <View style={styles.courseBadge}>
-                  <Text
-                    style={
-                      styles.courseBadgeText
-                    }
-                  >
-                    {getCourseNumber(
-                      course.code
-                    )}
-                  </Text>
-                </View>}
-
-                <View style={styles.courseInfo}>
-                  <Text style={styles.courseCode}>
-                    {course.code}
-                  </Text>
-
-                  <Text
-                    style={styles.courseTitle}
-                  >
-                    {course.title}
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="chevron-forward"
-                  size={20}
-                  color={COLORS.mutedText}
-                />
-              </Pressable>
-            ))
-          }
-        </View>
-
-        {/* Active requests - compact banner */}
-        <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Active Requests
-        </Text>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Find a campus request"
-          style={styles.requestBanner}
-          onPress={() =>
-            router.push("/requests" as any)
-          }
-        >
-          {!compact && <View style={styles.requestIcon}>
-            <FontAwesome5
-              name="route"
-              size={15}
-              color="#FFFFFF"
-              solid
-            />
-          </View>}
-
-          <View style={styles.requestText}>
-            <Text
-              style={styles.requestTitle}
-            >
-              Find a campus request
-            </Text>
-
-            <Text
-              style={styles.requestSub}
-            >
-              Help a student and earn their offered points
-            </Text>
           </View>
-
-          <Ionicons
-            name="chevron-forward"
-            size={20}
-            color={COLORS.primary}
-          />
-        </Pressable>
+        </HomeContent>
       </ScrollView>
     </View>
   );
@@ -339,6 +344,12 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: COLORS.background,
+  },
+
+  masthead: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
   },
 
   brandText: {

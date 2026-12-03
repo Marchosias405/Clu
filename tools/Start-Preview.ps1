@@ -2,7 +2,8 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $package = 'com.marchosias405.campusclutch'
-$apk = Join-Path (Split-Path $PSScriptRoot -Parent) 'CampusClutch-Preview.apk'
+$apk = Join-Path (Split-Path $PSScriptRoot -Parent) 'Clu-Preview.apk'
+$apkSha256 = '247AA5D47FF0C8846DE8FB9355E77AE1063E79EC87CB568986F5B6BFD9BFC5C8'
 $cache = Join-Path $env:LOCALAPPDATA 'CampusClutch\Preview'
 $defaultAvd = 'CampusClutch_Test_API35'
 $image = 'system-images;android-35;google_apis;x86_64'
@@ -85,18 +86,20 @@ function Find-RunningDevice($name) {
 }
 
 function Open-Preview($target) {
-    Write-Host 'Installing CampusClutch...'
+    Write-Host 'Installing Clu Preview...'
     & $adb -s $target install -r $apk
     if ($LASTEXITCODE -ne 0) { throw 'APK installation failed. See the Android error above.' }
     & $adb -s $target shell input keyevent KEYCODE_WAKEUP
     & $adb -s $target shell wm dismiss-keyguard
     & $adb -s $target shell am start -W -n "$package/.MainActivity"
-    if ($LASTEXITCODE -ne 0) { throw 'Android could not open CampusClutch.' }
-    Write-Host 'CampusClutch is ready to test.'
+    if ($LASTEXITCODE -ne 0) { throw 'Android could not open Clu.' }
+    Write-Host 'Clu is ready to test.'
 }
 
 try {
-    if (-not (Test-Path -LiteralPath $apk)) { throw 'CampusClutch-Preview.apk is missing. Run git pull in the cloned folder.' }
+    if (-not (Test-Path -LiteralPath $apk -PathType Leaf) -or (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash -ne $apkSha256) {
+        throw 'Clu-Preview.apk is missing or incomplete. Run git lfs install and git lfs pull in the tester folder, then launch again.'
+    }
     $roots = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, (Join-Path $env:LOCALAPPDATA 'Android\Sdk'), (Join-Path $cache 'sdk'))
     $sdk = $roots | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -First 1
     if (-not $sdk) { $sdk = Join-Path $cache 'sdk' }
@@ -139,7 +142,7 @@ try {
             }
         }
         if (-not $names.Count) {
-            Write-Host 'Creating your CampusClutch virtual phone...'
+            Write-Host 'Creating your Clu virtual phone...'
             'no' | & "$tools\avdmanager.bat" create avd --name $defaultAvd --package $image --device pixel_6
             if ($LASTEXITCODE -ne 0) { throw 'Android could not create the virtual phone.' }
             $names = @(Get-DeviceNames)

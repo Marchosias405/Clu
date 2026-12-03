@@ -16,6 +16,7 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { loadRequest, cancelRequest, setRequestArchived, requestError } from "../../lib/requests";
 import type { CampusRequest } from "../../types";
+import RequestLayout from "@/components/RequestLayout";
 import ScreenHeader from "../../components/ScreenHeader";
 import RequestOffers from "../../components/RequestOffers";
 import ReopenRequest from "../../components/ReopenRequest";
@@ -122,11 +123,13 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
     ]);
   };
 
+  const handleBack = () => router.canGoBack() ? router.back() : router.replace("/(tabs)/requests");
+
   if (!request) {
     return (
-      <View style={styles.safeArea}>
-        <ScreenHeader>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.headerBack} onPress={() => router.back()}>
+      <View nativeID="clu-request-page-detail" style={styles.safeArea}>
+        <ScreenHeader rowID="clu-request-header-detail">
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.headerBack} onPress={handleBack}>
             <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
           </Pressable>
 
@@ -135,7 +138,7 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
           <View style={styles.headerSpacer} />
         </ScreenHeader>
 
-        <ScrollView style={styles.scrollView} contentContainerStyle={loading && !error ? styles.scrollContent : styles.notFoundContainer}>
+        <ScrollView nativeID="clu-request-scroll-unavailable" style={styles.scrollView} contentContainerStyle={loading && !error ? styles.scrollContent : styles.notFoundContainer}>
           {loading && !error ? <LoadingSkeleton variant="details" rows={1} label="Loading request…" /> : <>
             <Text style={styles.notFoundTitle}>{error ? "Unable to load request" : "Request unavailable"}</Text>
             <Text style={styles.notFoundText}>
@@ -145,7 +148,7 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
 
           {!loading && !error && userId && requestId && <View><RequestOffers key={`${userId}:${requestId}`} requestId={requestId} onChanged={refresh} /></View>}
           {!loading && <Pressable accessibilityRole="button" style={styles.backButton} onPress={() => { void refresh(); }}><Text style={styles.backButtonText}>Retry</Text></Pressable>}
-          <Pressable accessibilityRole="button" style={styles.backButton} onPress={() => router.back()}>
+          <Pressable accessibilityRole="button" style={styles.backButton} onPress={handleBack}>
             <Text style={styles.backButtonText}>Back to Requests</Text>
           </Pressable>
         </ScrollView>
@@ -196,9 +199,9 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
 
 
   return (
-    <View style={styles.safeArea}>
-      <ScreenHeader>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.headerBack} onPress={() => router.back()}>
+    <View nativeID="clu-request-page-detail" style={styles.safeArea}>
+      <ScreenHeader rowID="clu-request-header-detail">
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.headerBack} onPress={handleBack}>
           <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
         </Pressable>
 
@@ -209,210 +212,201 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
 
       <ScrollView
         keyboardShouldPersistTaps="handled"
+        nativeID="clu-request-scroll-detail"
         automaticallyAdjustKeyboardInsets
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void refresh(); }} />}
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.card}>
-          <View style={styles.badgeRow}>
-            <View style={styles.categoryBadge}>
-              <Text style={styles.categoryText}>{request.category}</Text>
+        <View nativeID="clu-request-detail" style={styles.card}>
+          <RequestLayout area="summary">
+            <View style={styles.badgeRow}>
+              <View style={styles.categoryBadge}>
+                <Text style={styles.categoryText}>{request.category}</Text>
+              </View>
+
+              {request.isUrgent && (
+                <View style={styles.urgentBadge}>
+                  <Text style={styles.urgentText}>URGENT</Text>
+                </View>
+              )}
             </View>
 
-            {request.isUrgent && (
-              <View style={styles.urgentBadge}>
-                <Text style={styles.urgentText}>URGENT</Text>
+            <Text accessibilityRole="header" aria-level={1} style={styles.title}>{request.title}</Text>
+
+            <Text style={styles.description}>{request.description}</Text>
+
+
+
+            <View style={styles.infoSection}>
+              <View style={styles.infoRow}>
+                <Ionicons
+                  name="location-sharp"
+                  size={18}
+                  color={COLORS.primary}
+                />
+                <Text style={styles.infoText}>{request.location}</Text>
+              </View>
+
+              <View style={styles.infoRow}>
+                <Ionicons
+                  name="time-outline"
+                  size={18}
+                  color={COLORS.primary}
+                />
+                <Text style={styles.infoText}>{request.timeLabel}</Text>
+              </View>
+
+              <View style={styles.infoRow}>
+                <Ionicons
+                  name="ellipse"
+                  size={18}
+                  color={COLORS.coinGold}
+                />
+                <Text style={styles.infoText}>{request.points} points</Text>
+              </View>
+            </View>
+
+            {hasAdditionalDetails && (
+              <View style={styles.additionalDetailsSection}>
+                <Text style={styles.additionalDetailsTitle}>
+                  Additional Details
+                </Text>
+
+                {request.campus && (
+                  <View style={detailRowStyle}>
+                    <Text style={detailLabelStyle}>Campus</Text>
+                    <Text style={detailValueStyle}>{request.campus}</Text>
+                  </View>
+                )}
+
+                {request.roomLocation && (
+                  <View style={detailRowStyle}>
+                    <Text style={detailLabelStyle}>Room/Location</Text>
+                    <Text style={detailValueStyle}>
+                      {request.roomLocation}
+                    </Text>
+                  </View>
+                )}
+
+                {request.pickupLocation && (
+                  <View style={detailRowStyle}>
+                    <Text style={detailLabelStyle}>Pickup Location</Text>
+                    <Text style={detailValueStyle}>
+                      {request.pickupLocation}
+                    </Text>
+                  </View>
+                )}
+
+                {request.dropoffLocation && (
+                  <View style={detailRowStyle}>
+                    <Text style={detailLabelStyle}>
+                      {request.category === "PICKUP"
+                        ? "Destination"
+                        : "Drop-off Location"}
+                    </Text>
+
+                    <Text style={detailValueStyle}>
+                      {request.dropoffLocation}
+                    </Text>
+                  </View>
+                )}
+
+                {request.eventName && (
+                  <View style={detailRowStyle}>
+                    <Text style={detailLabelStyle}>Event Name</Text>
+                    <Text style={detailValueStyle}>
+                      {request.eventName}
+                    </Text>
+                  </View>
+                )}
+
+                {request.eventTask && (
+                  <View style={detailRowStyle}>
+                    <Text style={detailLabelStyle}>Help Needed</Text>
+                    <Text style={detailValueStyle}>
+                      {request.eventTask}
+                    </Text>
+                  </View>
+                )}
+
+                {request.courseOrSubject && (
+                  <View style={detailRowStyle}>
+                    <Text style={detailLabelStyle}>Course/Subject</Text>
+                    <Text style={detailValueStyle}>
+                      {request.courseOrSubject}
+                    </Text>
+                  </View>
+                )}
+
+                {request.studyTopic && (
+                  <View style={detailRowStyle}>
+                    <Text style={detailLabelStyle}>Study Topic</Text>
+                    <Text style={detailValueStyle}>
+                      {request.studyTopic}
+                    </Text>
+                  </View>
+                )}
+
+                {request.status && (
+                  <View style={detailRowStyle}>
+                    <Text style={detailLabelStyle}>Status</Text>
+                    <Text style={styles.statusValue}>
+                      {request.status.charAt(0).toUpperCase() +
+                        request.status.slice(1)}
+                    </Text>
+                  </View>
+                )}
+
+                {request.createdAt && (
+                  <View style={[detailRowStyle, styles.lastDetailRow]}>
+                    <Text style={detailLabelStyle}>Posted</Text>
+                    <Text style={detailValueStyle}>
+                      {formatCreatedAt(request.createdAt)}
+                    </Text>
+                  </View>
+                )}
               </View>
             )}
-          </View>
-
-          <Text style={styles.title}>{request.title}</Text>
-
-          <Text style={styles.description}>{request.description}</Text>
-
-
-
-          <View style={styles.infoSection}>
-            <View style={styles.infoRow}>
-              <Ionicons
-                name="location-sharp"
-                size={18}
-                color={COLORS.primary}
-              />
-              <Text style={styles.infoText}>{request.location}</Text>
-            </View>
-
-            <View style={styles.infoRow}>
-              <Ionicons
-                name="time-outline"
-                size={18}
-                color={COLORS.primary}
-              />
-              <Text style={styles.infoText}>{request.timeLabel}</Text>
-            </View>
-
-            <View style={styles.infoRow}>
-              <Ionicons
-                name="ellipse"
-                size={18}
-                color={COLORS.coinGold}
-              />
-              <Text style={styles.infoText}>{request.points} points</Text>
-            </View>
-          </View>
-
-          {hasAdditionalDetails && (
-            <View style={styles.additionalDetailsSection}>
-              <Text style={styles.additionalDetailsTitle}>
-                Additional Details
-              </Text>
-
-              {request.campus && (
-                <View style={detailRowStyle}>
-                  <Text style={detailLabelStyle}>Campus</Text>
-                  <Text style={detailValueStyle}>{request.campus}</Text>
-                </View>
-              )}
-
-              {request.roomLocation && (
-                <View style={detailRowStyle}>
-                  <Text style={detailLabelStyle}>Room/Location</Text>
-                  <Text style={detailValueStyle}>
-                    {request.roomLocation}
-                  </Text>
-                </View>
-              )}
-
-              {request.pickupLocation && (
-                <View style={detailRowStyle}>
-                  <Text style={detailLabelStyle}>Pickup Location</Text>
-                  <Text style={detailValueStyle}>
-                    {request.pickupLocation}
-                  </Text>
-                </View>
-              )}
-
-              {request.dropoffLocation && (
-                <View style={detailRowStyle}>
-                  <Text style={detailLabelStyle}>
-                    {request.category === "PICKUP"
-                      ? "Destination"
-                      : "Drop-off Location"}
-                  </Text>
-
-                  <Text style={detailValueStyle}>
-                    {request.dropoffLocation}
-                  </Text>
-                </View>
-              )}
-
-              {request.eventName && (
-                <View style={detailRowStyle}>
-                  <Text style={detailLabelStyle}>Event Name</Text>
-                  <Text style={detailValueStyle}>
-                    {request.eventName}
-                  </Text>
-                </View>
-              )}
-
-              {request.eventTask && (
-                <View style={detailRowStyle}>
-                  <Text style={detailLabelStyle}>Help Needed</Text>
-                  <Text style={detailValueStyle}>
-                    {request.eventTask}
-                  </Text>
-                </View>
-              )}
-
-              {request.courseOrSubject && (
-                <View style={detailRowStyle}>
-                  <Text style={detailLabelStyle}>Course/Subject</Text>
-                  <Text style={detailValueStyle}>
-                    {request.courseOrSubject}
-                  </Text>
-                </View>
-              )}
-
-              {request.studyTopic && (
-                <View style={detailRowStyle}>
-                  <Text style={detailLabelStyle}>Study Topic</Text>
-                  <Text style={detailValueStyle}>
-                    {request.studyTopic}
-                  </Text>
-                </View>
-              )}
-
-              {request.status && (
-                <View style={detailRowStyle}>
-                  <Text style={detailLabelStyle}>Status</Text>
-                  <Text style={styles.statusValue}>
-                    {request.status.charAt(0).toUpperCase() +
-                      request.status.slice(1)}
-                  </Text>
-                </View>
-              )}
-
-              {request.createdAt && (
-                <View style={[detailRowStyle, styles.lastDetailRow]}>
-                  <Text style={detailLabelStyle}>Posted</Text>
-                  <Text style={detailValueStyle}>
-                    {formatCreatedAt(request.createdAt)}
-                  </Text>
-                </View>
-              )}
-            </View>
-          )}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-          {!!error && <Text accessibilityRole="alert" style={styles.notFoundText}>{error}</Text>}
-          {request.ownerId === userId && (request.status === 'open' || request.status === 'accepted') && <View style={styles.ownerActions}>
-            {request.status === 'open' && <Pressable accessibilityRole="button" style={[styles.offerButton, (loading || !!ownerAction) && styles.offerButtonDisabled]} disabled={loading || !!ownerAction} onPress={() => router.push({ pathname: '/requests/create', params: { edit: request.id } })}>
-              <Text style={styles.offerButtonText}>Edit Request</Text>
-            </Pressable>}
-            <Pressable accessibilityRole="button" style={[styles.backButton, styles.cancelButton, (loading || !!ownerAction) && styles.offerButtonDisabled]} disabled={loading || !!ownerAction} onPress={handleCancel}>
-              <Text style={styles.backButtonText}>{ownerAction === 'cancel' ? 'Cancelling…' : 'Cancel Request'}</Text>
-            </Pressable>
-          </View>}
-          {request.ownerId === userId && ['expired', 'cancelled', 'completed'].includes(request.status ?? '') && <View style={styles.ownerActions}>
-            <Text style={styles.acceptedNotice}>{archiveHint}</Text>
-            <Pressable accessibilityRole="button" style={[styles.backButton, styles.cancelButton, (loading || !!ownerAction) && styles.offerButtonDisabled]} disabled={loading || !!ownerAction} onPress={handleArchive}>
-              <Text style={styles.backButtonText}>{ownerAction === 'archive' ? 'Archiving…' : ownerAction === 'restore' ? 'Restoring…' : request.ownerArchivedAt ? 'Restore Request' : 'Archive Request'}</Text>
-            </Pressable>
-          </View>}
-          {request.ownerId === userId && request.status === 'accepted' && <Text style={styles.acceptedNotice}>
-            Accepted requests remain in My requests; your helper can find this in My offers.
-          </Text>}
-          <ReopenRequest key={`reopen:${userId}:${request.id}:${request.offerRound ?? 1}`} request={request} disabled={loading || !!ownerAction} onChanged={refresh} />
-          {(request.status === 'accepted' || request.status === 'completed') && <RequestCompletion key={`completion:${userId}:${request.id}:${request.offerRound ?? 1}`} request={request} disabled={loading || !!ownerAction} onChanged={refresh} />}
-          <RequestRating key={`rating:${userId}:${request.id}`} requestId={request.id} requestRevision={`${request.offerRound ?? 1}:${request.status}`} disabled={loading || !!ownerAction} onChanged={async () => { setRatingsRevision(value => value + 1); }} />
-          <RequestConversation requestId={request.id} requestRevision={`${request.offerRound ?? 1}:${request.status}`} disabled={loading || !!ownerAction} />
-          <RequestOffers key={`offers:${userId}:${requestId}:${request.offerRound ?? 1}`} request={request} requestId={requestId} ratingsRevision={ratingsRevision} onChanged={refresh} />
-          {admin.allowed && request.ownerId !== userId && <Pressable accessibilityRole="button" style={styles.reportButton} disabled={loading || !!ownerAction}
-            onPress={() => { if (focused.current && !loading && !lock.current) admin.open('request', request.id); }}><Text style={styles.reportButtonText}>Admin actions</Text></Pressable>}
-            {!!userId && !!request.ownerId && request.ownerId !== userId && UUID_PATTERN.test(request.id) && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Report request"
-              style={styles.reportButton} disabled={loading} accessibilityState={{ disabled: loading }}
-              onPress={() => {
-                if (!focused.current || loading) return;
-                router.push({ pathname: '/safety/report', params: { targetType: 'request', targetId: request.id } });
-              }}>
-              <Text style={styles.reportButtonText}>Report request</Text>
-            </Pressable>
-          )}
+          </RequestLayout>
+          <RequestLayout area="actions">
+            {!!error && <Text accessibilityRole="alert" style={styles.notFoundText}>{error}</Text>}
+            {request.ownerId === userId && (request.status === 'open' || request.status === 'accepted') && <View style={styles.ownerActions}>
+              {request.status === 'open' && <Pressable accessibilityRole="button" style={[styles.offerButton, (loading || !!ownerAction) && styles.offerButtonDisabled]} disabled={loading || !!ownerAction} onPress={() => router.push({ pathname: '/requests/create', params: { edit: request.id } })}>
+                <Text style={styles.offerButtonText}>Edit Request</Text>
+              </Pressable>}
+              <Pressable accessibilityRole="button" style={[styles.backButton, styles.cancelButton, (loading || !!ownerAction) && styles.offerButtonDisabled]} disabled={loading || !!ownerAction} onPress={handleCancel}>
+                <Text style={styles.backButtonText}>{ownerAction === 'cancel' ? 'Cancelling…' : 'Cancel Request'}</Text>
+              </Pressable>
+            </View>}
+            {request.ownerId === userId && ['expired', 'cancelled', 'completed'].includes(request.status ?? '') && <View style={styles.ownerActions}>
+              <Text style={styles.acceptedNotice}>{archiveHint}</Text>
+              <Pressable accessibilityRole="button" style={[styles.backButton, styles.cancelButton, (loading || !!ownerAction) && styles.offerButtonDisabled]} disabled={loading || !!ownerAction} onPress={handleArchive}>
+                <Text style={styles.backButtonText}>{ownerAction === 'archive' ? 'Archiving…' : ownerAction === 'restore' ? 'Restoring…' : request.ownerArchivedAt ? 'Restore Request' : 'Archive Request'}</Text>
+              </Pressable>
+            </View>}
+            {request.ownerId === userId && request.status === 'accepted' && <Text style={styles.acceptedNotice}>
+              Accepted requests remain in My requests; your helper can find this in My offers.
+            </Text>}
+            <ReopenRequest key={`reopen:${userId}:${request.id}:${request.offerRound ?? 1}`} request={request} disabled={loading || !!ownerAction} onChanged={refresh} />
+            {(request.status === 'accepted' || request.status === 'completed') && <RequestCompletion key={`completion:${userId}:${request.id}:${request.offerRound ?? 1}`} request={request} disabled={loading || !!ownerAction} onChanged={refresh} />}
+            <RequestRating key={`rating:${userId}:${request.id}`} requestId={request.id} requestRevision={`${request.offerRound ?? 1}:${request.status}`} disabled={loading || !!ownerAction} onChanged={async () => { setRatingsRevision(value => value + 1); }} />
+            <RequestConversation requestId={request.id} requestRevision={`${request.offerRound ?? 1}:${request.status}`} disabled={loading || !!ownerAction} />
+            <RequestOffers key={`offers:${userId}:${requestId}:${request.offerRound ?? 1}`} request={request} requestId={requestId} ratingsRevision={ratingsRevision} onChanged={refresh} />
+            {admin.allowed && request.ownerId !== userId && <Pressable accessibilityRole="button" style={styles.reportButton} disabled={loading || !!ownerAction}
+              onPress={() => { if (focused.current && !loading && !lock.current) admin.open('request', request.id); }}><Text style={styles.reportButtonText}>Admin actions</Text></Pressable>}
+              {!!userId && !!request.ownerId && request.ownerId !== userId && UUID_PATTERN.test(request.id) && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Report request"
+                style={styles.reportButton} disabled={loading} accessibilityState={{ disabled: loading }}
+                onPress={() => {
+                  if (!focused.current || loading) return;
+                  router.push({ pathname: '/safety/report', params: { targetType: 'request', targetId: request.id } });
+                }}>
+                <Text style={styles.reportButtonText}>Report request</Text>
+              </Pressable>
+            )}
+          </RequestLayout>
         </View>
       </ScrollView>
     </View>

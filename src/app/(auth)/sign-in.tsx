@@ -1,3 +1,4 @@
+import { AuthBrand, AuthPanel } from "@/components/AuthPanel";
 import LegalLinks from "@/components/LegalLinks";
 import { MotionPressable as Pressable } from '@/components/motion';
 import { Ionicons } from "@expo/vector-icons";
@@ -5,6 +6,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -83,6 +85,7 @@ export default function SignInScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <ScrollView
+        nativeID="clu-auth-page-sign-in"
         contentContainerStyle={[
           styles.scrollContent,
           {
@@ -93,126 +96,128 @@ export default function SignInScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.brandIcon}>
-          <Ionicons name="school" size={34} color="#FFFFFF" />
-        </View>
+        <AuthPanel>
+          <AuthBrand>
+            <Image source={require("@/assets/images/splash-icon.png")} style={styles.brandLogo} resizeMode="contain" accessible={false} />
+            <Text style={styles.brandName}>Clu</Text>
+          </AuthBrand>
+          <Text accessibilityRole="header" aria-level={1} style={styles.title}>Welcome back</Text>
+          <Text style={styles.subtitle}>
+            Sign in to connect with classmates and campus opportunities.
+          </Text>
 
-        <Text style={styles.brandName}>CampusClutch</Text>
-        <Text style={styles.title}>Welcome back</Text>
-        <Text style={styles.subtitle}>
-          Sign in to connect with classmates and campus opportunities.
-        </Text>
-
-        <View style={styles.form}>
-          <Text style={styles.label}>Email address</Text>
-          <TextInput
-            style={styles.input}
-            value={email}
-            onChangeText={setEmail}
-            placeholder="student@example.com"
-            placeholderTextColor={COLORS.mutedText}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            textContentType="emailAddress"
-            autoComplete="email"
-            editable={!isSubmitting}
-            returnKeyType="next"
-          />
-
-          <View style={styles.passwordHeader}>
-            <Text style={[styles.label, styles.passwordHeaderLabel]}>
-              Password
-            </Text>
-
-            <Pressable
-              onPress={() => router.push("/forgot-password" as never)}
-              disabled={isSubmitting}
-              style={styles.forgotPasswordButton}
-              accessibilityRole="button"
-              hitSlop={8}
-            >
-              <Text style={styles.forgotPasswordText}>
-                Forgot password?
-              </Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.passwordInputContainer}>
+          <View style={styles.form}>
+            <Text style={styles.label}>Email address</Text>
             <TextInput
-              style={styles.passwordInput}
-              value={password}
-              onChangeText={setPassword}
-              placeholder="Enter your password"
+              style={styles.input}
+              accessibilityLabel="Email address"
+              value={email}
+              onChangeText={setEmail}
+              placeholder="student@example.com"
               placeholderTextColor={COLORS.mutedText}
-              secureTextEntry={!passwordVisible}
-              textContentType="password"
-              autoComplete="current-password"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              autoComplete="email"
               editable={!isSubmitting}
-              returnKeyType="done"
-              onSubmitEditing={() => {
-                void handleSignIn();
-              }}
+              returnKeyType="next"
             />
 
+            <View style={styles.passwordHeader}>
+              <Text style={[styles.label, styles.passwordHeaderLabel]}>
+                Password
+              </Text>
 
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push("/forgot-password" as never)}
+                disabled={isSubmitting}
+                style={styles.forgotPasswordButton}
+                hitSlop={8}
+              >
+                <Text style={styles.forgotPasswordText}>
+                  Forgot password?
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.passwordInputContainer}>
+              <TextInput
+                style={styles.passwordInput}
+                accessibilityLabel="Password"
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Enter your password"
+                placeholderTextColor={COLORS.mutedText}
+                secureTextEntry={!passwordVisible}
+                textContentType="password"
+                autoComplete="current-password"
+                editable={!isSubmitting}
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  void handleSignIn();
+                }}
+              />
+
+              <Pressable
+                accessibilityRole="button"
+                style={styles.visibilityButton}
+                onPress={() => setPasswordVisible((current) => !current)}
+                disabled={isSubmitting}
+                accessibilityLabel={
+                  passwordVisible ? "Hide password" : "Show password"
+                }
+              >
+                <Ionicons
+                  name={passwordVisible ? "eye-off-outline" : "eye-outline"}
+                  size={21}
+                  color={COLORS.mutedText}
+                />
+              </Pressable>
+            </View>
+
+            {errorMessage ? (
+              <View style={styles.errorBox} accessibilityRole="alert">
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={18}
+                  color={COLORS.errorText}
+                />
+                <Text style={styles.errorText}>{errorMessage}</Text>
+              </View>
+            ) : null}
 
             <Pressable
-              style={styles.visibilityButton}
-              onPress={() => setPasswordVisible((current) => !current)}
-              disabled={isSubmitting}
               accessibilityRole="button"
-              accessibilityLabel={
-                passwordVisible ? "Hide password" : "Show password"
-              }
+              style={[
+                styles.primaryButton,
+                isSubmitting && styles.primaryButtonDisabled,
+              ]}
+              onPress={() => {
+                void handleSignIn();
+              }}
+              disabled={isSubmitting}
             >
-              <Ionicons
-                name={passwordVisible ? "eye-off-outline" : "eye-outline"}
-                size={21}
-                color={COLORS.mutedText}
-              />
+              {isSubmitting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryButtonText}>Sign In</Text>
+              )}
             </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              style={styles.secondaryButton}
+              onPress={() => router.push("/sign-up" as never)}
+              disabled={isSubmitting}
+            >
+              <Text style={styles.secondaryButtonText}>
+                New to Clu? Create Account
+              </Text>
+            </Pressable>
+            <LegalLinks disabled={isSubmitting} />
           </View>
-
-          {errorMessage ? (
-            <View style={styles.errorBox}>
-              <Ionicons
-                name="alert-circle-outline"
-                size={18}
-                color={COLORS.errorText}
-              />
-              <Text style={styles.errorText}>{errorMessage}</Text>
-            </View>
-          ) : null}
-
-          <Pressable
-            style={[
-              styles.primaryButton,
-              isSubmitting && styles.primaryButtonDisabled,
-            ]}
-            onPress={() => {
-              void handleSignIn();
-            }}
-            disabled={isSubmitting}
-            accessibilityRole="button"
-          >
-            {isSubmitting ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.primaryButtonText}>Sign In</Text>
-            )}
-          </Pressable>
-          <Pressable
-            style={styles.secondaryButton}
-            onPress={() => router.push("/sign-up" as never)}
-            disabled={isSubmitting}
-          >
-            <Text style={styles.secondaryButtonText}>
-              New to CampusClutch? Create Account
-            </Text>
-          </Pressable>
-          <LegalLinks disabled={isSubmitting} />
-        </View>
+        </AuthPanel>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -230,16 +235,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
 
-  brandIcon: {
-    width: 68,
-    height: 68,
-    borderRadius: 20,
-    alignSelf: "center",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: COLORS.primary,
-    marginBottom: 16,
-  },
+  brandLogo: { width: 68, height: 68, alignSelf: "center", marginBottom: 16 },
 
   brandName: {
     alignSelf: "center",

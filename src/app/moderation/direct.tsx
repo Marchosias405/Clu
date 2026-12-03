@@ -1,3 +1,4 @@
+import ModerationRegion from '../../components/ModerationRegion';
 import { useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
@@ -56,7 +57,7 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
       : kind === 'suspend_7_days' ? 'Block app access for 7 days. Existing jobs and points stay unchanged.'
         : `Add one formal warning.${(context?.warningCount ?? 0) % 3 === 2 ? ' This third warning also suspends access for 7 days.' : ''}`;
   return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView nativeID="clu-mod-scroll-direct" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       {state?.receipt ? <View style={styles.notice}>
         <Text accessibilityLiveRegion="polite" style={styles.heading}>Action recorded</Text>
         <Text style={styles.body}>The student has been notified with your explanation.</Text>
@@ -71,30 +72,34 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
           : <ModerationButton title={state.busy ? 'Confirming…' : 'Retry saved action'} primary disabled={state.busy} onPress={() => { void model.submit(); }} />}
       </View> : error ? <View style={styles.notice}><Text style={styles.error}>{error}</Text><ModerationButton title="Reload item" onPress={reload} /></View>
         : !context || !model || !state ? <ActivityIndicator color="#9B1C31" /> : <>
-          <View style={styles.card}>
-            <Text style={styles.heading}>{context.label}</Text>
-            {context.evidence.map(field => <View key={field.label}><Text style={styles.small}>{field.label}</Text><Text style={styles.value}>{field.value}</Text></View>)}
-            <Text style={styles.small}>{context.warningCount % 3}/3 warnings in this cycle. Every third warning triggers a 7-day suspension.</Text>
-            {context.suspendedUntil && <Text style={styles.small}>Suspended until {new Date(context.suspendedUntil).toLocaleString()}.</Text>}
-          </View>
-          <View style={styles.card}>
-            <Text style={styles.subheading}>Choose an action</Text>
-            {directChoices(target).map(choice => <ModerationButton key={choice} title={enforcementLabel(choice)} primary={choice === kind}
-              disabled={frozen} onPress={() => { setKind(choice); setConfirming(false); }} />)}
-            <Text style={styles.body}>Explanation for the student</Text>
-            <TextInput accessibilityLabel="Explanation for the student" multiline value={reason} editable={!frozen} style={styles.input}
-              placeholder="Briefly explain why this action is needed." placeholderTextColor="#635C5C"
-              onChangeText={value => { setReason(Array.from(value).slice(0, 2000).join('')); setConfirming(false); }} />
-            <Text style={styles.small}>At least 10 characters. Keep private reports and staff notes out.</Text>
-            {confirming ? <View style={styles.notice}>
-              <Text style={styles.subheading}>{enforcementLabel(kind)}</Text><Text style={styles.body}>{effect}</Text>
-              <Text style={styles.value}>{reason.trim()}</Text>
-              <ModerationButton title="Confirm action" primary disabled={frozen || Boolean(decisionValidation(reason))} onPress={() => {
-                void model.submit({ kind, reason, expectedVersion: 0, reviewUpdatedAt: context.updatedAt }); setConfirming(false);
-              }} />
-              <ModerationButton title="Keep editing" disabled={frozen} onPress={() => setConfirming(false)} />
-            </View> : <ModerationButton title="Review action" primary disabled={frozen || Boolean(decisionValidation(reason))} onPress={() => setConfirming(true)} />}
-          </View>
+          <ModerationRegion area="stack">
+            <View testID="direct-evidence" style={styles.card}>
+              <Text style={styles.heading}>{context.label}</Text>
+              {context.evidence.map(field => <View key={field.label}><Text style={styles.small}>{field.label}</Text><Text style={styles.value}>{field.value}</Text></View>)}
+              <Text style={styles.small}>{context.warningCount % 3}/3 warnings in this cycle. Every third warning triggers a 7-day suspension.</Text>
+              {context.suspendedUntil && <Text style={styles.small}>Suspended until {new Date(context.suspendedUntil).toLocaleString()}.</Text>}
+            </View>
+          </ModerationRegion>
+          <ModerationRegion area="stack">
+            <View testID="direct-action" style={styles.card}>
+              <Text style={styles.subheading}>Choose an action</Text>
+              {directChoices(target).map(choice => <ModerationButton key={choice} title={enforcementLabel(choice)} primary={choice === kind}
+                disabled={frozen} onPress={() => { setKind(choice); setConfirming(false); }} />)}
+              <Text style={styles.body}>Explanation for the student</Text>
+              <TextInput accessibilityLabel="Explanation for the student" multiline value={reason} editable={!frozen} style={styles.input}
+                placeholder="Briefly explain why this action is needed." placeholderTextColor="#635C5C"
+                onChangeText={value => { setReason(Array.from(value).slice(0, 2000).join('')); setConfirming(false); }} />
+              <Text style={styles.small}>At least 10 characters. Keep private reports and staff notes out.</Text>
+              {confirming ? <View style={styles.notice}>
+                <Text style={styles.subheading}>{enforcementLabel(kind)}</Text><Text style={styles.body}>{effect}</Text>
+                <Text style={styles.value}>{reason.trim()}</Text>
+                <ModerationButton title="Confirm action" primary disabled={frozen || Boolean(decisionValidation(reason))} onPress={() => {
+                  void model.submit({ kind, reason, expectedVersion: 0, reviewUpdatedAt: context.updatedAt }); setConfirming(false);
+                }} />
+                <ModerationButton title="Keep editing" disabled={frozen} onPress={() => setConfirming(false)} />
+              </View> : <ModerationButton title="Review action" primary disabled={frozen || Boolean(decisionValidation(reason))} onPress={() => setConfirming(true)} />}
+            </View>
+          </ModerationRegion>
         </>}
       {state && !state.ready && model && <ModerationButton title="Retry saved action loading" disabled={state.busy} onPress={() => { void model.restore(); }} />}
       {!!state?.error && !state.conflict && <Text style={styles.error}>{state.error}</Text>}

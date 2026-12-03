@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { COURSE_GRADES, COURSE_REVIEW_TAGS } from "@/types/courseReview";
-import type { CourseGrade, CourseReview, CourseReviewInput, CourseReviewSummary, ReviewCursor } from "@/types/courseReview";
+import type { CourseGrade, CourseReview, CourseReviewInput, CourseReviewSummary, PastReviewTerm, ReviewCursor } from "@/types/courseReview";
 
 export const COURSE_REVIEWS_PAGE_SIZE = 20;
 
@@ -14,7 +14,9 @@ type SummaryRow = {
   average_workload: number | null; recommend_percent: number | null;
   grade_counts: { grade: CourseGrade; count: number }[];
   top_tags: { tag: string; count: number }[];
-  eligible_terms: { id: string; display_name: string }[]; my_reviews: ReviewRow[];
+  eligible_terms: { id: string; display_name: string }[];
+  past_terms?: { id: string; display_name: string; year: number; season: PastReviewTerm["season"] }[];
+  my_reviews: ReviewRow[];
 };
 
 function mapReview(row: ReviewRow): CourseReview {
@@ -69,6 +71,9 @@ export async function getCourseReviewSummary(code: string, userId: string): Prom
     gradeCounts: COURSE_GRADES.map(grade => ({ grade, count: Number(row.grade_counts.find(item => item.grade === grade)?.count ?? 0) })),
     topTags: row.top_tags.map(item => ({ tag: item.tag, count: Number(item.count) })),
     eligibleTerms: row.eligible_terms.map(term => ({ id: term.id, displayName: term.display_name })),
+    pastTerms: (row.past_terms ?? []).map(term => ({
+      id: term.id, displayName: term.display_name, year: term.year, season: term.season,
+    })),
     myReviews: row.my_reviews.map(mapReview),
   };
 }

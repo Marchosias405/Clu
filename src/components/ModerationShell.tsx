@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenHeader from './ScreenHeader';
 import { actionButton, actionButtonText } from '../constants/actionStyles';
 import { useModerationAccess } from '../lib/useModerationAccess';
+import type { StaffRole } from '../lib/moderation';
 
 export const triageLabel = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 export const targetLabel = (value: string) => value === 'course_review' ? 'Course review' : triageLabel(value);
@@ -21,21 +22,21 @@ export function ModerationButton({ title, onPress, disabled = false, primary = f
 export function ModerationFrame({ title, children }: { title: string; children: React.ReactNode }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  return <View style={[moderationStyles.screen, { paddingBottom: insets.bottom }]}>
-    <ScreenHeader>
+  return <View nativeID="clu-moderation" style={[moderationStyles.screen, { paddingBottom: insets.bottom }]}>
+    <ScreenHeader rowID="clu-mod-header">
       <Pressable accessibilityRole="button" accessibilityLabel="Back" style={moderationStyles.back}
         onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/profile')}>
         <Text style={moderationStyles.backText}>‹ Back</Text>
       </Pressable>
-      <Text style={moderationStyles.header}>{title}</Text>
+      <Text accessibilityRole="header" style={moderationStyles.header}>{title}</Text>
     </ScreenHeader>
     {children}
   </View>;
 }
-export function ModerationGate({ userId, children, adminOnly = false }: { userId: string; adminOnly?: boolean; children(invalidate: () => void): React.ReactNode }) {
+export function ModerationGate({ userId, children, adminOnly = false }: { userId: string; adminOnly?: boolean; children(invalidate: () => void, role: StaffRole): React.ReactNode }) {
   const access = useModerationAccess(userId);
-  if (access.status === 'allowed' && (!adminOnly || access.role === 'admin')) return <>{children(access.invalidate)}</>;
-  return <View style={moderationStyles.center}>
+  if (access.status === 'allowed' && access.role && (!adminOnly || access.role === 'admin')) return <>{children(access.invalidate, access.role)}</>;
+  return <View nativeID="clu-mod-access" style={moderationStyles.center}>
     {access.status === 'checking' ? <LoadingState title="Checking moderation access" />
       : access.status === 'hidden' ? null : <>
         <Text style={moderationStyles.heading}>{(access.status === 'denied' || (adminOnly && access.role === 'moderator')) ? 'Moderation access required' : 'Unable to verify access'}</Text>

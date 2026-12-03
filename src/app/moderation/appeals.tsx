@@ -1,3 +1,4 @@
+import ModerationRegion from '../../components/ModerationRegion';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
@@ -10,7 +11,7 @@ import { ModerationButton, ModerationFrame, ModerationGate, moderationStyles as 
 
 export default function AppealQueueScreen() {
   const { user } = useAuth();
-  return <ModerationFrame title="Review appeals">{user && <ModerationGate key={user.id} userId={user.id}>
+  return <ModerationFrame title="Review appeals">{user && <ModerationGate key={user.id} userId={user.id} adminOnly>
     {invalidate => <AppealQueue userId={user.id} invalidate={invalidate} />}
   </ModerationGate>}</ModerationFrame>;
 }
@@ -41,36 +42,40 @@ function AppealQueue({ userId, invalidate }: { userId: string; invalidate(): voi
   const cancelLoad = useCallback(() => { ++sequence.current; running.current = false; }, []);
   useEffect(() => { void load(); return cancelLoad; }, [load,cancelLoad]);
   const refresh = useCallback(() => { void load(undefined,detail?.id); },[load,detail?.id]);
-  return <ScrollView contentContainerStyle={styles.content}>
-    <Text style={styles.heading}>{detail ? actionLabel(detail.kind) : 'Student appeals'}</Text>
-    <Text style={styles.body}>Any assigned admin may review an appeal, including its original issuer. Decisions and evidence access are recorded. Reports involving your own account remain excluded.</Text>
-    {detail ? <>
-      <ModerationButton title="Back to appeals" onPress={() => { void load(); }} disabled={busy} />
-      <Text style={styles.subheading}>{appealStatusLabel(detail.status)}</Text>
-      <Text style={styles.small}>Original action: {new Date(detail.action_created_at).toLocaleString()}</Text>
-      {detail.original_admin && <Text style={styles.small}>Issued by you</Text>}
-      <Text style={styles.value}>{detail.action_reason}</Text>
-      <Text style={styles.subheading}>Student explanation</Text>
-      <Text style={styles.value}>{detail.explanation}</Text>
-      <ModerationButton title="View original report and evidence" onPress={() => router.push(`/moderation/${detail.report_id}` as any)} />
-      {detail.status === 'pending' ? <AppealEditor key={detail.id} userId={userId} targetId={detail.id} kind="resolve"
-        expectedVersion={detail.version} onDone={refresh} onAccessLost={invalidate} /> : <>
-        <Text style={styles.subheading}>Admin response</Text><Text style={styles.value}>{detail.decision_reason}</Text>
-        <Text style={styles.body}>{detail.effect}</Text>
+  return <ScrollView nativeID="clu-mod-scroll-appeals" contentContainerStyle={styles.content}>
+    <ModerationRegion area="context">
+      <Text style={styles.heading}>{detail ? actionLabel(detail.kind) : 'Student appeals'}</Text>
+      <Text style={styles.body}>Any assigned admin may review an appeal, including its original issuer. Decisions and evidence access are recorded. Reports involving your own account remain excluded.</Text>
+      {detail && <>
+        <ModerationButton title="Back to appeals" onPress={() => { void load(); }} disabled={busy} />
+        <Text style={styles.subheading}>{appealStatusLabel(detail.status)}</Text>
+        <Text style={styles.small}>Original action: {new Date(detail.action_created_at).toLocaleString()}</Text>
+        {detail.original_admin && <Text style={styles.small}>Issued by you</Text>}
+        <Text style={styles.value}>{detail.action_reason}</Text>
+        <Text style={styles.subheading}>Student explanation</Text>
+        <Text style={styles.value}>{detail.explanation}</Text>
+        <ModerationButton title="View original report and evidence" onPress={() => router.push(`/moderation/${detail.report_id}` as any)} />
       </>}
-    </> : <>
-      <View style={styles.row}>{(['pending','upheld','overturned'] as const).map(value => <ModerationButton key={value}
-        title={value === 'pending' ? 'Pending' : value === 'upheld' ? 'Upheld' : 'Overturned'} primary={filter === value} disabled={busy}
-        onPress={() => setFilter(value)} />)}</View>
-      {rows.map(row => <View key={row.id} style={styles.card}>
-        <Text style={styles.subheading}>{actionLabel(row.kind)}</Text><Text style={styles.small}>{new Date(row.created_at).toLocaleString()}</Text>
-        <ModerationButton title={`Review appeal ${row.id.slice(0,8)}`} disabled={busy} onPress={() => { void load(undefined,row.id); }} />
-      </View>)}
-      {!busy && !error && !rows.length && <Text style={styles.body}>No {filter} appeals available to your account.</Text>}
-      {cursor && <ModerationButton title="Load older appeals" disabled={busy} onPress={() => { void load(cursor); }} />}
-    </>}
-    {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-    {busy && <ActivityIndicator color="#9B1C31" />}
-    <ModerationButton title="Refresh appeals" onPress={refresh} disabled={busy} />
+    </ModerationRegion>
+    <ModerationRegion area={detail ? 'panel' : 'records'}>
+      {detail ? (detail.status === 'pending' ? <AppealEditor key={detail.id} userId={userId} targetId={detail.id} kind="resolve"
+          expectedVersion={detail.version} onDone={refresh} onAccessLost={invalidate} /> : <>
+          <Text style={styles.subheading}>Admin response</Text><Text style={styles.value}>{detail.decision_reason}</Text>
+          <Text style={styles.body}>{detail.effect}</Text>
+        </>) : <>
+        <View style={styles.row}>{(['pending','upheld','overturned'] as const).map(value => <ModerationButton key={value}
+          title={value === 'pending' ? 'Pending' : value === 'upheld' ? 'Upheld' : 'Overturned'} primary={filter === value} disabled={busy}
+          onPress={() => setFilter(value)} />)}</View>
+        {rows.map(row => <View key={row.id} testID="moderation-appeal-row" style={styles.card}>
+          <Text style={styles.subheading}>{actionLabel(row.kind)}</Text><Text style={styles.small}>{new Date(row.created_at).toLocaleString()}</Text>
+          <ModerationButton title={`Review appeal ${row.id.slice(0,8)}`} disabled={busy} onPress={() => { void load(undefined,row.id); }} />
+        </View>)}
+        {!busy && !error && !rows.length && <Text style={styles.body}>No {filter} appeals available to your account.</Text>}
+        {cursor && <ModerationButton title="Load older appeals" disabled={busy} onPress={() => { void load(cursor); }} />}
+      </>}
+      {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+      {busy && <ActivityIndicator color="#9B1C31" />}
+      <ModerationButton title="Refresh appeals" onPress={refresh} disabled={busy} />
+    </ModerationRegion>
   </ScrollView>;
 }

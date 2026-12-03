@@ -3,11 +3,11 @@ import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { pointsError, readWallet, type PointsWallet } from '../lib/points';
+import { pointsError, pointsLabels, readWallet, type PointsWallet } from '../lib/points';
 import ProfileActionRow from './ProfileActionRow';
+import PointsHistory from './PointsHistory';
+import ReferralInvite from './ReferralInvite';
 import DetailsDisclosure from './DetailsDisclosure';
-
-const labels = { starter_grant: 'Welcome points', balance_restored: 'Restored balance', request_sent: 'Paid for completed help', request_received: 'Earned for completed help' };
 
 export default function PointsBalance() {
   const { user } = useAuth();
@@ -62,15 +62,18 @@ export default function PointsBalance() {
           <Text style={styles.text}>Total points</Text>
         </View>
       </View>
-      <Text style={styles.heading}>Recent activity</Text>
-      {visible.history.map(entry => <View key={entry.id} style={styles.row}>
-        <View style={styles.activity}>
-          <Text style={styles.label}>{labels[entry.kind]}</Text>
-          <Text style={styles.text}>{new Date(entry.created_at).toLocaleString()}</Text>
-        </View>
-        <Text style={[styles.amount, entry.amount > 0 && styles.positive]}>{entry.amount > 0 ? '+' : ''}{entry.amount}</Text>
-      </View>)}
-      {visible.history.length >= 20 && <Text style={styles.text}>Latest 20 transactions.</Text>}
+      {userId && <ReferralInvite key={userId} userId={userId} />}
+      {userId && <PointsHistory key={'history:' + userId} userId={userId}>
+        <Text style={styles.heading}>Recent activity</Text>
+        {visible.history.map(entry => <View key={entry.id} style={styles.row}>
+          <View style={styles.activity}>
+            <Text style={styles.label}>{pointsLabels[entry.kind]}</Text>
+            <Text style={styles.text}>{new Date(entry.created_at).toLocaleString()}</Text>
+          </View>
+          <Text style={[styles.amount, entry.amount > 0 && styles.positive]}>{entry.amount > 0 ? '+' : ''}{entry.amount}</Text>
+        </View>)}
+        {visible.history.length >= 20 && <Text style={styles.text}>Latest 20 transactions.</Text>}
+      </PointsHistory>}
     </>}
     <DetailsDisclosure title="How points work">
       <Text style={styles.text}>Earn points by helping students. Accepted requests reserve the poster’s points. The helper is paid when the poster confirms completion.</Text>

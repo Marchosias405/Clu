@@ -8,6 +8,13 @@ export const COURSE_REVIEW_TAGS = [
 
 export type ReviewCursor = { createdAt: string; id: string };
 
+export type PastReviewTerm = {
+  id: string;
+  displayName: string;
+  year: number;
+  season: "spring" | "summer" | "fall";
+};
+
 export type CourseReviewInput = {
   termId: string;
   difficulty: number;
@@ -39,5 +46,6 @@ export type CourseReviewSummary = {
   gradeCounts: { grade: CourseGrade; count: number }[];
   topTags: { tag: string; count: number }[];
   eligibleTerms: { id: string; displayName: string }[];
+  pastTerms: PastReviewTerm[];
   myReviews: CourseReview[];
 };

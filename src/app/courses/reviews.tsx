@@ -13,10 +13,12 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "@/components/ScreenHeader";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -31,6 +33,7 @@ import {
   type CourseReview,
   type CourseReviewInput,
   type CourseReviewSummary,
+  type PastReviewTerm,
   type ReviewCursor,
 } from "@/types/courseReview";
 
@@ -49,7 +52,7 @@ type ReviewDraft = Omit<CourseReviewInput, "difficulty" | "workload" | "recommen
   workload: number | null;
   recommend: boolean | null;
 };
-type Editor = { reviewId: string | null; termName: string; draft: ReviewDraft; isHidden?: boolean };
+type Editor = { reviewId: string | null; termName: string; draft: ReviewDraft; isHidden?: boolean; choosingPastTerm: boolean };
 
 function errorText(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -157,6 +160,8 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
   const availableTerms = useMemo(() => summary?.eligibleTerms.filter(
     (term) => !summary.myReviews.some((review) => review.termId === term.id),
   ) ?? [], [summary]);
+  const reviewedTerms = useMemo(() => new Set(summary?.myReviews.map(review => review.termId)), [summary]);
+  const hasPastTerm = summary?.pastTerms.some(term => !reviewedTerms.has(term.id)) ?? false;
 
   const openReviewReport = (reviewId: string) => {
     if (!focused.current || !foreground.current || mutationBusy.current
@@ -191,13 +196,14 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
   const openEditor = (review?: CourseReview) => {
     if (!focused.current || mutationBusy.current) return;
     const term = availableTerms[0];
-    if (!review && !term) return;
+    if (!review && !term && !hasPastTerm) return;
     setNotice(null);
     setFormError(null);
     setPendingDelete(null);
     scrollToEditor.current = true;
     setEditor(review ? {
       reviewId: review.id,
+      choosingPastTerm: false,
       isHidden: review.isHidden,
       termName: review.termName,
       draft: {
@@ -207,9 +213,10 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
       },
     } : {
       reviewId: null,
-      termName: term.displayName,
+      choosingPastTerm: !term,
+      termName: term?.displayName ?? "",
       draft: {
-        termId: term.id, difficulty: null, workload: null, recommend: null,
+        termId: term?.id ?? "", difficulty: null, workload: null, recommend: null,
         grade: null, comment: "", tips: "", instructor: "", tags: [],
       },
     });
@@ -221,9 +228,26 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
     setFormError(null);
   };
 
+  const selectTerm = (term: { id: string; displayName: string } | null, choosingPastTerm: boolean) => {
+    if (mutationBusy.current) return;
+    setEditor(current => current && {
+      ...current, choosingPastTerm, termName: term?.displayName ?? "",
+      draft: { ...current.draft, termId: term?.id ?? "" },
+    });
+    setFormError(null);
+  };
+
   const save = async () => {
     if (!focused.current || mutationBusy.current || !editor) return;
     const draft = editor.draft;
+    if (!draft.termId) {
+      setFormError("Choose the year and semester when you took this course.");
+      return;
+    }
+    if (!editor.reviewId && reviewedTerms.has(draft.termId)) {
+      setFormError("You already reviewed this term. Open your existing review to edit it.");
+      return;
+    }
     if (!draft.difficulty || !draft.workload || draft.recommend === null) {
       setFormError("Choose a difficulty, workload, and whether you recommend this course.");
       return;
@@ -286,9 +310,10 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
     }
   };
 
-  return <View style={styles.screen}>
-    <ScreenHeader>
-      <Pressable style={styles.iconButton} accessibilityLabel="Back to courses" accessibilityRole="button" hitSlop={12} onPress={() => router.back()}>
+  return <CoursePage nativeID="clu-course-page-review" style={styles.screen}>
+    <ScreenHeader rowID="clu-course-header-review">
+      <Pressable style={styles.iconButton} accessibilityLabel="Back to courses" accessibilityRole="button" hitSlop={12}
+        onPress={() => router.canGoBack() ? router.back() : router.replace("/courses/review-directory")}>
         <Ionicons name="arrow-back" size={24} color={COLORS.white} />
       </Pressable>
       <Text style={styles.headerTitle}>Course Reviews</Text>
@@ -297,7 +322,7 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
       </Pressable>
     </ScreenHeader>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView ref={scroll} contentContainerStyle={[styles.content, { paddingBottom: Math.max(24, insets.bottom + 20) }]} keyboardShouldPersistTaps="handled">
+      <ScrollView nativeID="clu-course-scroll-review" ref={scroll} contentContainerStyle={[styles.content, { paddingBottom: Math.max(24, insets.bottom + 20) }]} keyboardShouldPersistTaps="handled">
         {loadError && <View style={styles.messageBox} accessibilityLiveRegion="polite">
           <Text style={styles.errorText}>{loadError}</Text>
           <Pressable style={styles.textButton} disabled={loading || busy} accessibilityRole="button" onPress={() => void load()}><Text style={styles.actionText}>Retry loading reviews</Text></Pressable>
@@ -305,29 +330,31 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
         {notice && <View style={styles.messageBox} accessibilityLiveRegion="polite"><Text style={styles.noticeText}>{notice}</Text></View>}
         {loading && !loadError && !summary && <LoadingSkeleton variant="reviews" label="Loading course reviews…" />}
         {summary && <>
-          <View style={styles.intro}>
+          <View nativeID="clu-review-intro" style={styles.intro}>
             <Text style={styles.eyebrow}>REVIEWS FROM ALL TERMS</Text>
-            <Text style={styles.courseCode}>{summary.courseCode}</Text>
-            <Text style={styles.courseTitle}>{summary.title}</Text>
-            <Text style={styles.body}>One place for reviews from every semester. Reviews are anonymous to other students.</Text>
+            <Text accessibilityRole="header" aria-level={1} style={styles.courseCode}>{summary.courseCode}</Text>
+            {summary.title !== summary.courseCode && <Text style={styles.courseTitle}>{summary.title}</Text>}
+            <Text style={styles.body}>Reviews are anonymous to other students.</Text>
+            {(availableTerms.length > 0 || hasPastTerm) && !editor && <Pressable nativeID="clu-write-review" style={styles.primaryButton} accessibilityRole="button" disabled={busy} onPress={() => openEditor()}><Text style={styles.primaryButtonText}>Write a review</Text></Pressable>}
+            {!hasPastTerm && !availableTerms.length && !summary.myReviews.length && <Text style={styles.caption}>You can read reviews without adding this course.</Text>}
           </View>
 
-          <View style={styles.card}>
-            <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>At a glance</Text><Text style={styles.count}>{summary.reviewCount} {summary.reviewCount === 1 ? "review" : "reviews"}</Text></View>
-            <View style={styles.metrics}>
-              <Metric label="Difficulty" value={summary.averageDifficulty === null ? "—" : `${summary.averageDifficulty.toFixed(1)}/5`} />
-              <Metric label="Workload" value={summary.averageWorkload === null ? "—" : `${summary.averageWorkload.toFixed(1)}/5`} />
-              <Metric label="Recommend" value={summary.recommendPercent === null ? "—" : `${Math.round(summary.recommendPercent)}%`} />
+          <View nativeID="clu-review-overview" style={styles.flow}>
+            <View style={styles.card}>
+              <View style={styles.sectionHeading}><Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>At a glance</Text><Text style={styles.count}>{summary.reviewCount} {summary.reviewCount === 1 ? "review" : "reviews"}</Text></View>
+              <View style={styles.metrics}>
+                <Metric label="Difficulty" value={summary.averageDifficulty === null ? "—" : `${summary.averageDifficulty.toFixed(1)}/5`} />
+                <Metric label="Workload" value={summary.averageWorkload === null ? "—" : `${summary.averageWorkload.toFixed(1)}/5`} />
+                <Metric label="Recommend" value={summary.recommendPercent === null ? "—" : `${Math.round(summary.recommendPercent)}%`} />
+              </View>
+              {summary.reviewCount === 0 ? <Text style={styles.body}>No reviews yet. Share your experience to help other students.</Text> : <Text style={styles.caption}>Higher scores mean a harder course or a heavier workload.</Text>}
+              {summary.topTags.length > 0 && <View style={styles.tags}>{summary.topTags.map(({ tag, count }) => <View key={tag} style={styles.tag}><Text style={styles.tagText}>{tag} ({count})</Text></View>)}</View>}
             </View>
-            {summary.reviewCount === 0 ? <Text style={styles.body}>No reviews yet. Share your experience to help other students.</Text> : <Text style={styles.caption}>Higher scores mean a harder course or a heavier workload.</Text>}
-            {summary.topTags.length > 0 && <View style={styles.tags}>{summary.topTags.map(({ tag, count }) => <View key={tag} style={styles.tag}><Text style={styles.tagText}>{tag} ({count})</Text></View>)}</View>}
+
+            <GradeChart grades={summary.gradeCounts} />
           </View>
-
-          <GradeChart grades={summary.gradeCounts} />
-
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Your experience</Text>
-            <Text style={styles.body}>Add this course for a current or past term to review it. One editable review per term.</Text>
+          {summary.myReviews.length > 0 && <View nativeID="clu-review-own" style={styles.card}>
+            <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>Your reviews</Text>
             {summary.myReviews.map((review) => <View key={review.id} style={styles.ownReview}>
               <View style={{ flexShrink: 1 }}><Text style={styles.ownTerm}>{review.termName}</Text><Text style={styles.caption}>Your review from {reviewDate(review.updatedAt)}</Text>
                 {review.isHidden && <Text style={styles.caption}>Hidden by moderation. Edit to publish a revision, or delete and start again.</Text>}
@@ -335,36 +362,41 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
               <Pressable style={styles.textButton} accessibilityRole="button" accessibilityLabel={`Edit your ${review.termName} review`} disabled={busy} onPress={() => openEditor(review)}><Text style={styles.actionText}>Edit</Text></Pressable>
               <Pressable style={styles.textButton} accessibilityRole="button" accessibilityLabel={`Delete your ${review.termName} review`} disabled={busy} onPress={() => { setPendingDelete(review); setDeleteError(null); }}><Text style={styles.actionText}>Delete</Text></Pressable>
             </View>)}
-            {availableTerms.length > 0 && !editor && <Pressable style={styles.primaryButton} accessibilityRole="button" disabled={busy} onPress={() => openEditor()}><Text style={styles.primaryButtonText}>Write a review</Text></Pressable>}
-            {availableTerms.length === 0 && summary.myReviews.length === 0 && <Text style={styles.caption}>You can read reviews without adding this course.</Text>}
-          </View>
+          </View>}
 
-          {pendingDelete && <View style={styles.messageBox} accessibilityLiveRegion="polite">
+          {pendingDelete && <View nativeID="clu-review-deletion" style={styles.messageBox} accessibilityLiveRegion="polite">
             <Text style={styles.ownTerm}>Delete your {pendingDelete.termName} review?</Text>
             <Text style={styles.body}>{pendingDelete.isHidden ? "Delete this hidden review and start again? Moderators keep the original record." : "Its ratings and grade will also be removed from the course summary."}</Text>
             {deleteError && <Text style={styles.errorText}>{deleteError}</Text>}
-            <View style={styles.actions}>
+            <View nativeID="clu-review-delete-actions" style={styles.actions}>
               <Pressable style={styles.secondaryButton} disabled={busy} accessibilityRole="button" onPress={() => setPendingDelete(null)}><Text style={styles.actionText}>Keep review</Text></Pressable>
               <Pressable style={styles.primaryButton} disabled={busy} accessibilityRole="button" onPress={() => void confirmDelete()}>{busy ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.primaryButtonText}>Delete review</Text>}</Pressable>
             </View>
           </View>}
 
-          {editor && <View style={styles.card} onLayout={(event) => {
+          {editor && <View nativeID="clu-review-editor" style={styles.card} onLayout={(event) => {
             if (!scrollToEditor.current) return;
             scrollToEditor.current = false;
             scroll.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - 12), animated: true });
           }}>
-            <Text style={styles.sectionTitle}>{editor.reviewId ? "Edit your review" : "Write a review"}</Text>
+            <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{editor.reviewId ? "Edit your review" : "Write a review"}</Text>
             <Text style={styles.body}>Your name is hidden from other students. Avoid identifying details in your review.</Text>
             {editor.isHidden && <Text style={styles.body}>Address the moderation feedback. Your revision will be public; the original stays hidden.</Text>}
             <Text style={styles.label}>Term taken</Text>
-            {editor.reviewId ? <Text style={styles.ownTerm}>{editor.termName}</Text> : <View style={styles.chips}>{[
-              ...availableTerms,
-              ...(availableTerms.some((term) => term.id === editor.draft.termId) ? [] : [{ id: editor.draft.termId, displayName: editor.termName }]),
-            ].map((term) => <Choice key={term.id} label={term.displayName} selected={editor.draft.termId === term.id} disabled={busy} onPress={() => {
-              updateDraft({ termId: term.id });
-              setEditor((current) => current ? { ...current, termName: term.displayName } : null);
-            }} />)}</View>}
+            {editor.reviewId ? <Text style={styles.ownTerm}>{editor.termName}</Text> : <>
+              {availableTerms.length > 0 && !editor.choosingPastTerm && <View style={styles.chips}>
+                {availableTerms.map(term => <Choice key={term.id} label={term.displayName}
+                  selected={editor.draft.termId === term.id} disabled={busy} onPress={() => selectTerm(term, false)} />)}
+                {hasPastTerm && <Choice label="Choose a past term" selected={false} disabled={busy} onPress={() => selectTerm(null, true)} />}
+              </View>}
+              {editor.choosingPastTerm && <>
+                <PastTermPicker terms={summary.pastTerms} reviewedTerms={reviewedTerms}
+                  selectedId={editor.draft.termId} disabled={busy} onSelect={term => selectTerm(term, true)} />
+                {availableTerms.length > 0 && <Pressable style={styles.textButton} accessibilityRole="button" disabled={busy} onPress={() => selectTerm(availableTerms[0], false)}>
+                  <Text style={styles.actionText}>Use a term from my courses</Text>
+                </Pressable>}
+              </>}
+            </>}
             <RatingInput label="Difficulty" hint="1 is very easy, 5 is very hard" value={editor.draft.difficulty} disabled={busy} onChange={(difficulty) => updateDraft({ difficulty })} />
             <RatingInput label="Workload" hint="1 is very light, 5 is very heavy" value={editor.draft.workload} disabled={busy} onChange={(workload) => updateDraft({ workload })} />
             <Text style={styles.label}>Would you recommend this course?</Text>
@@ -386,50 +418,129 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
               return <Choice key={tag} label={tag} selected={selected} disabled={busy || (!selected && editor.draft.tags.length >= 3)} onPress={() => updateDraft({ tags: selected ? editor.draft.tags.filter((item) => item !== tag) : [...editor.draft.tags, tag] })} />;
             })}</View>
             {formError && <Text style={styles.errorText} accessibilityLiveRegion="polite">{formError}</Text>}
-            <View style={styles.actions}>
+            <View nativeID="clu-review-editor-actions" style={styles.actions}>
               <Pressable style={styles.secondaryButton} accessibilityRole="button" disabled={busy} onPress={() => { setEditor(null); setFormError(null); }}><Text style={styles.actionText}>Cancel</Text></Pressable>
               <Pressable style={styles.primaryButton} accessibilityRole="button" disabled={busy} onPress={() => void save()}>{busy ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.primaryButtonText}>Save review</Text>}</Pressable>
             </View>
           </View>}
 
-          <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Reviews from all terms</Text></View>
-          {reviews.length === 0 ? <View style={styles.card}><Ionicons name="chatbubble-ellipses-outline" size={28} color={COLORS.primary} /><Text style={styles.body}>No reviews yet. Experiences from current and past terms will appear here.</Text></View> : reviews.map((review) => <ReviewCard key={review.id} review={review}
-            reportDisabled={!active || busy} onReport={() => openReviewReport(review.id)}
-            onModerate={admin.allowed && !review.isMine ? () => {
-              if (focused.current && foreground.current && !mutationBusy.current && currentReviews.current.some(item => item.id === review.id && !item.isMine)) admin.open('course_review', review.id);
-            } : undefined} />)}
-          {olderError && <Text style={styles.errorText} accessibilityLiveRegion="polite">{olderError}</Text>}
-          {nextCursor && <Pressable style={styles.secondaryButton} accessibilityRole="button" disabled={loading || loadingOlder || busy} onPress={() => void loadOlder()}>{loadingOlder ? <ActivityIndicator color={COLORS.primary} /> : <Text style={styles.actionText}>{olderError ? "Retry older reviews" : "Load older reviews"}</Text>}</Pressable>}
+          <View nativeID="clu-review-feed" style={styles.flow}>
+            <View style={styles.sectionHeading}><Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>Reviews from all terms</Text></View>
+            {reviews.length === 0 ? <View style={styles.card}><Ionicons name="chatbubble-ellipses-outline" size={28} color={COLORS.primary} /><Text style={styles.body}>No reviews yet. Experiences from current and past terms will appear here.</Text></View> : reviews.map((review) => <ReviewCard key={review.id} review={review}
+              reportDisabled={!active || busy} onReport={() => openReviewReport(review.id)}
+              onModerate={admin.allowed && !review.isMine ? () => {
+                if (focused.current && foreground.current && !mutationBusy.current && currentReviews.current.some(item => item.id === review.id && !item.isMine)) admin.open('course_review', review.id);
+              } : undefined} />)}
+            {olderError && <Text style={styles.errorText} accessibilityLiveRegion="polite">{olderError}</Text>}
+            {nextCursor && <Pressable style={styles.secondaryButton} accessibilityRole="button" disabled={loading || loadingOlder || busy} onPress={() => void loadOlder()}>{loadingOlder ? <ActivityIndicator color={COLORS.primary} /> : <Text style={styles.actionText}>{olderError ? "Retry older reviews" : "Load older reviews"}</Text>}</Pressable>}
+          </View>
         </>}
       </ScrollView>
     </KeyboardAvoidingView>
-  </View>;
+  </CoursePage>;
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
   return <View style={styles.metric}><Text style={styles.metricValue}>{value}</Text><Text style={styles.caption}>{label}</Text></View>;
 }
 
+const GRADE_PLOT_HEIGHT = 144;
+
 function GradeChart({ grades }: { grades: CourseReviewSummary["gradeCounts"] }) {
+  const { fontScale } = useWindowDimensions();
   const counts = new Map(grades.map((item) => [item.grade, item.count]));
   const total = grades.reduce((sum, item) => sum + item.count, 0);
-  const maximum = Math.max(1, ...grades.map((item) => item.count));
-  return <View style={styles.card}>
-    <Text style={styles.sectionTitle}>Grade distribution</Text>
-    <Text style={styles.body}>Student-reported grades, not official SFU results.</Text>
-    {total > 0 ? <>
-      <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={styles.chart}>
-        {COURSE_GRADES.map((grade) => {
-          const count = counts.get(grade) ?? 0;
-          return <View key={grade} style={styles.gradeColumn} accessible accessibilityLabel={`${grade}: ${count} ${count === 1 ? "review" : "reviews"}`}>
-            <Text style={styles.gradeCount}>{count}</Text>
-            <View style={styles.gradeTrack}><View style={[styles.gradeBar, { height: (count / maximum) * 112 }]} /></View>
-            <Text style={styles.gradeLabel}>{grade}</Text>
-          </View>;
-        })}
-      </ScrollView>
-      <Text style={styles.caption}>{total} {total === 1 ? "reported grade" : "reported grades"}. Reviews without a grade are excluded.</Text>
-    </> : <View style={styles.chartEmpty}><Ionicons name="bar-chart-outline" size={28} color={COLORS.primary} /><Text style={styles.body}>No grades shared yet. This chart updates as students add or edit their reviews.</Text></View>}
+  const peak = Math.max(0, ...counts.values());
+  // A common starting scale makes small samples comparable. Headroom lets even the leading bar grow.
+  const ceiling = Math.max(10, peak + 5);
+  const magnitude = 10 ** Math.floor(Math.log10(ceiling / 4));
+  const tickStep = magnitude * ([1, 2, 5].find(step => step * magnitude >= ceiling / 4) ?? 10);
+  const ticks = Array.from({ length: Math.floor(ceiling / tickStep) + 1 }, (_, i) => i * tickStep);
+  const labelSpace = Math.ceil(22 * fontScale);
+  const columnWidth = Math.ceil(Math.max(20, String(peak).length * 8 + 4) * fontScale);
+
+  return <View style={styles.card} testID="grade-distribution">
+    <View style={styles.sectionHeading}>
+      <Text style={styles.sectionTitle} accessibilityRole="header" aria-level={2}>Grade distribution</Text>
+      {total > 0 && <Text style={styles.count}>{total} {total === 1 ? "reported grade" : "reported grades"}</Text>}
+    </View>
+    {total > 0 ? <View style={styles.gradeChart}>
+      <Text style={styles.axisTitle}>Reviews</Text>
+      <View style={styles.chartRow}>
+        <View aria-hidden style={{ width: Math.ceil((String(ceiling).length * 7 + 8) * fontScale), height: GRADE_PLOT_HEIGHT + labelSpace }}>
+          {ticks.map(tick => <Text key={tick} style={[styles.axisTick, {
+            bottom: GRADE_PLOT_HEIGHT * tick / ceiling - 8 * fontScale,
+          }]}>{tick}</Text>)}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator style={styles.gradeScroll} contentContainerStyle={styles.gradeScrollContent}>
+          <View style={{ flex: 1, minWidth: columnWidth * COURSE_GRADES.length }}>
+            <View style={[styles.barRow, { height: GRADE_PLOT_HEIGHT + labelSpace }]}>
+              {ticks.map(tick => <View key={tick} aria-hidden style={[styles.gridLine, {
+                bottom: GRADE_PLOT_HEIGHT * tick / ceiling,
+              }, tick === 0 && styles.baseline]} />)}
+              {COURSE_GRADES.map(grade => {
+                const count = counts.get(grade) ?? 0;
+                return <View key={grade} style={styles.gradeColumn} accessible accessibilityRole="image"
+                  accessibilityLabel={`${grade}: ${count} ${count === 1 ? "review" : "reviews"}`}>
+                  <Text style={[styles.gradeCount, count === 0 && styles.zeroCount]}>{count}</Text>
+                  <View style={[styles.gradeBar, { height: GRADE_PLOT_HEIGHT * count / ceiling }]} />
+                </View>;
+              })}
+            </View>
+            <View aria-hidden style={styles.gradeLabels}>
+              {COURSE_GRADES.map(grade => <Text key={grade} style={styles.gradeLabel}>{grade}</Text>)}
+            </View>
+          </View>
+        </ScrollView>
+      </View>
+    </View> : <View style={styles.chartEmpty}><Ionicons name="bar-chart-outline" size={28} color={COLORS.primary} /><Text style={styles.body}>No grades shared yet. This chart updates as students add or edit their reviews.</Text></View>}
+    <Text style={styles.caption}>Student-reported grades, not official SFU results.{total > 0 && " Reviews without a grade are excluded."}</Text>
+  </View>;
+}
+
+function PastTermPicker({ terms, reviewedTerms, selectedId, disabled, onSelect }: {
+  terms: PastReviewTerm[]; reviewedTerms: Set<string>; selectedId: string; disabled: boolean;
+  onSelect(term: PastReviewTerm | null): void;
+}) {
+  const [year, setYear] = useState<number | null>(null);
+  const [decade, setDecade] = useState<number | null>(null);
+  const years = [...new Set(terms.map(term => term.year))].sort((a, b) => b - a);
+  const decades = [...new Set(years.map(value => Math.floor(value / 10) * 10))];
+  const shownYears = years.filter(value => decade !== null && value >= decade && value < decade + 10);
+  const decadeIndex = decade === null ? -1 : decades.indexOf(decade);
+  const seasons = ["spring", "summer", "fall"];
+  const termsInYear = terms.filter(term => term.year === year)
+    .sort((a, b) => seasons.indexOf(a.season) - seasons.indexOf(b.season));
+  return <View style={styles.termPicker}>
+    <Pressable style={styles.yearButton} accessibilityRole="button" disabled={disabled}
+      accessibilityLabel={year === null ? "Choose year" : `Change year from ${year}`}
+      accessibilityState={{ expanded: decade !== null, disabled }}
+      onPress={() => setDecade(decade === null ? Math.floor((year ?? years[0]) / 10) * 10 : null)}>
+      <Text style={styles.actionText}>{year ?? "Choose year"}</Text>
+      <Ionicons name={decade !== null ? "chevron-up" : "chevron-down"} size={18} color={COLORS.primary} />
+    </Pressable>
+    {decade !== null ? <>
+      <View style={styles.sectionHeading}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Earlier years" style={styles.iconButton}
+          disabled={disabled || decadeIndex === decades.length - 1} onPress={() => setDecade(decades[decadeIndex + 1])}>
+          <Ionicons name="chevron-back" size={22} color={decadeIndex === decades.length - 1 ? COLORS.border : COLORS.primary} />
+        </Pressable>
+        <Text style={styles.ownTerm} accessibilityLiveRegion="polite">{shownYears[shownYears.length - 1]}–{shownYears[0]}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="More recent years" style={styles.iconButton}
+          disabled={disabled || decadeIndex <= 0} onPress={() => setDecade(decades[decadeIndex - 1])}>
+          <Ionicons name="chevron-forward" size={22} color={decadeIndex <= 0 ? COLORS.border : COLORS.primary} />
+        </Pressable>
+      </View>
+      <View style={styles.chips}>{shownYears.map(option => <Choice key={option} label={String(option)}
+        selected={option === year} disabled={disabled} onPress={() => {
+          if (year !== option) onSelect(null);
+          setYear(option);
+          setDecade(null);
+        }} />)}</View>
+    </> : year !== null && <View style={styles.chips}>
+      {termsInYear.map(term => <Choice key={term.id} label={reviewedTerms.has(term.id) ? `${term.displayName} (reviewed)` : term.displayName}
+        selected={term.id === selectedId} disabled={disabled || reviewedTerms.has(term.id)} onPress={() => onSelect(term)} />)}
+    </View>}
   </View>;
 }
 
@@ -469,6 +580,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   headerTitle: { flex: 1, minWidth: 0, textAlign: "center", fontSize: 20, fontWeight: "900", color: COLORS.white },
   iconButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  flow: { gap: 16 },
   content: { padding: 20, gap: 16 },
   intro: { gap: 5, paddingVertical: 4 },
   eyebrow: { color: COLORS.primary, fontSize: 10, fontWeight: "800", letterSpacing: 0.8 },
@@ -487,12 +599,21 @@ const styles = StyleSheet.create({
   tags: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 3 },
   tag: { maxWidth: "100%", backgroundColor: COLORS.pale, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6 },
   tagText: { fontSize: 11, fontWeight: "700", color: COLORS.primary },
-  chart: { flexDirection: "row", flexGrow: 1, alignItems: "flex-end", gap: 4, paddingVertical: 10 },
-  gradeColumn: { flexGrow: 1, minWidth: 44, gap: 5, alignItems: "center" },
-  gradeTrack: { width: 18, height: 112, backgroundColor: COLORS.pale, justifyContent: "flex-end", borderRadius: 4, overflow: "hidden" },
-  gradeBar: { backgroundColor: COLORS.primary, width: "100%", borderTopLeftRadius: 4, borderTopRightRadius: 4 },
-  gradeCount: { color: COLORS.muted, fontSize: 10, fontWeight: "700" },
-  gradeLabel: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
+  gradeChart: { paddingVertical: 4 },
+  axisTitle: { color: COLORS.muted, fontSize: 12, fontWeight: "600" },
+  chartRow: { flexDirection: "row", alignItems: "flex-start" },
+  axisTick: { position: "absolute", right: 6, color: COLORS.muted, fontSize: 11, lineHeight: 16, fontVariant: ["tabular-nums"] },
+  gradeScroll: { flex: 1, minWidth: 0 },
+  gradeScrollContent: { flexGrow: 1 },
+  barRow: { flexDirection: "row", alignItems: "flex-end" },
+  gridLine: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: COLORS.border },
+  baseline: { backgroundColor: "#998F90" },
+  gradeColumn: { flex: 1, alignItems: "center" },
+  gradeBar: { backgroundColor: COLORS.primary, width: "78%", borderTopLeftRadius: 3, borderTopRightRadius: 3 },
+  gradeCount: { color: COLORS.text, fontSize: 12, fontWeight: "700", marginBottom: 3, fontVariant: ["tabular-nums"] },
+  zeroCount: { color: COLORS.muted, fontWeight: "400" },
+  gradeLabels: { flexDirection: "row", paddingTop: 6, paddingBottom: 2 },
+  gradeLabel: { flex: 1, textAlign: "center", color: COLORS.text, fontSize: 12, fontWeight: "600" },
   chartEmpty: { borderRadius: 12, backgroundColor: COLORS.pale, padding: 16, gap: 8 },
   ownReview: { alignItems: "stretch", gap: 8, borderTopColor: COLORS.border, borderTopWidth: 1, paddingTop: 10 },
   ownTerm: { color: COLORS.text, fontSize: 13, fontWeight: "800", lineHeight: 20 },
@@ -507,6 +628,8 @@ const styles = StyleSheet.create({
   empty: { minHeight: 160, justifyContent: "center", alignItems: "center", gap: 14 },
   label: { fontSize: 13, fontWeight: "800", color: COLORS.text, marginTop: 10 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 5 },
+  termPicker: { gap: 6 },
+  yearButton: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 48, paddingHorizontal: 14, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12 },
   choice: { maxWidth: "100%", paddingHorizontal: 12, minWidth: 48, minHeight: 48, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, alignItems: "center", justifyContent: "center" },
   choiceSelected: { backgroundColor: COLORS.pink, borderColor: COLORS.primary },
   choiceText: { color: COLORS.muted, fontSize: 12, fontWeight: "700" },

@@ -52,7 +52,7 @@ export default function InterestPicker({ interests, selectedIds, onToggle, disab
         onPress={() => setQuery('')} style={styles.clear}><Ionicons name="close-circle" size={21} color="#746B6E" /></Pressable>}
     </View>
 
-    <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled" contentContainerStyle={styles.categories}>
+    <ScrollView nativeID="clu-profile-interest-categories" horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled" contentContainerStyle={styles.categories}>
       {[{ id: 'all', label: 'All interests' }, ...categories].map(group => <Pressable key={group.id}
         accessibilityRole="tab" accessibilityState={{ selected: category === group.id, disabled }} aria-selected={category === group.id} disabled={disabled}
         onPress={() => { setCategory(group.id); setQuery(''); }}

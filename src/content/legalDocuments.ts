@@ -19,10 +19,10 @@ export const privacyEmail = mailbox && mailboxPattern.test(mailbox) ? mailbox : 
 export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
   privacy: {
     title: 'Privacy Policy',
-    introduction: 'How CampusClutch uses your information and the choices you have.',
+    introduction: 'How Clu uses your information and the choices you have.',
     sections: [
-      { title: 'About CampusClutch', paragraphs: [
-        'CampusClutch helps students find classmates, read course reviews, arrange campus help and message each other.',
+      { title: 'About Clu', paragraphs: [
+        'Clu helps students find classmates, read course reviews, arrange campus help and message each other.',
         'The public operator name is being confirmed. An SFU email requirement does not mean SFU operates or endorses this app.',
       ] },
       { title: 'Request your information', showPrivacyContact: true, paragraphs: privacyEmail ? [
@@ -35,7 +35,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
         'If you enable push alerts, we register your device for delivery. The app saves sign-in state and drafts on your device. Service providers also process technical information needed to operate and secure these features.',
       ] },
       { title: 'What other students can see', paragraphs: [
-        'Signed-in students can see information shared through profiles, classmates, requests and reviews. Your discovery and social-link settings control those features. Hiding your profile does not erase existing conversations or shared work.',
+        'Turning off profile discovery removes you from class lists. You can still see classmates’ interests, major and year. Requests show the other participant’s name, major, year and reliability. Once either person sends a direct message, both can see each other’s name in that conversation. Sharing your profile again lets you open profiles of students who also share theirs.',
         'Course reviews are anonymous to other students. We retain authorship so you can manage your review and assigned staff can handle reports. Details you write may still identify you.',
         'Direct messages are available to the participants through the app. Messages are not end-to-end encrypted. Reporting a message shares captured evidence with assigned staff.',
         'Reports and appeals are private to authorized staff and the account-decision views available to the affected student.',
@@ -85,12 +85,12 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
       ] },
       { title: 'Course reviews', paragraphs: [
         'Share your own experience respectfully. Do not identify another student, post exam answers or share private documents or content you do not have permission to use. Student-reported grades and opinions are not official university records.',
-        'You can read reviews before adding a course. Writing one requires a current or past course membership in the app. Reviews are anonymous to other students, but staff can investigate reported content.',
+        'Only review courses you have taken. For an earlier semester, choose the term you took the course. For the current term, add the course first. Other students see anonymous reviews. Staff can investigate reports.',
         'You may revise a hidden review. Address the moderation feedback rather than repeating abusive content.',
       ] },
       { title: 'Respect and safety', paragraphs: [
         'Do not harass, threaten, discriminate, reveal private information without permission, send spam or scam others. Do not arrange unlawful or dangerous work, or use requests to cheat on coursework or assessments.',
-        'Use blocking and reporting when needed. Reports are not an emergency service and do not guarantee an immediate response. CampusClutch cannot guarantee another student’s conduct or the availability of help.',
+        'Use blocking and reporting when needed. Reports are not an emergency service and do not guarantee an immediate response. Clu cannot guarantee another student’s conduct or the availability of help.',
       ] },
       { title: 'Moderation and appeals', paragraphs: [
         'Assigned admins can remove requests, hide reviews, issue warnings or suspend accounts with a recorded reason. The affected student receives the reason in the bell inbox and Account decisions & appeals.',

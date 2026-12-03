@@ -1,3 +1,4 @@
+import ProfileRegion from "@/components/ProfileRegion";
 import { LoadingSkeleton } from '@/components/LoadingState';
 import { useDirectAdmin } from '../../lib/useDirectAdmin';
 import { Ionicons } from "@expo/vector-icons";
@@ -86,11 +87,14 @@ function getInitials(name: string) {
 export default function StudentProfileScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { user } = useAuth();
+  const { profile } = useProfile();
   const routeId = typeof id === "string" ? id : "";
-  return <StudentProfileContent key={`${user?.id}:${routeId}`} routeId={routeId} viewerId={user?.id} />;
+  const canReadProfile = !!user && (routeId.toLowerCase() === user.id.toLowerCase()
+    || (profile?.id === user.id && profile.isDiscoverable === true));
+  return <StudentProfileContent key={`${user?.id}:${routeId}:${canReadProfile}`} routeId={routeId} viewerId={user?.id} canReadProfile={canReadProfile} />;
 }
 
-function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerId?: string }) {
+function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId: string; viewerId?: string; canReadProfile: boolean }) {
   const router = useRouter();
   const { profile: currentProfile } = useProfile();
   const admin = useDirectAdmin(viewerId ?? '');
@@ -107,7 +111,9 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
   const latestBlockState = useRef<StudentBlockState | null>(null);
   const updateBlockState = useCallback((next: StudentBlockState | null) => {
     latestBlockState.current = next;
-    setBlockState(next);
+    // A control remount briefly publishes null while checking access again.
+    // Keep a known block in effect until the server confirms an unblock.
+    setBlockState(previous => next ?? (previous?.interaction_blocked ? previous : null));
   }, []);
 
   const legacyStudent = mockStudents.find(
@@ -121,7 +127,7 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
     useState<RealStudentProfile | null>(null);
 
   const [isLoadingRealStudent, setIsLoadingRealStudent] =
-    useState(Boolean(viewerId && isUuidRoute && !isLegacyStudent));
+    useState(Boolean(canReadProfile && viewerId && isUuidRoute && !isLegacyStudent));
 
   const [realStudentError, setRealStudentError] =
     useState<string | null>(null);
@@ -130,6 +136,7 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
     if (!focused.current || !foreground.current) return;
     const ticket = ++generation.current;
     if (
+      !canReadProfile ||
       !viewerId ||
       !routeId ||
       isLegacyStudent ||
@@ -203,6 +210,7 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
       if (focused.current && ticket === generation.current) setIsLoadingRealStudent(false);
     }
   }, [
+    canReadProfile,
     routeId,
     isLegacyStudent,
     isUuidRoute,
@@ -260,14 +268,16 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
     }
   };
 
+  const handleBack = () => router.canGoBack() ? router.back() : router.replace("/(tabs)/courses");
+
   const renderHeader = () => (
-    <ScreenHeader>
+    <ScreenHeader rowID="clu-profile-header-student">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Back from Student Profile"
         style={styles.backRow}
         hitSlop={10}
-        onPress={() => router.back()}
+        onPress={handleBack}
       >
         <Ionicons
           name="arrow-back"
@@ -286,8 +296,9 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
 
   const renderBlockControl = () => viewerId && isUuidRoute && !isLegacyStudent
     && routeId.toLowerCase() !== viewerId.toLowerCase() && !!viewerProfile?.onboardingCompletedAt ? (
-      <BlockStudentControl userId={viewerId} profileId={routeId}
-        displayName={realStudent?.profile.displayName ?? undefined}
+      <BlockStudentControl key="student-block" userId={viewerId} profileId={routeId}
+        displayName={canReadProfile && !isLoadingRealStudent && !blockState?.interaction_blocked
+          ? realStudent?.profile.displayName ?? undefined : undefined}
         onState={updateBlockState} onChanged={() => { void loadRealStudent(); }} />
     ) : null;
 
@@ -305,7 +316,7 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
       <View style={styles.safeArea}>
         {renderHeader()}
 
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView nativeID="clu-profile-scroll-state" contentContainerStyle={styles.scrollContent}>
           <LoadingSkeleton variant="profile" label="Loading student profile" />
           {renderBlockControl()}
         </ScrollView>
@@ -318,7 +329,7 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
       <View style={styles.safeArea}>
         {renderHeader()}
 
-        <ScrollView contentContainerStyle={styles.notFoundContent}>
+        <ScrollView nativeID="clu-profile-scroll-state" contentContainerStyle={styles.notFoundContent}>
           <Ionicons
             name="alert-circle-outline"
             size={64}
@@ -351,14 +362,14 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
   }
 
   if (
-    !legacyStudent &&
-    (!isUuidRoute || !realStudent || blockState?.interaction_blocked)
+    !canReadProfile || (!legacyStudent &&
+    (!isUuidRoute || !realStudent || blockState?.interaction_blocked))
   ) {
     return (
       <View style={styles.safeArea}>
         {renderHeader()}
 
-        <ScrollView contentContainerStyle={styles.notFoundContent}>
+        <ScrollView nativeID="clu-profile-scroll-state" contentContainerStyle={styles.notFoundContent}>
           <Ionicons
             name="person-circle-outline"
             size={72}
@@ -366,17 +377,19 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
           />
 
           <Text style={styles.notFoundTitle}>
-            Student not found
+            {viewerProfile?.isDiscoverable === false && !canReadProfile ? "Your profile is hidden" : "Student not found"}
           </Text>
 
           <Text style={styles.notFoundText}>
-            This student profile is unavailable.
+            {viewerProfile?.isDiscoverable === false && !canReadProfile
+              ? "You can see classmates’ interests, majors and years in your course roster."
+              : "This student profile is unavailable."}
           </Text>
 
           <Pressable
             accessibilityRole="button"
             style={styles.backToClassmatesButton}
-            onPress={() => router.back()}
+            onPress={handleBack}
           >
             <Text style={styles.backToClassmatesText}>
               Go Back
@@ -447,265 +460,270 @@ function StudentProfileContent({ routeId, viewerId }: { routeId: string; viewerI
     <View style={styles.safeArea}>
       {renderHeader()}
 
-      <ScrollView
+      <ScrollView nativeID="clu-profile-scroll-student"
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.profileCard}>
-          <View style={styles.avatarWrap}>
-            {avatarUri ? (
-              <Image
-                source={{ uri: avatarUri }}
-                style={styles.avatar}
-              />
-            ) : (
-              <View style={styles.avatarFallback}>
-                <Text style={styles.avatarInitials}>
-                  {initials || "S"}
+        <ProfileRegion area="student">
+          <View style={styles.profileCard}>
+            <View style={styles.avatarWrap}>
+              {avatarUri ? (
+                <Image
+                  source={{ uri: avatarUri }}
+                  style={styles.avatar}
+                />
+              ) : (
+                <View style={styles.avatarFallback}>
+                  <Text style={styles.avatarInitials}>
+                    {initials || "S"}
+                  </Text>
+                </View>
+              )}
+
+              {isRecentlyActive ? (
+                <View style={styles.onlineDot} />
+              ) : null}
+            </View>
+
+            <Text style={styles.studentName}>
+              {name}
+            </Text>
+
+            <Text style={styles.studentMeta}>
+              {major}, {year}
+            </Text>
+
+
+            {matchLabel ? (
+              <View style={styles.matchBadge}>
+                <Ionicons
+                  name="star"
+                  size={14}
+                  color={COLORS.primary}
+                />
+
+                <Text style={styles.matchBadgeText}>
+                  {matchLabel}
                 </Text>
               </View>
-            )}
-
-            {isRecentlyActive ? (
-              <View style={styles.onlineDot} />
             ) : null}
-          </View>
 
-          <Text style={styles.studentName}>
-            {name}
-          </Text>
-
-          <Text style={styles.studentMeta}>
-            {major}, {year}
-          </Text>
-
-
-          {matchLabel ? (
-            <View style={styles.matchBadge}>
+            {!isSelf && <Pressable
+              accessibilityRole="button"
+              style={[
+                styles.messageButton,
+                (!canMessage || openingMessage) && styles.messageButtonDisabled,
+              ]}
+              onPress={() => { void handleMessage(); }}
+              accessibilityState={{ disabled: !canMessage || openingMessage, busy: openingMessage }}
+              disabled={!canMessage || openingMessage}
+            >
               <Ionicons
-                name="star"
-                size={14}
-                color={COLORS.primary}
+                name="chatbubble-ellipses"
+                size={18}
+                color="#FFFFFF"
               />
 
-              <Text style={styles.matchBadgeText}>
-                {matchLabel}
+              <Text style={styles.messageButtonText}>
+                {isMock ? "Demo profile (messaging unavailable)" : openingMessage ? "Opening chat…"
+                  : canMessage ? messageError ? "Retry Message" : "Message" : "Messaging unavailable"}
               </Text>
+            </Pressable>}
+            {!!messageError && <Text accessibilityRole="alert" style={styles.messageError}>{messageError}</Text>}
+            {renderReportControl()}
+            {admin.allowed && viewerId && isUuidRoute && !isLegacyStudent && routeId !== viewerId && <Pressable accessibilityRole="button" style={styles.reportButton}
+              onPress={() => { if (focused.current && foreground.current) admin.open('student', routeId); }}><Text style={styles.reportButtonText}>Admin actions</Text></Pressable>}
+            {renderBlockControl()}
+          </View>
+
+          {!isMock && realStudent && <RatingSummary key={realStudent.profile.id} profileId={realStudent.profile.id} />}
+        </ProfileRegion>
+
+        <ProfileRegion area="details">
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>
+              Student Details
+            </Text>
+
+            <View style={styles.detailRow}>
+              <View style={styles.detailIcon}>
+                <Ionicons
+                  name="school"
+                  size={18}
+                  color={COLORS.primary}
+                />
+              </View>
+
+              <View style={styles.detailContent}>
+                <Text style={styles.detailLabel}>
+                  Program
+                </Text>
+
+                <Text style={styles.detailValue}>
+                  {major}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.detailRow}>
+              <View style={styles.detailIcon}>
+                <Ionicons
+                  name="calendar"
+                  size={18}
+                  color={COLORS.primary}
+                />
+              </View>
+
+              <View style={styles.detailContent}>
+                <Text style={styles.detailLabel}>
+                  Year
+                </Text>
+
+                <Text style={styles.detailValue}>
+                  {year}
+                </Text>
+              </View>
+            </View>
+
+          </View>
+
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>
+              Interests
+            </Text>
+
+            {interests.length > 0 ? (
+              <View style={styles.interestsRow}>
+                {interests.map((interest) => (
+                  <View
+                    key={interest}
+                    style={styles.interestTag}
+                  >
+                    <Text style={styles.interestText}>
+                      {interest}{sharedInterests.includes(interest) && !isSelf ? " (In common)" : ""}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <Text style={styles.emptySectionText}>
+                No interests added yet.
+              </Text>
+            )}
+          </View>
+
+          {hasSocialLinks ? (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>
+                Social Profiles
+              </Text>
+
+              {linkedinUrl ? (
+                <Pressable
+                  accessibilityRole="link"
+                  style={styles.socialRow}
+                  onPress={() => {
+                    void Linking.openURL(linkedinUrl);
+                  }}
+                >
+                  <View style={styles.socialIcon}>
+                    <Ionicons
+                      name="logo-linkedin"
+                      size={21}
+                      color={COLORS.primary}
+                    />
+                  </View>
+
+                  <View style={styles.socialContent}>
+                    <Text style={styles.socialLabel}>
+                      LinkedIn
+                    </Text>
+
+                    <Text
+                      style={styles.socialValue}
+                    >
+                      {linkedinUrl}
+                    </Text>
+                  </View>
+
+                  <Ionicons
+                    name="open-outline"
+                    size={18}
+                    color={COLORS.mutedText}
+                  />
+                </Pressable>
+              ) : null}
+
+              {linkedinUrl && instagramUsername ? (
+                <View style={styles.divider} />
+              ) : null}
+
+              {instagramUsername ? (
+                <Pressable
+                  accessibilityRole="link"
+                  style={styles.socialRow}
+                  onPress={() => {
+                    void Linking.openURL(
+                      `https://www.instagram.com/${instagramUsername}/`
+                    );
+                  }}
+                >
+                  <View style={styles.socialIcon}>
+                    <Ionicons
+                      name="logo-instagram"
+                      size={21}
+                      color={COLORS.primary}
+                    />
+                  </View>
+
+                  <View style={styles.socialContent}>
+                    <Text style={styles.socialLabel}>
+                      Instagram
+                    </Text>
+
+                    <Text style={styles.socialValue}>
+                      @{instagramUsername}
+                    </Text>
+                  </View>
+
+                  <Ionicons
+                    name="open-outline"
+                    size={18}
+                    color={COLORS.mutedText}
+                  />
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
-          {!isSelf && <Pressable
-            accessibilityRole="button"
-            style={[
-              styles.messageButton,
-              (!canMessage || openingMessage) && styles.messageButtonDisabled,
-            ]}
-            onPress={() => { void handleMessage(); }}
-            accessibilityState={{ disabled: !canMessage || openingMessage, busy: openingMessage }}
-            disabled={!canMessage || openingMessage}
-          >
-            <Ionicons
-              name="chatbubble-ellipses"
-              size={18}
-              color="#FFFFFF"
-            />
-
-            <Text style={styles.messageButtonText}>
-              {isMock ? "Demo profile (messaging unavailable)" : openingMessage ? "Opening chat…"
-                : canMessage ? messageError ? "Retry Message" : "Message" : "Messaging unavailable"}
-            </Text>
-          </Pressable>}
-          {!!messageError && <Text accessibilityRole="alert" style={styles.messageError}>{messageError}</Text>}
-          {renderReportControl()}
-          {admin.allowed && viewerId && isUuidRoute && !isLegacyStudent && routeId !== viewerId && <Pressable accessibilityRole="button" style={styles.reportButton}
-            onPress={() => { if (focused.current && foreground.current) admin.open('student', routeId); }}><Text style={styles.reportButtonText}>Admin actions</Text></Pressable>}
-          {renderBlockControl()}
-        </View>
-
-        {!isMock && realStudent && <RatingSummary key={realStudent.profile.id} profileId={realStudent.profile.id} />}
-
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>
-            Student Details
-          </Text>
-
-          <View style={styles.detailRow}>
-            <View style={styles.detailIcon}>
-              <Ionicons
-                name="school"
-                size={18}
-                color={COLORS.primary}
-              />
-            </View>
-
-            <View style={styles.detailContent}>
-              <Text style={styles.detailLabel}>
-                Program
+          {activityNote ? (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>
+                Connection
               </Text>
 
-              <Text style={styles.detailValue}>
-                {major}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.detailRow}>
-            <View style={styles.detailIcon}>
-              <Ionicons
-                name="calendar"
-                size={18}
-                color={COLORS.primary}
-              />
-            </View>
-
-            <View style={styles.detailContent}>
-              <Text style={styles.detailLabel}>
-                Year
-              </Text>
-
-              <Text style={styles.detailValue}>
-                {year}
-              </Text>
-            </View>
-          </View>
-
-        </View>
-
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>
-            Interests
-          </Text>
-
-          {interests.length > 0 ? (
-            <View style={styles.interestsRow}>
-              {interests.map((interest) => (
-                <View
-                  key={interest}
-                  style={styles.interestTag}
-                >
-                  <Text style={styles.interestText}>
-                    {interest}{sharedInterests.includes(interest) && !isSelf ? " (In common)" : ""}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Text style={styles.emptySectionText}>
-              No interests added yet.
-            </Text>
-          )}
-        </View>
-
-        {hasSocialLinks ? (
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>
-              Social Profiles
-            </Text>
-
-            {linkedinUrl ? (
-              <Pressable
-                accessibilityRole="link"
-                style={styles.socialRow}
-                onPress={() => {
-                  void Linking.openURL(linkedinUrl);
-                }}
-              >
-                <View style={styles.socialIcon}>
-                  <Ionicons
-                    name="logo-linkedin"
-                    size={21}
-                    color={COLORS.primary}
-                  />
-                </View>
-
-                <View style={styles.socialContent}>
-                  <Text style={styles.socialLabel}>
-                    LinkedIn
-                  </Text>
-
-                  <Text
-                    style={styles.socialValue}
-                  >
-                    {linkedinUrl}
-                  </Text>
-                </View>
-
+              <View style={styles.connectionBox}>
                 <Ionicons
-                  name="open-outline"
-                  size={18}
-                  color={COLORS.mutedText}
+                  name={
+                    legacyStudent?.activityNote
+                      ? "time"
+                      : "school"
+                  }
+                  size={19}
+                  color={COLORS.primary}
                 />
-              </Pressable>
-            ) : null}
 
-            {linkedinUrl && instagramUsername ? (
-              <View style={styles.divider} />
-            ) : null}
-
-            {instagramUsername ? (
-              <Pressable
-                accessibilityRole="link"
-                style={styles.socialRow}
-                onPress={() => {
-                  void Linking.openURL(
-                    `https://www.instagram.com/${instagramUsername}/`
-                  );
-                }}
-              >
-                <View style={styles.socialIcon}>
-                  <Ionicons
-                    name="logo-instagram"
-                    size={21}
-                    color={COLORS.primary}
-                  />
-                </View>
-
-                <View style={styles.socialContent}>
-                  <Text style={styles.socialLabel}>
-                    Instagram
-                  </Text>
-
-                  <Text style={styles.socialValue}>
-                    @{instagramUsername}
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="open-outline"
-                  size={18}
-                  color={COLORS.mutedText}
-                />
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-
-        {activityNote ? (
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>
-              Connection
-            </Text>
-
-            <View style={styles.connectionBox}>
-              <Ionicons
-                name={
-                  legacyStudent?.activityNote
-                    ? "time"
-                    : "school"
-                }
-                size={19}
-                color={COLORS.primary}
-              />
-
-              <Text style={styles.connectionText}>
-                {activityNote}
-              </Text>
+                <Text style={styles.connectionText}>
+                  {activityNote}
+                </Text>
+              </View>
             </View>
-          </View>
-        ) : null}
+          ) : null}
+        </ProfileRegion>
+
       </ScrollView>
     </View>
   );
