@@ -22,10 +22,17 @@ jobs:
           REVIEW_SHA: ${{ github.event.sha }}
         run: |
           set -euo pipefail
-          # Read the newest status for this SHA, even on a delayed event or rerun.
+          # Recompute from this commit's current bot history, even on a delayed event.
           endpoint="repos/$GITHUB_REPOSITORY/commits/$REVIEW_SHA/statuses"
           source=$(gh api --paginate --slurp "$endpoint?per_page=100" |
-            jq -c '[.[][] | select(.context == "CodeRabbit" and .creator.login == "coderabbitai[bot]")] | max_by(.id)')
+            jq -c '
+              def approved: .state == "success" and .description == "Review approved";
+              def completed: .state == "success" and .description == "Review completed";
+              [.[][] | select(.context == "CodeRabbit" and .creator.login == "coderabbitai[bot]")]
+              | sort_by(.id) | reverse
+              # CodeRabbit can follow its approval with a generic completion.
+              # Never carry approval across a pending, skipped or failed review.
+              | if (.[0] | completed) and (.[1] | approved) then .[1] else .[0] end')
           state=failure
           message='CodeRabbit has not approved this commit.'
           if jq -e '.state == "pending"' <<< "$source" >/dev/null; then
