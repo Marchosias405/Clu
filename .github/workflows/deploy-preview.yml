@@ -40,7 +40,7 @@ jobs:
               any(.steps[]?; .name == "Skip Preview deployment for this push" and .conclusion == "success")' "$RUNNER_TEMP/jobs.json")
             if [[ "$skip" == true ]]; then
               echo 'eligible=false' >> "$GITHUB_OUTPUT"
-              echo 'CI confirmed a README-only push or an explicitly marked workflow-only update. Skipping Preview before APK submission.' >> "$GITHUB_STEP_SUMMARY"
+              echo 'CI confirmed that only the README, CodeRabbit configuration or CI workflows changed. Skipping Preview before APK submission.' >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           fi
