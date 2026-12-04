@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="reader-motion" viewBox="0 0 360 360" aria-hidden="true" focusable="false">
+  <defs>
+    <!-- Sample the painted mask so both lids carry the same grain as the face. -->
+    <pattern id="reader-fur" patternUnits="userSpaceOnUse" width="16" height="10" viewBox="146 145 16 10">
+      <image href="/assets/reading-raccoon.webp" width="360" height="360"/>
+    </pattern>
+    <clipPath id="reader-left-eye">
+      <path d="M168 144 Q182 132 198 132 Q215 131 217.5 145 Q219 157 208 160.7 Q194 163 183 154 Q178 150 177 142.5 Z"/>
+    </clipPath>
+    <clipPath id="reader-right-eye">
+      <path d="M249.2 137 Q248 122 255 114 Q261 107 273 107.6 Q275 117 272.4 128 Q269 141 260 144 Q254 145 249.2 137Z"/>
+    </clipPath>
+    <linearGradient id="reader-paper" x1="0" y1="1" x2="1" y2="0" gradientUnits="objectBoundingBox">
+      <stop stop-color="#d6a575"/><stop offset=".28" stop-color="#f1d1a4"/>
+      <stop offset=".7" stop-color="#f7dfb9"/><stop offset="1" stop-color="#fce6c5"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#reader-left-eye)">
+    <path class="reader-lower" fill="url(#reader-fur)" d="M166 141 Q193 157 221 145 V185 H166Z"/>
+    <g class="reader-upper">
+      <path fill="url(#reader-fur)" d="M166 141 Q193 157 221 145 V97 H166Z"/>
+      <path fill="none" stroke="#291e1a" stroke-width="1.9" stroke-linecap="round" d="M170 143 Q193 156 216 147"/>
+    </g>
+  </g>
+  <g clip-path="url(#reader-right-eye)">
+    <path class="reader-lower" fill="url(#reader-fur)" d="M246 129 Q258 141 276 117 V164 H246Z"/>
+    <g class="reader-upper">
+      <path fill="url(#reader-fur)" d="M246 129 Q258 141 276 117 V82 H246Z"/>
+      <path fill="none" stroke="#291e1a" stroke-width="1.8" stroke-linecap="round" d="M249 131 Q260 137 272 122"/>
+    </g>
+  </g>
+  <!-- Both ends of the inner edge stay in the gutter as the outer edge curls over. -->
+  <g opacity="0">
+    <animate attributeName="opacity" dur="7.2s" repeatCount="indefinite" keyTimes="0;.38;.40;.64;.665;1" values="0;0;1;1;0;0"/>
+    <path fill="url(#reader-paper)" stroke="#cfa67c" stroke-width=".7" stroke-linejoin="round">
+      <animate attributeName="d" dur="7.2s" repeatCount="indefinite" calcMode="linear"
+        keyTimes="0;.38;.405;.435;.47;.5;.535;.575;.61;.64;.665;1"
+        values="
+          M267 211 C274 191 302 178 325 172 Q328 173 330 177 C307 184 280 200 269 215 Q268 214 267 211Z;
+          M267 211 C274 191 302 178 325 172 Q328 173 330 177 C307 184 280 200 269 215 Q268 214 267 211Z;
+          M267 211 C274 191 302 177 325 168 Q329 167 330 174 C307 184 280 200 269 215 Q268 214 267 211Z;
+          M267 211 C274 188 295 176 305 157 Q315 158 327 164 C309 176 280 192 269 215 Q268 214 267 211Z;
+          M267 211 C272 190 274 169 277 152 Q290 158 311 155 C302 174 281 188 269 215 Q268 214 267 211Z;
+          M267 211 C263 191 258 168 248 157 Q266 158 291 151 C292 173 277 191 269 215 Q268 214 267 211Z;
+          M267 211 C258 191 241 177 225 169 Q243 161 265 158 C274 175 271 195 269 215 Q268 214 267 211Z;
+          M267 211 C254 192 228 183 205 181 Q217 173 236 169 C255 179 266 197 269 215 Q268 214 267 211Z;
+          M267 211 C254 193 225 186 198 186 Q200 180 205 179 C231 178 258 194 269 215 Q268 214 267 211Z;
+          M267 211 C254 197 221 188 196 191 Q198 187 201 186 C230 185 257 195 269 215 Q268 214 267 211Z;
+          M267 211 C252 198 220 190 195 192 Q198 189 201 188 C229 186 257 196 269 215 Q268 214 267 211Z;
+          M267 211 C252 198 220 190 195 192 Q198 189 201 188 C229 186 257 196 269 215 Q268 214 267 211Z"/>
+    </path>
+    <!-- A couple of broken lines of print follow the fold and disappear as the leaf settles. -->
+    <path fill="none" stroke="#a78364" stroke-width=".85" stroke-dasharray="5 1.8 3 2" stroke-linecap="round">
+      <animate attributeName="opacity" dur="7.2s" repeatCount="indefinite" keyTimes="0;.41;.45;.56;.62;1" values="0;0;.65;.65;0;0"/>
+      <animate attributeName="d" dur="7.2s" repeatCount="indefinite"
+        keyTimes="0;.405;.435;.47;.5;.535;.575;.61;1"
+        values="
+          M280 197 Q293 185 305 181 M283 197 Q294 187 301 184;
+          M280 197 Q293 185 305 181 M283 197 Q294 187 301 184;
+          M278 194 Q289 179 304 169 M282 194 Q295 180 307 171;
+          M275 192 Q281 173 284 162 M279 191 Q287 174 292 163;
+          M266 190 Q262 174 259 166 M271 188 Q269 174 268 164;
+          M258 193 Q248 181 239 171 M261 190 Q254 178 248 170;
+          M249 194 Q236 185 218 179 M251 192 Q239 184 228 178;
+          M247 197 Q227 188 207 188 M250 196 Q234 187 219 186;
+          M247 197 Q227 188 207 188 M250 196 Q234 187 219 186"/>
+    </path>
+  </g>
+</svg>
