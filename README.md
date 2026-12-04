@@ -4,6 +4,8 @@ Clu helps SFU students find classmates, review courses, message each other, and 
 
 [Explore SFU course reviews](https://clu.expo.app/) · [Open the Clu web app](https://clu--pilot.expo.app/)
 
+On the landing page, Clu’s raccoon blinks and turns a book page beside SFU’s Academic Quadrangle, then appears again holding up the 50-point referral banner. Both illustrations stay still when reduced motion is enabled.
+
 **Android Preview · November 25, 2026.** The signed Clu APK supports in-place upgrades. The launcher, splash screen and account access passed Preview testing. The branded DM notification still needs a physical Android check. [Branding PR](https://github.com/Marchosias405/Clu/pull/35)
 
 ## 🛠️ Project milestones
