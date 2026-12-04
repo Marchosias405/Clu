@@ -35,6 +35,15 @@ jobs:
           main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$CI_ID/jobs?filter=all&per_page=100" > "$RUNNER_TEMP/jobs.json"
           result=$(node scripts/release/preview.cjs gate "$GITHUB_EVENT_PATH" "$GITHUB_REPOSITORY" "$main" "$RUNNER_TEMP/jobs.json")
+          if [[ "$result" == eligible=true ]]; then
+            skip=$(jq -r '[.[].jobs[] | select(.name == "Lint and typecheck")] | max_by(.run_attempt) |
+              any(.steps[]?; .name == "Skip Preview deployment for this push" and .conclusion == "success")' "$RUNNER_TEMP/jobs.json")
+            if [[ "$skip" == true ]]; then
+              echo 'eligible=false' >> "$GITHUB_OUTPUT"
+              echo 'CI confirmed a README-only push or an explicitly marked workflow-only update. Skipping Preview before APK submission.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
           echo "$result" >> "$GITHUB_OUTPUT"
           if [[ "$result" != eligible=true ]]; then echo "Skipped Preview. The commit was superseded or required CI jobs did not pass." >> "$GITHUB_STEP_SUMMARY"; fi
 
