@@ -28,6 +28,38 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
+      - id: preview_scope
+        name: Check the full push for Preview changes
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A newly created branch has no previous tree to compare.
+          if [[ "$BEFORE" == 0000000000000000000000000000000000000000 ]]; then exit 0; fi
+          [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE"
+          git diff --name-only --no-renames -z "$BEFORE" "$GITHUB_SHA" > "$RUNNER_TEMP/preview-paths"
+          mapfile -d '' -t paths < "$RUNNER_TEMP/preview-paths"
+          if [[ ${#paths[@]} == 1 && "${paths[0]}" == README.md ]]; then
+            echo 'reason=Only the root README.md changed.' >> "$GITHUB_OUTPUT"
+          elif [[ ${#paths[@]} -gt 0 && "$(git show -s --format='%(trailers:key=Preview-Control-Only,valueonly)' "$GITHUB_SHA")" == true ]]; then
+            # Opt-in for rollout of the gate itself. A trailer can never skip an app or backend change.
+            for path in "${paths[@]}"; do
+              case "$path" in
+                .github/workflows/ci.yml|.github/workflows/deploy-preview.yml) ;;
+                *) exit 0 ;;
+              esac
+            done
+            echo 'reason=Only the CI or Preview workflow configuration changed.' >> "$GITHUB_OUTPUT"
+          fi
+
+      # Deploy Preview reads this step's conclusion from the trusted main CI run.
+      - name: Skip Preview deployment for this push
+        if: steps.preview_scope.outputs.reason != ''
+        env:
+          REASON: ${{ steps.preview_scope.outputs.reason }}
+        run: echo "$REASON" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
