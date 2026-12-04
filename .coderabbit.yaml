@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+reviews:
+  profile: chill
+  review_progress: false
+  commit_status: true
+  fail_commit_status: true
+  high_level_summary_in_walkthrough: true
+  high_level_summary_instructions: |
+    Describe the change to Clu's architecture and the services or callers affected.
+    Always flag changes touching authentication or authorization, transactions
+    (including points, offers and referral rewards), or data deletion (including
+    cascades, retention, storage and account erasure). Name the files and the
+    relevant invariant even if the change is sound. Distinguish risks from defects.
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: true
+    base_branches: [".*"]
+  auto_approvals:
+    enabled: true
+    approve_on_skipped_review: false
+    allow_author_approval: false
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        Review the behavior across the Expo clients, Supabase RPCs, Edge Functions,
+        migrations and release workflows. Trace changed contracts to their callers.
+        Place concrete findings inline on the relevant changed line. Explain the
+        precondition, impact, and smallest corrective change or regression test.
+        Prioritize security boundaries, logic errors, stale state, races, N+1
+        requests, unbounded reads, missing indexes and lock contention. Leave
+        formatting to lint. For auth, check caller identity and row-level policies.
+        For transactions, check atomicity, idempotency and concurrent retries.
+        For deletions, check ownership, cascades, retention holds and partial failure.

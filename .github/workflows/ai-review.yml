@@ -1,0 +1,40 @@
+name: Verify AI review
+
+# CodeRabbit's ordinary success status also covers skipped and rate-limited
+# reviews. Publish a separate required status for its automatic approval only.
+on: status
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.event.context == 'CodeRabbit' && github.event.sender.login == 'coderabbitai[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    concurrency:
+      group: ai-review-status-${{ github.event.sha }}
+      cancel-in-progress: false
+    steps:
+      - name: Publish the current automatic review decision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_SHA: ${{ github.event.sha }}
+        run: |
+          set -euo pipefail
+          # Read the newest status for this SHA, even on a delayed event or rerun.
+          endpoint="repos/$GITHUB_REPOSITORY/commits/$REVIEW_SHA/statuses"
+          source=$(gh api --paginate --slurp "$endpoint?per_page=100" |
+            jq -c '[.[][] | select(.context == "CodeRabbit" and .creator.login == "coderabbitai[bot]")] | max_by(.id)')
+          state=failure
+          message='CodeRabbit has not approved this commit.'
+          if jq -e '.state == "pending"' <<< "$source" >/dev/null; then
+            state=pending
+            message='CodeRabbit is reviewing this commit.'
+          elif jq -e '.state == "success" and .description == "Review approved"' <<< "$source" >/dev/null; then
+            state=success
+            message='CodeRabbit automatically approved this commit.'
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$REVIEW_SHA" \
+            -f context='AI architecture review' -f state="$state" -f description="$message" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
