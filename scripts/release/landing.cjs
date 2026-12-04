@@ -20,6 +20,15 @@ const routes = [];
 
 fs.mkdirSync(assetsRoot, { recursive: true });
 fs.cpSync(path.join(source, 'assets'), path.join(assetsRoot, 'assets'), { recursive: true });
+const tabArt = path.resolve(__dirname, '../../src/assets/images/tab-raccoons');
+const mascotAssets = path.join(assetsRoot, 'assets/mascots');
+fs.mkdirSync(mascotAssets, { recursive: true });
+for (const pose of ['home', 'courses', 'requests']) {
+  for (const state of ['rest', 'loop']) {
+    const name = pose + '-' + state + '.webp';
+    fs.copyFileSync(path.join(tabArt, name), path.join(mascotAssets, name));
+  }
+}
 for (const asset of ['landing.css', 'landing.js']) fs.copyFileSync(path.join(source, asset), path.join(assetsRoot, asset));
 
 const footer = `<footer class="frame foot"><span>Clu for SFU students. An independent student project.</span>
