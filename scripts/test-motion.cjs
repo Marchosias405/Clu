@@ -6,6 +6,40 @@ const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
 const ts = require('typescript');
+const { movement, readPose } = require('./art/render-tab-raccoons.cjs');
+
+test('the wave and tassel move independently of the painted cheek and stay attached through the loop', () => {
+  for (const { scene, cheek, joint, tip } of [
+    { scene: 'home', cheek: [253, 128], joint: [247, 183], tip: [268, 143] },
+    { scene: 'courses', cheek: [255, 115], joint: [241, 51], tip: [270, 122] },
+  ]) {
+    const [body, accessory] = readPose(scene);
+    const alpha = ([x, y]) => (320 * y + x) * 4 + 3;
+    assert.ok(body[alpha(cheek)] > 240);
+    assert.equal(accessory[alpha(cheek)], 0, scene + ' cheek belongs to the face');
+    assert.ok(accessory[alpha(tip)] > 240);
+
+    let longestGesture = 0;
+    for (let i = 0; i <= 100; i++) {
+      const idle = movement(scene, i / 100), gesture = movement(scene, i / 100, true);
+      assert.deepEqual(gesture(...joint), idle(...joint), scene + ' attachment stays pinned');
+      // The eyes and cheek lie on the same rigid part of the head.
+      const leftEye = [125, 115];
+      const [a, b] = idle(...leftEye), [c, d] = idle(...cheek);
+      const span = [cheek[0] - leftEye[0], cheek[1] - leftEye[1]];
+      const drift = Math.abs(Math.hypot(span[0] + c - a, span[1] + d - b) - Math.hypot(...span));
+      assert.ok(drift < .2, scene + ' cheek stretches relative to the eyes');
+      const [tx, ty] = gesture(...tip), [bx, by] = idle(...tip);
+      longestGesture = Math.max(longestGesture, Math.hypot(tx - bx, ty - by));
+      if (scene === 'courses') {
+        const [jx, jy] = gesture(...joint);
+        const x = tip[0] - joint[0], y = tip[1] - joint[1];
+        assert.ok(Math.abs(Math.hypot(x + tx - jx, y + ty - jy) - Math.hypot(x, y)) < .2, 'tassel length');
+      }
+    }
+    assert.ok(longestGesture > 4, scene + ' gesture remains visible');
+  }
+});
 function load(file, modules) {
   const exports = {};
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), {

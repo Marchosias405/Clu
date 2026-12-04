@@ -22,7 +22,10 @@
   <section class="course-section feature" id="course-reviews" aria-labelledby="course-heading">
     <div class="frame feature-layout">
       <div class="feature-copy">
-        <img class="spot" src="/assets/courses-raccoon.webp" alt="" width="92" height="92" loading="lazy">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="/assets/mascots/courses-loop.webp">
+          <img class="spot" src="/assets/mascots/courses-rest.webp" alt="" width="92" height="92" loading="lazy" decoding="async">
+        </picture>
         <h2 id="course-heading">SFU course reviews</h2>
         <p>See how heavy the workload felt, which grades students reported, and what they’d do differently. Reviews are anonymous.</p>
         <form class="lookup" action="https://clu--pilot.expo.app/courses/reviews" method="get">
@@ -45,7 +48,10 @@
   <section class="people-section feature" id="classmates" aria-labelledby="friends-heading">
     <div class="frame feature-layout">
       <div class="feature-copy">
-        <img class="spot" src="/assets/home-raccoon.webp" alt="" width="92" height="92" loading="lazy">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="/assets/mascots/home-loop.webp">
+          <img class="spot" src="/assets/mascots/home-rest.webp" alt="" width="92" height="92" loading="lazy" decoding="async">
+        </picture>
         <h2 id="friends-heading">Find a friend<br><em>in your class.</em></h2>
         <p>Add your course to find classmates who share your interests. A familiar face from lecture or a shared love of photography can be a reason to say hi.</p>
         <a class="button secondary" href="https://clu--pilot.expo.app/courses">Find my classmates</a>
@@ -63,7 +69,10 @@
   <section class="requests-section feature" id="requests" aria-labelledby="requests-heading">
     <div class="frame feature-layout">
       <div class="feature-copy">
-        <img class="spot" src="/assets/requests-raccoon.webp" alt="" width="92" height="92" loading="lazy">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="/assets/mascots/requests-loop.webp">
+          <img class="spot" src="/assets/mascots/requests-rest.webp" alt="" width="92" height="92" loading="lazy" decoding="async">
+        </picture>
         <h2 id="requests-heading">A little help<br><em>on campus.</em></h2>
         <p>Need a second pair of eyes on a Python loop, or a hand picking up club supplies? Post a campus request with points, or offer to help another student.</p>
         <a class="button secondary" href="https://clu--pilot.expo.app/requests">Browse campus requests</a>
@@ -80,10 +89,10 @@
 
   <section class="referrals" aria-labelledby="invite-heading">
     <div class="frame invite-strip">
-      <div class="invite-buddy" aria-hidden="true">
-        <img src="/assets/requests-raccoon.webp" alt="" width="208" height="208" loading="lazy">
-        <span class="invite-banner">50 points</span>
-      </div>
+      <picture class="invite-buddy">
+        <source media="(prefers-reduced-motion: no-preference)" srcset="/assets/referral-loop.webp">
+        <img src="/assets/referral-rest.webp" alt="" width="320" height="320" loading="lazy" decoding="async">
+      </picture>
       <div class="invite-copy">
         <h2 id="invite-heading">Bring a friend to <em>Clu.</em></h2>
         <p>Earn 50 points when a friend joins with your invite code and verifies their email. Find your code under <strong>Profile → Your points</strong>.</p>

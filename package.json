@@ -113,6 +113,7 @@
     "eslint-config-expo": "~10.0.0",
     "eslint-import-resolver-typescript": "^4.4.4",
     "playwright-core": "1.62.1",
+    "pngjs": "3.4.0",
     "serve-static": "1.16.3",
     "supabase": "^2.109.1",
     "typescript": "~5.9.2"
