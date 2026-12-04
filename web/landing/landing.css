@@ -42,6 +42,8 @@ img {display:block;max-width:100%}
 .campus {width:100%;height:auto;aspect-ratio:1.55;object-fit:cover}
 .print figcaption {font:italic 400 clamp(.92rem,1.4vw,1.2rem)/1.35 var(--serif);padding:.5rem .12rem;text-align:right;color:var(--ink)}
 .hero-raccoon {position:absolute;bottom:-3%;left:-4%;width:53%;height:auto;filter:drop-shadow(2px 0 0 var(--white-edge)) drop-shadow(-2px -2px 0 var(--white-edge)) drop-shadow(0 5px 2px var(--shadow));transform:rotate(-4deg)}
+.hero-raccoon img {width:100%;height:auto}
+.reader-motion {display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
 .feature {scroll-margin-top:1rem;border-top:1px solid var(--rule)}
 .course-section,.requests-section {background:var(--white)}
@@ -86,6 +88,14 @@ h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
 .guide p {max-width:58ch;margin:1.3rem 0}.guide h2 {font-size:2rem;margin:2.8rem 0 1rem}.guide ul {padding-left:1.4em;max-width:58ch}
 .guide li+li {margin-top:.65rem}.guide .button {margin:.35rem 0}.guide .source {font-size:.95rem}
 @media (prefers-reduced-motion:no-preference) {
+  .reader-motion {display:block}
+  .reader-upper,.reader-lower {animation:reader-blink 5.8s ease-in-out infinite}
+  .reader-upper {--open:-24px}
+  .reader-lower {--open:24px}
+  @keyframes reader-blink {
+    0%,27%,33%,100% {transform:translateY(var(--open))}
+    29.5%,30.5% {transform:translateY(0)}
+  }
   .print {animation:settle .7s ease-out both}
   @keyframes settle {from {transform:translateY(.65rem) rotate(2deg)} to {transform:rotate(5deg)}}
   .hero-raccoon {animation:arrive .85s ease-out both}

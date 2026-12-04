@@ -64,6 +64,7 @@ ${home ? '<script defer src="/landing.js"></script>' : ''}
 }
 
 const home = fs.readFileSync(path.join(source, 'index.html'), 'utf8')
+  .replace('{{readingMotion}}', () => fs.readFileSync(path.join(source, 'reading-motion.svg'), 'utf8'))
   .replace('{{courseLinks}}', courses.map(({code, title}) => `<li><a href="${guidePath(code)}"><b>${escape(code)}</b><span>${escape(title)}</span><i aria-hidden="true"></i></a></li>`).join('\n'))
   .replace('{{androidAccess}}', playIsLive
     ? `<a class="store-note" href="${playUrl}">Get Clu on Google Play</a>`
