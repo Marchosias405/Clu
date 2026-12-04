@@ -40,18 +40,15 @@ jobs:
           git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE"
           git diff --name-only --no-renames -z "$BEFORE" "$GITHUB_SHA" > "$RUNNER_TEMP/preview-paths"
           mapfile -d '' -t paths < "$RUNNER_TEMP/preview-paths"
-          if [[ ${#paths[@]} == 1 && "${paths[0]}" == README.md ]]; then
-            echo 'reason=Only the root README.md changed.' >> "$GITHUB_OUTPUT"
-          elif [[ ${#paths[@]} -gt 0 && "$(git show -s --format='%(trailers:key=Preview-Control-Only,valueonly)' "$GITHUB_SHA")" == true ]]; then
-            # Opt-in for rollout of the gate itself. A trailer can never skip an app or backend change.
-            for path in "${paths[@]}"; do
-              case "$path" in
-                .github/workflows/ci.yml|.github/workflows/deploy-preview.yml) ;;
-                *) exit 0 ;;
-              esac
-            done
-            echo 'reason=Only the CI or Preview workflow configuration changed.' >> "$GITHUB_OUTPUT"
-          fi
+          if [[ ${#paths[@]} == 0 ]]; then exit 0; fi
+          # Keep the list explicit. The APK receipt under .github is a release input.
+          for path in "${paths[@]}"; do
+            case "$path" in
+              README.md|.coderabbit.yaml|.github/workflows/ai-review.yml|.github/workflows/ci.yml|.github/workflows/deploy-preview.yml) ;;
+              *) exit 0 ;;
+            esac
+          done
+          echo 'reason=Only the README, CodeRabbit configuration or CI workflows changed.' >> "$GITHUB_OUTPUT"
 
       # Deploy Preview reads this step's conclusion from the trusted main CI run.
       - name: Skip Preview deployment for this push
