@@ -8,14 +8,14 @@ const auth = 'Bearer local.' + claims + '.test';
 const request = (email = ' Student@SFU.ca ') => new Request('https://local.invalid/functions/v1/sfu-verification', {
   method: 'POST', headers: { Authorization: auth }, body: JSON.stringify({ email }),
 });
-function fixture(code = 'ABC0123456') {
+function fixture(code = 'ABC0123456', receipt = () => Response.json({ id: 'mail' })) {
   const calls = [];
   const send = async (url, options) => {
     calls.push({ url, options });
     if (url.endsWith('/auth/v1/user')) return Response.json({ id: 'test-user' });
     if (url.endsWith('/issue_sfu_verification')) return Response.json(code);
     assert.equal(url, 'https://api.resend.com/emails');
-    return Response.json({ id: 'mail' });
+    return receipt();
   };
   return { calls, send };
 }
@@ -32,12 +32,25 @@ test('a signed-in student receives a bound code only by email', async () => {
   assert.match(mail.text, /ABC0123456/);
   assert.equal(calls[2].options.headers.Authorization, 'Bearer mail-fixture');
 });
-test('duplicate or unavailable destination has the same public reply and sends no email', async () => {
-  const { calls, send } = fixture(null);
-  const response = await handleVerificationRequest(request(), config, send);
-  assert.equal(response.status, 202);
-  assert.deepEqual(await response.json(), { accepted: true });
-  assert.equal(calls.length, 2);
+test('claimed, verified and throttled outcomes never send mail or report that a code was sent', async () => {
+  for (const [result, status] of [['email_in_use', 409], ['already_verified', 200], ['rate_limited', 429], [null, 503]]) {
+    const { calls, send } = fixture(result);
+    const response = await handleVerificationRequest(request(), config, send);
+    const body = await response.json();
+    assert.equal(response.status, status);
+    assert.equal(body.accepted, undefined);
+    if (result === 'email_in_use') assert.match(body.error, /already in use/);
+    if (result === 'already_verified') assert.equal(body.alreadyVerified, true);
+    assert.equal(calls.length, 2);
+  }
+});
+test('a rejected send or missing delivery receipt never opens the inbox step', async () => {
+  for (const receipt of [() => Response.json({}, { status: 403 }), () => Response.json({})]) {
+    const { send } = fixture('ABC0123456', receipt);
+    const response = await handleVerificationRequest(request(), config, send);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).accepted, undefined);
+  }
 });
 test('unrelated email addresses and incomplete mail configuration do not issue challenges', async () => {
   const { calls, send } = fixture();

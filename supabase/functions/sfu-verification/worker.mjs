@@ -46,19 +46,25 @@ export async function handleVerificationRequest(request, config, send) {
       throw Error('Could not issue code');
     }
     const code = await issued.json();
-    if (code !== null) {
-      if (typeof code !== 'string' || !/^[A-F0-9]{10}$/i.test(code)) throw Error('Unexpected code format');
-      const sent = await send('https://api.resend.com/emails', {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
-        headers: { Authorization: 'Bearer ' + config.mailKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          from: 'Clu <verification@auth.joinclu.app>', to: [email], subject: 'Verify your SFU email for Clu',
-          text: 'Enter this code in Clu to verify your SFU email: ' + code.toUpperCase() +
-            '\n\nIt expires in 10 minutes. If you didn’t request this, you can ignore this email.',
-        }),
-      });
-      if (!sent.ok) throw Error('Email service unavailable');
+    if (code === 'email_in_use') return reply(409, { error: 'This SFU email is already in use by another Clu account.' });
+    if (code === 'already_verified') return reply(200, { alreadyVerified: true });
+    if (code === 'rate_limited') return reply(429, { error: 'Please wait before requesting another code.' });
+    if (typeof code !== 'string' || !/^[A-F0-9]{10}$/i.test(code)) throw Error('Unexpected verification result');
+    const sent = await send('https://api.resend.com/emails', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+      headers: { Authorization: 'Bearer ' + config.mailKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: 'Clu <verification@auth.joinclu.app>', to: [email], subject: 'Verify your SFU email for Clu',
+        text: 'Enter this code in Clu to verify your SFU email: ' + code.toUpperCase() +
+          '\n\nIt expires in 10 minutes. If you didn’t request this, you can ignore this email.',
+      }),
+    });
+    if (!sent.ok) {
+      console.warn('Resend rejected SFU verification email', sent.status);
+      throw Error('Email service unavailable');
     }
+    const receipt = await sent.json();
+    if (!receipt?.id) throw Error('Missing email receipt');
     return reply(202, { accepted: true });
   } catch { return reply(503, { error: 'Unable to send a verification code right now. Try again shortly.' }); }
 }

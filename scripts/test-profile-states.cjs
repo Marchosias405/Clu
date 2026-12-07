@@ -68,7 +68,7 @@ function mount(script, mocks, draw) {
     return modules[name];
   }
   const exports = {};
-  script.runInNewContext({ exports, require: requireModule });
+  script.runInNewContext({ exports, require: requireModule, Error });
   function render() {
     cursor = 0;
     const tree = draw(exports);
@@ -216,6 +216,39 @@ function button(element, label) {
 }
 const native = { StyleSheet: { create: styles => styles }, ActivityIndicator: 'Spinner', Pressable: 'Pressable',
   ScrollView: 'ScrollView', Text: 'Text', View: 'View' };
+
+test('SFU verification stays on the address field for a conflict and advances after a successful send', async () => {
+  let reply = { response: { status: 409 }, error: Error('Conflict') };
+  const api = {};
+  const deps = {
+    './offers': { assertOfferSession: async () => ({ access_token: 'fixture' }) },
+    './supabase': { supabase: { functions: { invoke: async () => reply } } },
+  };
+  compile('lib/sfuVerification.ts').runInNewContext({ exports: api, require: name => deps[name], Error });
+  const render = mount(compile('app/profile/verify-sfu.tsx'), {
+    '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-router': { useRouter: () => ({}) },
+    'react-native': { ...native, Platform: { OS: 'web' }, TextInput: 'Input', KeyboardAvoidingView: 'View' },
+    '../../components/ScreenHeader': { __esModule: true, default: 'Header' },
+    '../../context/AuthContext': { useAuth: () => ({ user: alice }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({ status: 'unverified' }) },
+    '../../lib/sfuVerification': api,
+  }, screen => { const form = screen.default(); return form.type(form.props); });
+  function address(email) {
+    nodes(render()).find(n => n.props.accessibilityLabel === 'SFU email address').props.onChangeText(email);
+  }
+  address('claimed@sfu.ca');
+  button(render(), 'Send verification code').onPress();
+  await tick();
+  assert.match(textOf(render()), /already in use by another Clu account/);
+  assert.doesNotMatch(textOf(render()), /Check your SFU inbox/);
+  reply = { response: { status: 202 }, data: { accepted: true } };
+  address('fresh@sfu.ca');
+  button(render(), 'Send verification code').onPress();
+  await tick();
+  assert.match(textOf(render()), /Check your SFU inbox/);
+  assert.match(textOf(render()), /sent to fresh@sfu.ca/);
+});
+
 function ownTab(profile, auth, signAvatar = async () => null) {
   const navigation = [];
   const render = mount(tab, {

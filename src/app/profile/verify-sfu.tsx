@@ -38,7 +38,8 @@ function VerificationForm({ userId }: { userId: string }) {
         await confirmSfuCode(userId, token);
         setCode(''); await refresh();
       } else {
-        await requestSfuCode(userId, normalized);
+        const outcome = await requestSfuCode(userId, normalized);
+        if (outcome === 'already_verified') { await refresh(); return; }
         setSentTo(normalized); setCode(''); setEnteringCode(true);
       }
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Unable to verify right now. Try again.'); }

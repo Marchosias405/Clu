@@ -64,7 +64,21 @@ try {
   assert.equal(await confirm(), false);
   assert.equal((await wallet(newcomer)).balance, 100);
   assert.equal((await wallet(inviter)).balance, 150);
-  console.log('Passed personal and SFU signup, verification email, welcome grant and one-time referral payment.');
+
+  const other = await signup(tag + '-other@example.org');
+  const otherSession = (await other.auth.getSession()).data.session;
+  const conflict = await handleVerificationRequest(new Request(url, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + otherSession.access_token },
+    body: JSON.stringify({ email: destination }),
+  }), { backend: url, publicKey: key, serviceKey, mailKey: 'local-mail-fixture' }, (target, options) => {
+    assert.equal(new URL(target).origin, url, 'A claimed mailbox must never receive a second email');
+    return fetch(target, options);
+  });
+  assert.equal(conflict.status, 409);
+  assert.match((await conflict.json()).error, /already in use/);
+  assert.equal(await rpc(other, 'is_my_sfu_verified'), false);
+  assert.equal((await wallet(other)).balance, 0);
+  console.log('Passed fresh and claimed SFU addresses, welcome grant and one-time referral payment.');
 } finally {
   for (const id of created.reverse()) {
     const { error } = await admin.auth.admin.deleteUser(id);

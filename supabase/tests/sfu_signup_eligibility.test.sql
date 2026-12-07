@@ -50,6 +50,7 @@ select throws_ok($$select public.get_my_referral_code()$$,'42501',null,'An unver
 reset role;
 select is(pg_temp.balance(1),100::bigint,'Adding a referral during onboarding does not yet pay');
 set local role service_role;
+select set_config('test.competing_code',pg_temp.send_code(2,'verification-secondary@sfu.ca'),true);
 select set_config('test.valid_code',pg_temp.send_code(3,' Verification-Secondary@SFU.CA '),true);
 select ok(current_setting('test.valid_code') ~ '^[0-9A-F]{10}$','A ten-character code is issued to the delivery worker');
 select throws_ok($$select pg_temp.send_code(3,'verification-alt@sfu.ca')$$,'P0001',null,'A new request cannot bypass the per-user cooldown by switching addresses');
@@ -65,7 +66,13 @@ select is(public.confirm_my_sfu_email(current_setting('test.valid_code')),false,
 reset role;
 select is(pg_temp.balance(3),100::bigint,'Verifying a secondary SFU mailbox credits the newcomer once');
 select is(pg_temp.balance(1),150::bigint,'The verified inviter is credited once');
-select is(pg_temp.send_code(4,'verification-secondary+student@sfu.ca'),null::text,'A plus tag on a claimed mailbox produces no second code');
+select is(pg_temp.send_code(4,'verification-secondary+student@sfu.ca'),'email_in_use','A plus tag on a claimed mailbox reports the conflict');
+select is(pg_temp.send_code(3,'verification-secondary@sfu.ca'),'already_verified','An already verified caller receives their current status');
+select pg_temp.login(2);
+select throws_ok($$select public.confirm_my_sfu_email(current_setting('test.competing_code'))$$,
+  'PT409','This SFU email is already in use by another Clu account.','The second valid code cannot claim an address taken since it was sent');
+select is(pg_temp.balance(2),0::bigint,'A competing account receives no welcome points');
+update account_private.sfu_code_requests set sent_at=now()-interval '2 hours' where actor=pg_temp.uid(2);
 update auth.users set email='verification-provider-change@example.test' where id=pg_temp.uid(3);
 select ok(account_private.is_sfu_verified(pg_temp.uid(3)), 'Secondary proof remains valid after the login email changes');
 update auth.users set email='verification-inviter-change@example.test' where id=pg_temp.uid(1);
@@ -91,7 +98,7 @@ select throws_ok($$select pg_temp.send_code(2,'verification-limit@sfu.ca')$$,'P0
 update account_private.sfu_code_requests set sent_at=now()-interval '2 hours' where actor=pg_temp.uid(4);
 insert into account_private.sfu_code_requests(actor,mailbox,sent_at)
   select pg_temp.uid(200+n),points_private.email_fingerprint('verification-mailbox-limit@sfu.ca'),now() from generate_series(1,5) n;
-select is(pg_temp.send_code(4,'verification-mailbox-limit@sfu.ca'),null::text,'Hourly requests per mailbox are capped across users');
+select is(pg_temp.send_code(4,'verification-mailbox-limit@sfu.ca'),'rate_limited','Hourly mailbox limits have a separate result');
 delete from auth.sessions where id=pg_temp.uid(106);
 select pg_temp.login(6);
 select throws_ok($$select public.confirm_my_sfu_email(current_setting('test.attempts'))$$,'42501',null,'A revoked session cannot confirm even an existing challenge');
