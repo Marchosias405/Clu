@@ -6,11 +6,13 @@
   // fetching, rendering account data, or allowing the user to navigate elsewhere.
   let fragment = new URLSearchParams(location.hash.slice(1));
   let token = fragment.get("access_token");
+  let recoveryHash = fragment.get("recovery_hash");
   const isRecovery = fragment.get("type") === "recovery";
   const invalidLink = fragment.has("error") || new URLSearchParams(location.search).has("error");
   fragment = null; // Do not retain or store the recovery refresh token.
   history.replaceState(null, "", location.pathname);
   const form = document.getElementById("form");
+  const startReset = document.getElementById("start-reset");
   const status = document.getElementById("status");
   const error = document.getElementById("error");
   const password = document.getElementById("password");
@@ -23,6 +25,8 @@
   let signingOut = false;
   function unavailable() {
     token = null;
+    recoveryHash = null;
+    startReset.hidden = true;
     form.hidden = true;
     retrySignOut.hidden = true;
     password.value = confirm.value = "";
@@ -64,12 +68,52 @@
     }
   }
   retrySignOut.addEventListener("click", finishSignOut);
+  function showPasswordForm() {
+    status.textContent = "Choose a new password for your account.";
+    form.hidden = false;
+  }
+  // Email gateways may visit links automatically. Redeem only after the reader continues.
+  startReset.addEventListener("click", async () => {
+    if (!recoveryHash || startReset.disabled) return;
+    startReset.disabled = true;
+    status.textContent = "Checking your reset link…";
+    try {
+      const response = await fetch(`${config.url}/auth/v1/verify`, {
+        method: "POST", headers: { apikey: config.key, "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "recovery", token_hash: recoveryHash }),
+        credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+        redirect: "error", signal: AbortSignal.timeout(20000),
+      });
+      if (!recoveryHash) return;
+      if (response.status === 429) {
+        status.textContent = "Too many attempts. Wait a minute, then continue.";
+        return;
+      }
+      if (response.status >= 500) throw new Error("Verification unavailable");
+      if (!response.ok) { unavailable(); return; }
+      const session = await response.json();
+      if (!recoveryHash) return;
+      if (typeof session.access_token !== "string" || !session.access_token) { unavailable(); return; }
+      token = session.access_token;
+      recoveryHash = null;
+      startReset.hidden = true;
+      showPasswordForm();
+      password.focus();
+    } catch {
+      if (recoveryHash) status.textContent = "Could not check your reset link. Check your connection and continue again.";
+    } finally {
+      startReset.disabled = false;
+    }
+  });
   window.addEventListener("pagehide", () => {
     token = null;
+    recoveryHash = null;
     password.value = confirm.value = "";
-    form.hidden = retrySignOut.hidden = true;
+    form.hidden = retrySignOut.hidden = startReset.hidden = true;
   });
   window.addEventListener("pageshow", event => { if (event.persisted) unavailable(); });
+  // Some mail apps reuse the open reset tab; a new fragment alone does not reload the page.
+  window.addEventListener("hashchange", () => { if (location.hash) location.reload(); });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (busy || !token || passwordSaved || form.hidden) return;
@@ -111,12 +155,17 @@
       submit.textContent = "Save new password";
     }
   });
-  if (!token || !isRecovery || invalidLink || window.top !== window.self) { unavailable(); return; }
+  if (invalidLink || window.top !== window.self) { unavailable(); return; }
+  if (recoveryHash && /^[A-Za-z0-9_-]{16,256}$/.test(recoveryHash) && !token) {
+    status.textContent = "Continue when you’re ready to choose a new password.";
+    startReset.hidden = false;
+    return;
+  }
+  if (!token || !isRecovery) { unavailable(); return; }
   auth("user").then(response => {
     if (!token) return;
     if (!response.ok) { unavailable(); return; }
-    status.textContent = "Choose a new password for your account.";
-    form.hidden = false;
+    showPasswordForm();
   }).catch(() => {
     token = null;
     status.textContent = "Could not check your reset link. Check your connection, then open the email link again. If it was already used, request a new one in the app.";

@@ -1,5 +1,6 @@
 /* global __dirname */
 const assert = require('node:assert/strict');
+const { Buffer } = require('node:buffer');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
@@ -147,13 +148,42 @@ async function main(){
     console.log('PASS a lost response explains recovery accurately and preserves the successfully changed password');
     const normal = await student();
     const cleanPage = await context.newPage();
-    await cleanPage.goto(await resetLink(normal));
-    await fill(cleanPage, randomBytes(24).toString('hex'));
+    // Local mail uses the legacy Supabase template. Render the Preview template
+    // with that real recovery hash, substituting only the local hosting origin.
+    const issued = new URL(await resetLink(normal));
+    assert.equal(issued.searchParams.get('type'), 'recovery');
+    const hash = issued.searchParams.get('token');
+    assert.ok(hash);
+    const template = fs.readFileSync(path.join(__dirname, '../supabase/templates/preview-recovery.html'), 'utf8');
+    const previewLink = template.match(/href="([^"]+)"/)[1];
+    assert.equal(previewLink, 'https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html#recovery_hash={{ .TokenHash }}');
+    const protectedLink = target + new URL(previewLink.replace('{{ .TokenHash }}', hash)).hash;
+    const firstVisit = await browser.newPage();
+    let automaticRequests = 0;
+    firstVisit.on('request', req => { if (req.url().startsWith(url + '/auth/v1/')) automaticRequests++; });
+    await firstVisit.goto(protectedLink);
+    await firstVisit.getByRole('button', { name: 'Continue to password reset' }).waitFor();
+    assert.equal(firstVisit.url(), target);
+    assert.equal(automaticRequests, 0);
+    await firstVisit.close();
+    await cleanPage.goto(protectedLink);
+    let exchanges = 0;
+    cleanPage.on('request', req => {
+      if (req.url() === url + '/auth/v1/verify' && req.method() === 'POST') exchanges++;
+    });
+    await cleanPage.getByRole('button', {name:'Continue to password reset'}).evaluate(button => { button.click(); button.click(); });
+    const resetPassword = randomBytes(24).toString('hex');
+    await fill(cleanPage, resetPassword);
+    assert.equal(exchanges, 1);
     await cleanPage.getByRole('button', {name:'Save new password'}).click();
     await cleanPage.getByRole('heading', {name:'Password updated'}).waitFor();
     assert.ok(await cleanPage.locator('#retry-signout').isHidden());
     assert.equal(localSql(`select count(*) from auth.sessions s join auth.users u on s.user_id = u.id where u.email = '${normal.email}';`), '0');
-    console.log('PASS uninterrupted reset confirms session retirement and needs no retry');
+    assert.equal((await fresh().auth.signInWithPassword({...normal, password:resetPassword})).error, null);
+    await cleanPage.goto(protectedLink);
+    await cleanPage.getByRole('button', {name:'Continue to password reset'}).click();
+    await cleanPage.getByText(/This reset link has expired or was already used/).waitFor();
+    console.log('PASS opening the email page preserves the link until confirmation; password reset retires the session and a used link is rejected');
   } finally {if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));cleanupStudentFixtures(fixtures);await cleanupMail(emails);}
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
