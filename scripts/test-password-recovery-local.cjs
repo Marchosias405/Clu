@@ -11,7 +11,7 @@ const { chromium } = require('playwright-core');
 const serveStatic = require('serve-static');
 const { buildRecoverySite } = require('./build-password-recovery-site.cjs');
 const { createStudentFixture, cleanupStudentFixtures, localClientConfig, localSql } = require('./local-student-fixtures.cjs');
-const { readMailLink, cleanupMail } = require('./email-link-test-helpers.cjs');
+const { readMailHtml, readMailLink, cleanupMail } = require('./email-link-test-helpers.cjs');
 const vm = require('node:vm');
 const ts = require('typescript');
 const {url,key} = localClientConfig();
@@ -124,7 +124,7 @@ async function main(){
     assert.deepEqual(errors,[]);
     await page.screenshot({path:'.expo/password-reset-success.png',fullPage:true});
     console.log('PASS real recovery email, validation, single password update, interrupted sign-out, retry after retirement and prior-device renewal. Local access-token lifetime in seconds:', accessLifetime);
-    await page.reload();await page.getByText(/This reset link has expired or was already used/).waitFor();assert.ok(await page.locator('#form').isHidden());
+    await page.reload();await page.getByLabel('Reset code',{exact:true}).waitFor();assert.ok(await page.locator('#form').isHidden());
     const replay=await context.newPage();await replay.goto(link);await replay.getByText(/This reset link has expired or was already used/).waitFor();
     assert.equal(replay.url(),target);assert.ok(await replay.locator('#form').isHidden());
     console.log('PASS refresh/replayed links cannot reopen the recovery form or retain a browser session');
@@ -148,16 +148,12 @@ async function main(){
     console.log('PASS a lost response explains recovery accurately and preserves the successfully changed password');
     const normal = await student();
     const cleanPage = await context.newPage();
-    // Local mail uses the legacy Supabase template. Render the Preview template
-    // with that real recovery hash, substituting only the local hosting origin.
+    // Previously sent emails carried their recovery proof in the fragment.
     const issued = new URL(await resetLink(normal));
     assert.equal(issued.searchParams.get('type'), 'recovery');
     const hash = issued.searchParams.get('token');
     assert.ok(hash);
-    const template = fs.readFileSync(path.join(__dirname, '../supabase/templates/preview-recovery.html'), 'utf8');
-    const previewLink = template.match(/href="([^"]+)"/)[1];
-    assert.equal(previewLink, 'https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html#recovery_hash={{ .TokenHash }}');
-    const protectedLink = target + new URL(previewLink.replace('{{ .TokenHash }}', hash)).hash;
+    const protectedLink = target + '#recovery_hash=' + encodeURIComponent(hash);
     const firstVisit = await browser.newPage();
     let automaticRequests = 0;
     firstVisit.on('request', req => { if (req.url().startsWith(url + '/auth/v1/')) automaticRequests++; });
@@ -184,6 +180,41 @@ async function main(){
     await cleanPage.getByRole('button', {name:'Continue to password reset'}).click();
     await cleanPage.getByText(/This reset link has expired or was already used/).waitFor();
     console.log('PASS opening the email page preserves the link until confirmation; password reset retires the session and a used link is rejected');
+    const codeUser = await student();
+    assert.equal(await recoveryExports.sendPasswordRecoveryEmail(codeUser.email), null);
+    const message = await readMailHtml(codeUser.email, emails);
+    const code = message.match(/<strong>(\d{6,10})<\/strong>/)?.[1];
+    assert.ok(code, 'Local Auth sent a one-time recovery code in the Preview email template');
+    const address = message.match(/href="([^"]+)"/)?.[1];
+    assert.equal(address, 'https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html');
+    const codePage = await browser.newPage();
+    let attempts = 0;
+    codePage.on('request', req => { if (req.url() === url + '/auth/v1/verify') attempts++; });
+    await codePage.goto(target);
+    await codePage.reload();
+    const emailField = codePage.getByLabel('Account email');
+    const codeField = codePage.getByLabel('Reset code');
+    const verifyButton = codePage.getByRole('button', {name:'Verify code'});
+    await emailField.fill(codeUser.email);
+    assert.equal(attempts, 0, 'Opening the reset page twice does not redeem the code');
+    await codeField.fill((code[0] === '0' ? '1' : '0') + code.slice(1));
+    await verifyButton.click();
+    await codePage.getByText(/We couldn’t verify that email and code/).waitFor();
+    await codeField.fill(code);
+    await verifyButton.click();
+    const changed = randomBytes(24).toString('hex');
+    await fill(codePage, changed);
+    assert.equal(attempts, 2);
+    await codePage.getByRole('button', {name:'Save new password'}).click();
+    await codePage.getByRole('heading', {name:'Password updated'}).waitFor();
+    assert.equal((await fresh().auth.signInWithPassword({...codeUser, password:changed})).error, null);
+    await codePage.reload();
+    await emailField.fill(codeUser.email);
+    await codeField.fill(code);
+    await verifyButton.click();
+    await codePage.getByText(/We couldn’t verify that email and code/).waitFor();
+    assert.ok(await codePage.locator('#form').isHidden());
+    console.log('PASS separate browser resets with the emailed code, recovers from a typo, signs in and rejects reuse');
   } finally {if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));cleanupStudentFixtures(fixtures);await cleanupMail(emails);}
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

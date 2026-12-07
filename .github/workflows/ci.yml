@@ -215,7 +215,13 @@ jobs:
           start = text.index('[auth.email]')
           end = text.index('[auth.sms]', start)
           section = text[start:end].replace('enable_confirmations = false', 'enable_confirmations = true')
-          config.write_text(text[:start] + section + text[end:])
+          # Exercise the real Preview email and keep a legacy link for older-client tests.
+          templates = Path('supabase/templates')
+          recovery = (templates / 'preview-recovery.html').read_text()
+          (templates / 'recovery-test.html').write_text(recovery + '<a href="{{ .ConfirmationURL }}">Legacy reset link</a>')
+          config.write_text(text[:start] + section + text[end:] + '\n[auth.email.template.recovery]\n'
+                            'subject = "Your Clu password reset code"\n'
+                            'content_path = "./supabase/templates/recovery-test.html"\n')
           PY
           ./node_modules/.bin/supabase stop
           ./node_modules/.bin/supabase start --exclude studio,meta,imgproxy,analytics,vector,edge-runtime
