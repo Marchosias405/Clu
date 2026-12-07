@@ -22,6 +22,7 @@ function navigator() {
   const element = (type, props) => ({ type, props });
   const Stack = { Protected: 'Stack.Protected', Screen: 'Stack.Screen' };
   const mocks = {
+    '@/context/SfuVerificationContext': { SfuVerificationProvider: 'SfuVerificationProvider' },
     '@/components/SharedWebLink': { default: 'SharedWebLink' },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
@@ -77,7 +78,7 @@ test('startup waits for restoration before offering sign-in or recovery links', 
   assert.equal(pending.loading[0].detail, 'Restoring your session');
   app.auth.isRestoringSession = false;
   const { routes } = app.render();
-  for (const name of ['(auth)/sign-in', '(auth)/sign-up', '(auth)/forgot-password', 'auth/callback', 'auth/reset-password']) {
+  for (const name of ['(auth)/sign-in', '(auth)/sign-up', '(auth)/forgot-password', 'auth/callback', 'auth/social-callback', 'auth/reset-password']) {
     assert.ok(routes.includes(name), name);
   }
   assert.ok(!routes.includes('(tabs)') && !routes.includes('profile/onboarding'));
@@ -112,6 +113,7 @@ test('a restored account waits for its profile and only receives eligible routes
   app.profile.isProfileComplete = true;
   const complete = app.render().routes;
   assert.ok(complete.includes('(tabs)') && complete.includes('messages/[id]'));
+  assert.ok(!complete.includes('auth/social-callback'));
   assert.ok(complete.includes('moderation/index') && complete.includes('moderation/[id]'));
   assert.ok(!complete.includes('profile/onboarding') && !complete.includes('(auth)/sign-in'));
 });

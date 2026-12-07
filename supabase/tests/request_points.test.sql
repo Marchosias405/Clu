@@ -4,9 +4,9 @@ SET search_path=public,extensions;
 SELECT no_plan();
 
 -- Isolated fixtures, balances, ledger events, triggers and requests all roll back.
-INSERT INTO auth.users(id,email,email_confirmed_at)
-SELECT ('92929292-9292-4929-8929-'||lpad(i::text,12,'0'))::uuid,
-  'points-'||i||'@test.local',now() FROM generate_series(1,6) i;
+INSERT INTO auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+SELECT '{"provider":"email"}'::jsonb, ('92929292-9292-4929-8929-'||lpad(i::text,12,'0'))::uuid,
+  'points-'||i||'@sfu.ca',now() FROM generate_series(1,6) i;
 UPDATE public.profiles SET display_name='Points Tester',major='Computing Science',year_of_study=2,
   campus_id=(SELECT id FROM public.campuses WHERE slug='burnaby')
 WHERE id IN (SELECT ('92929292-9292-4929-8929-'||lpad(i::text,12,'0'))::uuid FROM generate_series(1,6) i);
@@ -26,8 +26,8 @@ CREATE TEMP TABLE fixtures(name text PRIMARY KEY,id uuid);
 GRANT ALL ON fixtures TO authenticated;
 CREATE FUNCTION pg_temp.fixture(p_name text) RETURNS uuid LANGUAGE sql AS $$ SELECT id FROM fixtures WHERE name=p_name; $$;
 
-SELECT is((SELECT count(*) FROM public.points_wallets WHERE profile_id IN (SELECT pg_temp.uid(i) FROM generate_series(1,6) i) AND balance=100 AND reserved=0),6::bigint,'Every new account starts with 100 unreserved points');
-SELECT is((SELECT count(*) FROM public.points_ledger WHERE profile_id IN (SELECT pg_temp.uid(i) FROM generate_series(1,6) i) AND kind='starter_grant' AND amount=100),6::bigint,'Every account gets exactly one starter ledger entry');
+SELECT is((SELECT count(*) FROM public.points_wallets WHERE profile_id IN (SELECT pg_temp.uid(i) FROM generate_series(1,6) i) AND balance=100 AND reserved=0),6::bigint,'Every new SFU-verified fixture starts with 100 unreserved points');
+SELECT is((SELECT count(*) FROM public.points_ledger WHERE profile_id IN (SELECT pg_temp.uid(i) FROM generate_series(1,6) i) AND kind='starter_grant' AND amount=100),6::bigint,'Each verified fixture gets exactly one starter ledger entry');
 UPDATE public.profiles SET display_name='Updated Points Tester' WHERE id=pg_temp.uid(1);
 SELECT is((SELECT balance::bigint FROM public.points_wallets WHERE profile_id=pg_temp.uid(1)),100::bigint,'Editing a profile does not grant more points');
 SELECT is((SELECT count(*) FROM public.points_ledger WHERE profile_id=pg_temp.uid(1) AND kind='starter_grant'),1::bigint,'Profile updates cannot duplicate the starter grant');

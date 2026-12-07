@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
+import fixtures from './local-student-fixtures.cjs';
+import { handleVerificationRequest } from '../supabase/functions/sfu-verification/worker.mjs';
+
+// Use real local Auth, RPCs and wallets. Capture the outbound email in memory.
+const { url, key } = fixtures.localClientConfig();
+const serviceKey = process.env.CAMPUSCLUTCH_LOCAL_SERVICE_KEY;
+assert.ok(serviceKey, 'Set the local service role key');
+const client = (apiKey = key) => createClient(url, apiKey, {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+});
+const admin = client(serviceKey);
+const created = [];
+const tag = 'membership-' + randomUUID();
+async function signup(email, invite) {
+  const student = client();
+  const { data, error } = await student.auth.signUp({
+    email, password: randomBytes(24).toString('hex'),
+    options: { data: invite ? { clu_referral_code: invite } : {} },
+  });
+  assert.ifError(error);
+  created.push(data.user.id);
+  assert.ok(data.session, 'Use the disposable stack with local auto-confirm enabled');
+  return student;
+}
+async function rpc(student, name, args) {
+  const { data, error } = await student.rpc(name, args);
+  assert.ifError(error);
+  return data;
+}
+try {
+  const inviter = await signup(tag + '@sfu.ca');
+  assert.equal(await rpc(inviter, 'is_my_sfu_verified'), true);
+  const invite = await rpc(inviter, 'get_my_referral_code');
+  const newcomer = await signup(tag + '@example.org', invite);
+  assert.equal(await rpc(newcomer, 'is_my_sfu_verified'), false);
+  const wallet = (student) => rpc(student, 'get_my_points');
+  assert.equal((await wallet(newcomer)).balance, 0);
+  assert.equal((await wallet(inviter)).balance, 100);
+
+  let receivedCode;
+  const destination = tag + '-campus@sfu.ca';
+  const { data: { session } } = await newcomer.auth.getSession();
+  const reply = await handleVerificationRequest(new Request(url, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token },
+    body: JSON.stringify({ email: destination }),
+  }), { backend: url, publicKey: key, serviceKey, mailKey: 'local-mail-fixture' }, async (target, options) => {
+    if (target === 'https://api.resend.com/emails') {
+      const message = JSON.parse(options.body);
+      assert.deepEqual(message.to, [destination]);
+      receivedCode = message.text.match(/\b[A-F0-9]{10}\b/)?.[0];
+      return Response.json({ id: 'local-mail-fixture' });
+    }
+    assert.equal(new URL(target).origin, url);
+    return fetch(target, options);
+  });
+  assert.equal(reply.status, 202, await reply.text());
+  assert.ok(receivedCode);
+  const confirm = () => rpc(newcomer, 'confirm_my_sfu_email', { p_code: receivedCode });
+  assert.equal(await confirm(), true);
+  assert.equal(await rpc(newcomer, 'is_my_sfu_verified'), true);
+  assert.equal(await confirm(), false);
+  assert.equal((await wallet(newcomer)).balance, 100);
+  assert.equal((await wallet(inviter)).balance, 150);
+  console.log('Passed personal and SFU signup, verification email, welcome grant and one-time referral payment.');
+} finally {
+  for (const id of created.reverse()) {
+    const { error } = await admin.auth.admin.deleteUser(id);
+    assert.ifError(error);
+  }
+}

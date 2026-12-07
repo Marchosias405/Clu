@@ -8,10 +8,10 @@ SELECT is((SELECT count(*)::integer FROM public.interests WHERE slug IN
   ('anime','coding','coffee','gym','hiking','reading','soccer','study-groups','ui-design')), 9, 'Original interests remain');
 SELECT ok(NOT has_table_privilege('anon', 'public.interests', 'SELECT'), 'Anonymous catalog access remains denied');
 
-INSERT INTO auth.users(id,email) VALUES
-  ('73000000-0000-4000-8000-000000000001','profile-interest-a@test.local'),
-  ('73000000-0000-4000-8000-000000000002','profile-interest-b@test.local'),
-  ('73000000-0000-4000-8000-000000000003','profile-interest-private@test.local');
+INSERT INTO auth.users(raw_app_meta_data,email_confirmed_at,id,email) VALUES
+  ('{"provider":"email"}'::jsonb, now(), '73000000-0000-4000-8000-000000000001','profile-interest-a@sfu.ca'),
+  ('{"provider":"email"}'::jsonb, now(), '73000000-0000-4000-8000-000000000002','profile-interest-b@sfu.ca'),
+  ('{"provider":"email"}'::jsonb, now(), '73000000-0000-4000-8000-000000000003','profile-interest-private@sfu.ca');
 UPDATE public.profiles SET display_name='Interest Test', is_discoverable=(id <> '73000000-0000-4000-8000-000000000003')
 WHERE id IN ('73000000-0000-4000-8000-000000000001','73000000-0000-4000-8000-000000000002','73000000-0000-4000-8000-000000000003');
 SELECT ok((SELECT bool_and(campus_id IS NULL AND onboarding_completed_at IS NOT NULL) FROM public.profiles

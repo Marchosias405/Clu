@@ -29,7 +29,7 @@ function pointsService(client) {
 }
 async function account() {
  const client=createClient(env.EXPO_PUBLIC_SUPABASE_URL,key,{auth:{persistSession:false,autoRefreshToken:false}});
- const email=`offer-api-${require('crypto').randomUUID()}@test.local`,password=require('crypto').randomBytes(24).toString('hex');
+ const email=`offer-api-${require('crypto').randomUUID()}@sfu.ca`,password=require('crypto').randomBytes(24).toString('hex');
  const signup=await client.auth.signUp({email,password}); if(signup.error) throw signup.error;
  const id=signup.data.user.id; assert.match(id,/^[0-9a-f-]{36}$/);
  const user={id,client,api:service(client),points:pointsService(client)}; users.push(user);

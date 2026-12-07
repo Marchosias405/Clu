@@ -22,6 +22,7 @@ import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "../../components/ScreenHeader";
 
 import { useAuth } from "@/context/AuthContext";
+import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { useProfile } from "@/context/ProfileContext";
 import { startDirectConversation } from "@/lib/messages";
 import { getProfileAvatarSignedUrl } from "@/lib/avatars";
@@ -98,7 +99,8 @@ function getConnectionNote(
 export default function ClassmateMatchesScreen() {
   const { user } = useAuth();
   const { profile } = useProfile();
-  const showProfiles = !!user && profile?.id === user.id && profile.isDiscoverable === true;
+  const { isVerified, status } = useSfuVerification();
+  const showProfiles = isVerified && !!user && profile?.id === user.id && profile.isDiscoverable === true;
   const params = useLocalSearchParams<{
     courseId?: string | string[];
   }>();
@@ -109,10 +111,13 @@ export default function ClassmateMatchesScreen() {
     ? params.courseId[0] ?? ""
     : params.courseId ?? "";
 
-  return <ClassmateMatchesContent key={`${user?.id}:${routeCourseId}:${showProfiles}`} viewerId={user?.id} routeCourseId={routeCourseId} showProfiles={showProfiles} />;
+  return <ClassmateMatchesContent key={`${user?.id}:${routeCourseId}:${showProfiles}`} viewerId={user?.id} routeCourseId={routeCourseId} showProfiles={showProfiles} verificationStatus={status} />;
 }
 
-function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles }: { viewerId?: string; routeCourseId: string; showProfiles: boolean }) {
+function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verificationStatus }: {
+  viewerId?: string; routeCourseId: string; showProfiles: boolean;
+  verificationStatus: ReturnType<typeof useSfuVerification>["status"];
+}) {
   const router = useRouter();
   const { profile } = useProfile();
   const canMessage = !!viewerId && profile?.id === viewerId && !!profile?.onboardingCompletedAt;
@@ -384,11 +389,11 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles }: { vi
             </Text>
 
             <Text style={[styles.subtitle, { marginBottom: 16 }]}>Sorted by shared interests</Text>
-            {(!showProfiles || visibleClassmates.some(item => !item.canViewProfile)) && (
+            {verificationStatus !== "loading" && (!showProfiles || visibleClassmates.some(item => !item.canViewProfile)) && (
               <View style={styles.privacyNote}>
-                <Text style={styles.privacyText}>Your profile is hidden. You can see classmates’ interests, majors and years. Sending a direct message shares your names with each other.</Text>
-                <Pressable accessibilityRole="button" onPress={() => router.push("/profile/settings")} style={styles.visibilityLink}>
-                  <Text style={styles.visibilityLinkText}>Edit profile visibility</Text>
+                <Text style={styles.privacyText}>{verificationStatus === "verified" ? "Your profile is hidden." : "Full profiles are available when you verify an SFU email and share your own profile."} You can see classmates’ interests, majors and years. Sending a direct message shares your names with each other.</Text>
+                <Pressable accessibilityRole="button" onPress={() => router.push(verificationStatus === "verified" ? "/profile/settings" : "/profile/verify-sfu")} style={styles.visibilityLink}>
+                  <Text style={styles.visibilityLinkText}>{verificationStatus === "verified" ? "Edit profile visibility" : "Check SFU verification"}</Text>
                 </Pressable>
               </View>
             )}

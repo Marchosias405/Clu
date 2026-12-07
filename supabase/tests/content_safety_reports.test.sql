@@ -18,8 +18,8 @@ CREATE FUNCTION pg_temp.report(op integer, kind text, target uuid) RETURNS jsonb
   SELECT public.submit_safety_report(pg_temp.uid(op), kind, target, 'harassment', 'Please review this content.');
 $$;
 
-INSERT INTO auth.users(id, email, email_confirmed_at)
-SELECT pg_temp.uid(n), 'content-safety-' || n || '@tests.local', now() FROM generate_series(1,10) n;
+INSERT INTO auth.users(raw_app_meta_data,id, email, email_confirmed_at)
+SELECT '{"provider":"email"}'::jsonb, pg_temp.uid(n), 'content-safety-' || n || '@sfu.ca', now() FROM generate_series(1,10) n;
 UPDATE public.profiles SET display_name='Private report fixture', onboarding_completed_at=now(), is_discoverable=true
 WHERE id IN (SELECT pg_temp.uid(n) FROM generate_series(1,10) n);
 UPDATE auth.users SET banned_until=now()+interval '1 day' WHERE id=pg_temp.uid(6);

@@ -10,7 +10,7 @@ from unnest(array['anon','authenticated']) r cross join unnest(array['public.cla
 select ok(not prosecdef and proconfig @> array['search_path=""'],'Public deletion wrapper is invoker with fixed search path')
 from pg_proc where oid='public.begin_my_account_deletion(uuid,text,text)'::regprocedure;
 select ok(not has_column_privilege('authenticated','public.profiles','deleted_at','update'),'Student cannot edit deletion marker');
-insert into auth.users(id,email,email_confirmed_at) values('de1e7200-0000-4000-8000-000000000001','deletion-cleanup-fixture@tests.local',now());
+insert into auth.users(raw_app_meta_data,id,email,email_confirmed_at) values('{"provider":"email"}'::jsonb, 'de1e7200-0000-4000-8000-000000000001','deletion-cleanup-fixture@sfu.ca',now());
 update public.profiles set display_name='Personal name',major='Personal major' where id='de1e7200-0000-4000-8000-000000000001';
 insert into auth.sessions(id,user_id,created_at,updated_at) values('de1e7200-0000-4000-8000-000000000101','de1e7200-0000-4000-8000-000000000001',now(),now());
 select set_config('request.jwt.claim.sub','de1e7200-0000-4000-8000-000000000001',true);
@@ -26,7 +26,7 @@ select ok((select major is null and avatar_path is null and onboarding_completed
 select is((select count(*) from auth.sessions where user_id='de1e7200-0000-4000-8000-000000000001'),0::bigint,'All Auth sessions revoked');
 select is((select balance from public.points_wallets where profile_id='de1e7200-0000-4000-8000-000000000001'),0::bigint,'Old wallet cleared after retaining its balance');
 select is((select count(*) from public.points_ledger where profile_id='de1e7200-0000-4000-8000-000000000001'),0::bigint,'Own point history removed');
-select ok(exists(select 1 from points_private.starter_grant_claims where email_fingerprint=points_private.email_fingerprint('deletion-cleanup-fixture@tests.local')),'Welcome claim survives deletion');
+select ok(exists(select 1 from points_private.starter_grant_claims where email_fingerprint=points_private.email_fingerprint('deletion-cleanup-fixture@sfu.ca')),'Welcome claim survives deletion');
 select set_config('request.jwt.claim.sub','',true);select set_config('request.jwt.claims','{}',true);
 select throws_ok($$select safety_private.assign_staff_role('de1e7200-0000-4000-8000-000000000001','admin',true,'Must not revive deleted account')$$,'23514',null,'Owner tools cannot enable a deleted identity');
 set local role service_role;

@@ -7,8 +7,8 @@ export type LegalDocument = {
 };
 
 // Review versions, not effective dates or records of acceptance.
-export const LEGAL_DRAFT_VERSION = '2026-11-23';
-export const LEGAL_DRAFT_DATE = 'November 23, 2026';
+export const LEGAL_DRAFT_VERSION = '2026-12-06';
+export const LEGAL_DRAFT_DATE = 'December 6, 2026';
 export const LEGAL_DRAFT_NOTICE = 'For testing. Operator and final retention details are still being confirmed before launch.';
 
 const mailbox = process.env.EXPO_PUBLIC_PRIVACY_EMAIL?.trim();
@@ -23,7 +23,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
     sections: [
       { title: 'About Clu', paragraphs: [
         'Clu helps students find classmates, read course reviews, arrange campus help and message each other.',
-        'The public operator name is being confirmed. An SFU email requirement does not mean SFU operates or endorses this app.',
+        'The public operator name is being confirmed. Clu is an independent student project.',
       ] },
       { title: 'Request your information', showPrivacyContact: true, paragraphs: privacyEmail ? [
         'Email us to ask for a copy of your information, request a correction or raise a privacy concern. You can write to us even after deleting your account.',
@@ -35,13 +35,13 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
         'If you enable push alerts, we register your device for delivery. The app saves sign-in state and drafts on your device. Service providers also process technical information needed to operate and secure these features.',
       ] },
       { title: 'What other students can see', paragraphs: [
-        'Turning off profile discovery removes you from class lists. You can still see classmates’ interests, major and year. Requests show the other participant’s name, major, year and reliability. Once either person sends a direct message, both can see each other’s name in that conversation. Sharing your profile again lets you open profiles of students who also share theirs.',
+        'Turning off profile discovery removes you from class lists. You can still see classmates’ interests, major and year. Requests show the other participant’s name, major, year and reliability. Once either person sends a direct message, both can see each other’s name in that conversation. To open a classmateâ€™s full profile, verify your SFU email and enable profile sharing. The classmate must also share their profile.',
         'Course reviews are anonymous to other students. We retain authorship so you can manage your review and assigned staff can handle reports. Details you write may still identify you.',
         'Direct messages are available to the participants through the app. Messages are not end-to-end encrypted. Reporting a message shares captured evidence with assigned staff.',
         'Reports and appeals are private to authorized staff and the account-decision views available to the affected student.',
       ] },
       { title: 'Services that support the app', paragraphs: [
-        'Supabase provides accounts, app data and photo storage. Expo provides the password-reset website and push delivery. Google Firebase Cloud Messaging delivers Android push alerts.',
+        'Supabase provides accounts, app data and photo storage. Resend delivers account emails and SFU verification codes. If you choose social sign-in, your provider shares your account identity with Supabase. Expo provides the password-reset website and push delivery. Google Firebase Cloud Messaging delivers Android push alerts.',
         'Optional social links open the linked service. Its own privacy rules apply there. Provider locations and backup/log retention are being verified before launch; this draft does not promise Canadian-only storage.',
       ] },
       { title: 'Your choices', paragraphs: [
@@ -54,7 +54,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
         'At launch, ordinary direct messages expire 30 days after both account deletions finish. We keep conversations still needed for a report, a job or a retention hold.',
         'At launch, shared job history expires one year after the last participant finishes deleting their account, the last job activity, or the final dispute decision, whichever comes last. We keep records still needed for points, reports or holds.',
         'You can still delete your account when a record is on hold. Only assigned admins can view a private copy of the affected evidence while the hold is active. After the last hold ends, we erase the copy once related appeals, access requests and retention periods are complete. We keep the hold history.',
-        'We keep a protected representation of your verified email to prevent repeat welcome bonuses. We save your remaining points so they can be restored when you return with that same verified email. You do not receive another 100-point welcome grant.',
+        'We keep protected fingerprints of email addresses to prevent repeat welcome bonuses and restore points. We save your remaining points so they can be restored when you return with that same verified email. You do not receive another 100-point welcome grant.',
         'Returning creates a new profile. Deleted profile data and old private chats are not restored to the new account. At launch, your saved receipt lets you check deletion status while cleanup is pending and for 90 days after it finishes.',
       ] },
       { title: 'How long information stays', paragraphs: [
@@ -65,7 +65,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
         'At launch, we keep routine records of completed background jobs for 30 days to investigate failures. We are still confirming how long our providers keep their own logs and backups.',
       ] },
       { title: 'Testing and updates', paragraphs: [
-        'At launch, we check signup eligibility by sending a verification link to your @sfu.ca email address. Preview testing accepts other verified email addresses.',
+        'You can sign up with a personal email. To qualify for student benefits, confirm an @sfu.ca sign-in email or enter the code we send to your SFU mailbox.',
         'The final policy will identify the operator, contact details and effective date. Material changes will be explained. This page is a Preview draft.',
       ] },
     ],
@@ -76,11 +76,11 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
     sections: [
       { title: 'Using your account', paragraphs: [
         'Keep control of your account and provide accurate information. Do not impersonate students, misuse someone else’s information, or create accounts to evade restrictions or collect repeat welcome points.',
-        'At launch, you can join at any age with a verified @sfu.ca email address. Preview testing accepts other verified email addresses.',
+        'You can join at any age using your own email address. Verify an @sfu.ca email to write course reviews, view classmatesâ€™ shared profiles and qualify for student bonuses.',
       ] },
       { title: 'Requests and points', paragraphs: [
         'Describe the help, location, timing and offered points clearly. Offer only work you can carry out safely and honestly. Follow the acceptance, completion and cancellation steps. Do not mark unfinished work complete to transfer points.',
-        'Points support campus help. This version has no cash-purchase or cash-withdrawal feature. Each verified email receives 100 welcome points once. Deleting and recreating an account saves its remaining balance for a return with the same verified email; it does not create another bonus.',
+        'Points support campus help. This version has no cash-purchase or cash-withdrawal feature. An SFU-verified student can receive 100 welcome points once. An eligible invitation earns the referring student 50 points when the new student qualifies. Deleting and recreating an account saves its remaining balance for a return with the same verified email; it does not create another bonus.',
         'Resolve accepted work before deleting your account. Admin removal of an active request closes the assignment and releases reserved points without paying the helper. It does not reverse unrelated completed payments.',
       ] },
       { title: 'Course reviews', paragraphs: [

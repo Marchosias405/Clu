@@ -58,7 +58,7 @@ function service(supabase) {
 }
 async function account() {
   const supabase = client();
-  const email = 'reviews-api-' + crypto.randomUUID() + '@test.local';
+  const email = 'reviews-api-' + crypto.randomUUID() + '@sfu.ca';
   const password = crypto.randomBytes(24).toString('hex');
   attemptedEmails.push(email);
   const signup = await supabase.auth.signUp({ email, password });

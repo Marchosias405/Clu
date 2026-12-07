@@ -82,6 +82,7 @@ function harness(kind, { initialUser = A, initialRoute = B, dependencies = {} } 
     '../context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '@/context/ProfileContext': { useProfile: () => ({ profile: userId ? profile(userId) : null }) },
+    '@/context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: true, status: 'verified' }) },
     '../lib/messages': { openRequestConversation: open },
     '@/lib/messages': { startDirectConversation: open },
     '../lib/requestConversations': { loadRequestConversationAssignments: async (...args) => {

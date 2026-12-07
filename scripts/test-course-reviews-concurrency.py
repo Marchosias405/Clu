@@ -91,8 +91,8 @@ try:
     year = value("select y from generate_series(2100,2199) y where not exists "
                  "(select 1 from public.academic_terms where code=y::text||'-spring') limit 1")
     for user in users:
-        sql(f"insert into auth.users(id,email,email_confirmed_at) values('{user}',"
-            f"'{user}@course-reviews-race.test',now()); update public.profiles set "
+        sql(f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values('{user}',"
+            f"'course-review-race-{user}@sfu.ca',now(),jsonb_build_object('provider','email')); update public.profiles set "
             f"display_name='Review Race Fixture',onboarding_completed_at=now() where id='{user}';")
     sql(f"insert into public.academic_terms(id,code,display_name,year,season,starts_on,ends_on,status) "
         f"values('{term_id}','{year}-spring','Review race term',{year},'spring',current_date-30,current_date+30,'current'); "
@@ -200,7 +200,7 @@ finally:
         f"delete from public.courses where id='{course_id}'; "
         f"delete from public.academic_terms where id='{term_id}'; "
         "delete from points_private.starter_grant_claims where email_fingerprint in ("
-        + ','.join(f"points_private.email_fingerprint('{user}@course-reviews-race.test')" for user in users)
+        + ','.join(f"points_private.email_fingerprint('course-review-race-{user}@sfu.ca')" for user in users)
         + ');')
     if historical_term_id:
         sql(f"delete from public.academic_terms t where t.id='{historical_term_id}' and t.review_only "

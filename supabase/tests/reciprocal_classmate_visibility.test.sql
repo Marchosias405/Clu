@@ -12,8 +12,9 @@ begin
   perform set_config('request.jwt.claims', jsonb_build_object('sub', pg_temp.uid(n), 'session_id', pg_temp.uid(n + 100))::text, true);
 end;
 $$;
-insert into auth.users(id, email, email_confirmed_at)
-select pg_temp.uid(n), 'class-visibility-' || n || '@test.local', now() from generate_series(1, 4) n;
+insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data)
+select pg_temp.uid(n), 'class-visibility-' || n || case when n=3 then '@example.org' else '@sfu.ca' end,
+  now(), '{"provider":"email"}'::jsonb from generate_series(1, 4) n;
 update public.profiles set display_name = 'Visibility Tester', major = 'Physics', year_of_study = 2,
   campus_id = (select id from public.campuses where slug = 'burnaby'),
   is_discoverable = id in (pg_temp.uid(2), pg_temp.uid(4)), onboarding_completed_at = now()
@@ -33,6 +34,10 @@ insert into public.profile_social_links(profile_id, platform, value, is_visible)
 values (pg_temp.uid(2), 'instagram', 'visibility_fixture', true);
 insert into storage.objects(bucket_id, name, owner_id) values ('avatars', pg_temp.uid(2)::text || '/roster.jpg', pg_temp.uid(2)::text);
 update public.profiles set avatar_path = pg_temp.uid(2)::text || '/roster.jpg' where id = pg_temp.uid(2);
+create temp table classmate_dm(id uuid primary key);
+grant select, insert on classmate_dm to authenticated;
+create temp table classmate_request(id uuid primary key);
+grant select, insert on classmate_request to authenticated;
 
 select ok(not has_function_privilege('anon', 'public.get_course_classmates(uuid)', 'execute'), 'Anonymous users cannot read a class roster');
 set local role authenticated;
@@ -77,5 +82,38 @@ select is((select count(*) from public.get_course_classmates(pg_temp.uid(201))),
 select pg_temp.login(4);
 select throws_ok($$select * from public.get_course_classmates(pg_temp.uid(201))$$, 'P0001',
   'You must be enrolled in this course to view classmates.', 'A nonmember cannot browse even anonymous cards');
+select pg_temp.login(2);
+insert into classmate_request values (public.save_my_request(jsonb_build_object(
+  'category','delivery','title','Classmate contact fixture','description','Please help with this request.',
+  'campus_id',(select id from public.campuses where slug='burnaby'),'room_location','Library','points',10,
+  'deadline_at','2099-01-01T00:00:00Z','item_size','small','details','{"pickup_location":"Cafe","dropoff_location":"Library"}'::jsonb)));
+select pg_temp.login(3);
+update public.profiles set is_discoverable = true where id = auth.uid();
+select results_eq(
+  $$select display_name, major, year_of_study, interests, avatar_path, can_view_profile from public.get_course_classmates(pg_temp.uid(201))$$,
+  $$select 'Classmate'::text, 'Physics'::text, 2::smallint, array['Badminton','Coding'], null::text, false$$,
+  'A discoverable personal-email account gets only the academic and interest preview');
+select is((select count(*) from public.profiles where id=pg_temp.uid(2)), 0::bigint, 'Full profile requires SFU verification');
+select is((select count(*) from public.profile_social_links where profile_id=pg_temp.uid(2)), 0::bigint, 'Social links require SFU verification');
+select is((select count(*) from public.profile_interests where profile_id=pg_temp.uid(2)), 0::bigint, 'Raw peer interest rows require SFU verification');
+select is((select count(*) from storage.objects where bucket_id='avatars' and name=pg_temp.uid(2)::text || '/roster.jpg'), 0::bigint,
+  'The avatar path also requires verification');
+select is(public.get_request_contact((select id from classmate_request),pg_temp.uid(2)),
+  jsonb_build_object('profile_id',pg_temp.uid(2),'display_name','Visibility Tester','major','Physics','year_of_study',2,'campus_display_name',null),
+  'A personal-email viewer sees the request contact name, major and year');
+select is((public.get_profile_rating_summary(pg_temp.uid(2),(select id from classmate_request))->>'rating_count')::integer,0,
+  'The request contact reliability summary remains available');
+select throws_ok($$select public.start_direct_conversation(pg_temp.uid(4))$$, '42501', null, 'Personal-email viewers can initiate a DM only via an eligible relationship');
+insert into classmate_dm values (public.start_direct_conversation(pg_temp.uid(2)));
+select is(public.get_conversation_summary((select id from classmate_dm))->>'other_display_name', null,
+  'A personal-email viewer can open a classmate DM but the empty thread keeps the name private');
+select public.send_conversation_message((select id from classmate_dm), pg_temp.uid(301), 'Hello from class');
+select is(public.get_conversation_summary((select id from classmate_dm))->>'other_display_name', 'Visibility Tester',
+  'Sending a message reveals the classmate name');
+select is(public.get_conversation_summary((select id from classmate_dm))->>'can_open_peer_profile', 'false',
+  'A DM does not unlock the full profile');
+select pg_temp.login(2);
+select results_eq($$select profile_id, can_view_profile from public.get_course_classmates(pg_temp.uid(201))$$,
+  $$select pg_temp.uid(3), true$$, 'The verified classmate sees the personal-email student who chose to share');
 select * from finish();
 rollback;

@@ -5,9 +5,9 @@ SELECT no_plan();
 
 -- Authentication fixtures and every message, assignment and injected failure
 -- are rolled back. Public workflows establish all ordinary authorization.
-INSERT INTO auth.users(id,email,email_confirmed_at)
-SELECT ('a010a010-a010-4010-8010-'||lpad(i::text,12,'0'))::uuid,
- 'messages-'||i||'@test.local',now() FROM generate_series(1,10) i;
+INSERT INTO auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+SELECT '{"provider":"email"}'::jsonb, ('a010a010-a010-4010-8010-'||lpad(i::text,12,'0'))::uuid,
+ 'messages-'||i||'@sfu.ca',now() FROM generate_series(1,10) i;
 CREATE FUNCTION pg_temp.uid(i integer) RETURNS uuid LANGUAGE sql AS $$
  SELECT ('a010a010-a010-4010-8010-'||lpad(i::text,12,'0'))::uuid;
 $$;

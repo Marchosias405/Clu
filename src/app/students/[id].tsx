@@ -24,6 +24,7 @@ import { actionButton, actionButtonText } from "../../constants/actionStyles";
 
 import { useProfile } from "@/context/ProfileContext";
 import { useAuth } from "@/context/AuthContext";
+import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { startDirectConversation } from "@/lib/messages";
 import { getProfileAvatarSignedUrl } from "@/lib/avatars";
 import {
@@ -88,13 +89,17 @@ export default function StudentProfileScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { user } = useAuth();
   const { profile } = useProfile();
+  const { isVerified, status } = useSfuVerification();
   const routeId = typeof id === "string" ? id : "";
   const canReadProfile = !!user && (routeId.toLowerCase() === user.id.toLowerCase()
-    || (profile?.id === user.id && profile.isDiscoverable === true));
-  return <StudentProfileContent key={`${user?.id}:${routeId}:${canReadProfile}`} routeId={routeId} viewerId={user?.id} canReadProfile={canReadProfile} />;
+    || (isVerified && profile?.id === user.id && profile.isDiscoverable === true));
+  return <StudentProfileContent key={`${user?.id}:${routeId}:${canReadProfile}`} routeId={routeId} viewerId={user?.id} canReadProfile={canReadProfile} verificationStatus={status} />;
 }
 
-function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId: string; viewerId?: string; canReadProfile: boolean }) {
+function StudentProfileContent({ routeId, viewerId, canReadProfile, verificationStatus }: {
+  routeId: string; viewerId?: string; canReadProfile: boolean;
+  verificationStatus: ReturnType<typeof useSfuVerification>["status"];
+}) {
   const router = useRouter();
   const { profile: currentProfile } = useProfile();
   const admin = useDirectAdmin(viewerId ?? '');
@@ -311,7 +316,7 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
         }}><Text style={styles.reportButtonText}>Report student</Text></Pressable>
     ) : null;
 
-  if (isLoadingRealStudent) {
+  if (isLoadingRealStudent || (viewerId && isUuidRoute && !canReadProfile && verificationStatus === "loading")) {
     return (
       <View style={styles.safeArea}>
         {renderHeader()}
@@ -365,6 +370,8 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
     !canReadProfile || (!legacyStudent &&
     (!isUuidRoute || !realStudent || blockState?.interaction_blocked))
   ) {
+    const needsVerification = !!viewerId && isUuidRoute && !canReadProfile
+      && (verificationStatus === "unverified" || verificationStatus === "error");
     return (
       <View style={styles.safeArea}>
         {renderHeader()}
@@ -377,15 +384,19 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
           />
 
           <Text style={styles.notFoundTitle}>
-            {viewerProfile?.isDiscoverable === false && !canReadProfile ? "Your profile is hidden" : "Student not found"}
+            {needsVerification ? "Classmate preview" : viewerProfile?.isDiscoverable === false && !canReadProfile ? "Your profile is hidden" : "Student not found"}
           </Text>
 
           <Text style={styles.notFoundText}>
-            {viewerProfile?.isDiscoverable === false && !canReadProfile
+            {needsVerification ? "Verify an SFU email and share your profile to see full classmate profiles."
+              : viewerProfile?.isDiscoverable === false && !canReadProfile
               ? "You can see classmates’ interests, majors and years in your course roster."
               : "This student profile is unavailable."}
           </Text>
 
+          {needsVerification && <Pressable accessibilityRole="button" style={styles.reportButton} onPress={() => router.push("/profile/verify-sfu")}>
+            <Text style={styles.reportButtonText}>Check SFU verification</Text>
+          </Pressable>}
           <Pressable
             accessibilityRole="button"
             style={[styles.backToClassmatesButton, styles.fullWidthButton]}

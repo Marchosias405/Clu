@@ -1,6 +1,6 @@
 # Deploying main to Preview
 
-GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the three Edge Functions and checks the Auth and email callback endpoints. Open **Actions → Deploy Preview → Summary** for the install link and commit.
+GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the Edge Functions and checks the Auth and email callback endpoints. Open **Actions → Deploy Preview → Summary** for the install link and commit.
 
 ## Browser pilot
 
@@ -30,7 +30,8 @@ alias used in password-recovery emails.
 ## What gets released
 
 - Preview is pinned to `udbijakeasbvoycjyghe`. A dry run checks the migration history in an isolated work directory before requesting an APK. The deployment skips seed data and role imports. Ten historical retention and signup-policy migrations have separate rollout checkpoints. Their exact filenames are listed in [preview.cjs](../scripts/release/preview.cjs). Review the rollout and dry run before changing that list.
-- Functions are `account-deletion`, `android-push` and `email-verified`, using the JWT settings in `supabase/config.toml`. Existing schedules, dashboard Auth configuration, worker secrets and the separately hosted password-reset page have their own rollout procedures.
+- Functions are `account-deletion`, `android-push`, `email-verified` and `sfu-verification`, using the JWT settings in `supabase/config.toml`. Existing schedules, dashboard Auth configuration, worker secrets and the separately hosted password-reset page have their own rollout procedures.
+- For secondary SFU email verification, verify the `auth.joinclu.app` sending domain in Resend. Store a sending-only key scoped to that domain in the Supabase Edge Function secret `RESEND_API_KEY`. The function sends ten-minute codes from `verification@auth.joinclu.app`. Auth SMTP handles primary-email confirmation separately.
 - For password recovery, publish the account page before applying the [Preview reset email template](../supabase/templates/preview-recovery.html) under Authentication → Emails → Reset password. Use the subject **Your Clu password reset code**. The email contains a one-time code and a public page address. Supabase verifies the code when the recipient submits it with their account email.
 - If the run fails partway through, fix the cause and rerun the failed jobs while that commit is still current. Migration history preserves completed migrations. The APK step resumes the build ID saved by this workflow run. A missing receipt or an expired, failed, or canceled build requires a new submission. Functions can be deployed again. The install link is published in the run summary after the checks pass.
 

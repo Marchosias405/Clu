@@ -26,8 +26,8 @@ CREATE FUNCTION pg_temp.fixture(name text) RETURNS uuid LANGUAGE sql AS $$ SELEC
 CREATE FUNCTION pg_temp.block(peer integer,desired boolean,revision bigint) RETURNS jsonb LANGUAGE sql AS $$
   SELECT public.set_student_block(pg_temp.uid(peer),desired,revision);
 $$;
-INSERT INTO auth.users(id,email,email_confirmed_at)
-SELECT pg_temp.uid(i),'student-block-'||i||'@test.local',now() FROM generate_series(1,12)i;
+INSERT INTO auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+SELECT '{"provider":"email"}'::jsonb, pg_temp.uid(i),'student-block-'||i||'@sfu.ca',now() FROM generate_series(1,12)i;
 UPDATE public.profiles SET display_name='Block Tester',is_discoverable=true,onboarding_completed_at=now()
 WHERE id IN (SELECT pg_temp.uid(i) FROM generate_series(1,12)i);
 UPDATE public.profiles SET is_discoverable=false WHERE id=pg_temp.uid(4);

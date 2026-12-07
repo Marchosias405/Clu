@@ -46,6 +46,7 @@ function harness(file, options = {}) {
     replaceProfileSocialLinks: async (id, value) => { calls.push(['social', id, value]); },
   };
   const mocks = {
+    '@/lib/socialSignIn': { isSocialSignup: () => false },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/motion': require('./motion-test-mock.cjs'),
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },

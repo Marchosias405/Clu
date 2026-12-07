@@ -6,8 +6,8 @@ select no_plan();
 create function pg_temp.fixture_id(n integer) returns uuid language sql immutable as $$
   select ('d711dddd-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid;
 $$;
-insert into auth.users(id, email, email_confirmed_at)
-values (pg_temp.fixture_id(1), 'review-directory-fixture@sfu.ca', now());
+insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data)
+values (pg_temp.fixture_id(1), 'review-directory-fixture@example.org', now(), '{"provider":"email"}'::jsonb);
 update public.profiles set display_name = 'Directory tester', onboarding_completed_at = now()
 where id = pg_temp.fixture_id(1);
 insert into public.academic_terms(id, code, display_name, year, season, starts_on, ends_on, status) values
@@ -26,6 +26,7 @@ select ok(not has_function_privilege('anon','public.search_review_courses(text,t
 select ok(not has_function_privilege('anon','course_reviews_private.search_courses(text,text,integer)','EXECUTE'), 'Guest cannot call private search');
 set local role authenticated;
 select set_config('request.jwt.claim.sub',pg_temp.fixture_id(1)::text,true);
+select is(public.is_my_sfu_verified(), false, 'A personal-email account can browse the review directory');
 select is((select string_agg(course_code, ',' order by course_code) from public.search_review_courses('zzdir')),
           'ZZDIR 101,ZZDIR 102,ZZDIR 103', 'One result per code across terms and archive; only visible unlisted codes');
 select is((select title from public.search_review_courses(' ZzDiR101 ')), 'Latest offering name', 'Compact case-insensitive code uses latest title');

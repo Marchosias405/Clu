@@ -161,6 +161,7 @@ site_url = "http://127.0.0.1:3000"
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
 additional_redirect_urls = [
+  "clu://auth/social-callback", "http://127.0.0.1:3000/auth/social-callback",
   "https://127.0.0.1:3000",
   "clu://auth/callback", "campusclutch://auth/callback", "http://127.0.0.1:54731/reset-password.html",
   "http://127.0.0.1:54321/functions/v1/email-verified",
@@ -429,4 +430,8 @@ verify_jwt = false
 
 # Informational browser callback: no account data, credentials, or mutations.
 [functions.email-verified]
+verify_jwt = false
+
+# The worker validates the caller with Auth and checks its live database session.
+[functions.sfu-verification]
 verify_jwt = false

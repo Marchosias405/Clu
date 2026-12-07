@@ -1,48 +1,106 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-set search_path = public, extensions;
+set local search_path=public,extensions;
 select no_plan();
 
-create function pg_temp.signup(address text) returns void language sql as $$
-  insert into auth.users(id, email) values (gen_random_uuid(), address);
+create function pg_temp.uid(n integer) returns uuid language sql immutable as $$
+  select ('6cfd9531-48cc-4d8c-a29b-'||lpad(n::text,12,'0'))::uuid;
 $$;
-
-do $$
+create function pg_temp.login(n integer) returns void language plpgsql as $$
 begin
-  if not exists (select 1 from pg_roles where rolname='campusclutch_test_email_signup') then
-    create role campusclutch_test_email_signup nologin;
-  end if;
-end;
+  perform set_config('request.jwt.claim.sub',pg_temp.uid(n)::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.uid(n),'role','authenticated','session_id',pg_temp.uid(n+100))::text,true);
+end $$;
+create function pg_temp.balance(n integer) returns bigint language sql as $$
+  select balance from public.points_wallets where profile_id=pg_temp.uid(n);
 $$;
-select lives_ok($$select pg_temp.signup('eligibility-preview@example.test')$$, 'The test backend accepts fixture mailboxes');
--- Rename inside this transaction so the fixture policy still applies to other database sessions.
-alter role campusclutch_test_email_signup rename to campusclutch_inactive_fixture_policy;
-set local request.jwt.claims = '{"app_environment":"preview"}';
-select throws_ok($$select pg_temp.signup('eligibility-default@example.test')$$, '23514',
-  'Use your SFU email address ending in @sfu.ca.', 'The default requires SFU regardless of client claims');
+create function pg_temp.send_code(n integer,email text) returns text language sql as $$
+  select public.issue_sfu_verification(pg_temp.uid(n),pg_temp.uid(n+100),email);
+$$;
 
-select throws_ok(format('select pg_temp.signup(%L)', address), '23514',
-  'Use your SFU email address ending in @sfu.ca.', label)
-from (values ('a@notsfu.ca','Reject a lookalike domain'), ('a@cs.sfu.ca','Reject subdomains'),
-  ('a@sfu.ca.example.test','Reject longer domains'), ('a@@sfu.ca','Reject extra at signs'),
-  ('a b@sfu.ca','Reject embedded spaces'), (null,'Require an email for new identities')) as cases(address,label);
-select lives_ok($$select pg_temp.signup('eligibility_alias@SFU.CA')$$, 'Accept SFU mailbox aliases and domain case');
-select is((select email_confirmed_at from auth.users where email = 'eligibility_alias@SFU.CA'), null::timestamptz,
-  'Matching the domain does not confirm the mailbox');
-select lives_ok($$update auth.users set email=email, email_confirmed_at=now()
-  where email='eligibility-preview@example.test'$$, 'Existing test accounts can finish verification');
-select throws_ok($$update auth.users set email_change='changed@example.test' where email='eligibility_alias@SFU.CA'$$,
-  '23514','Use your SFU email address ending in @sfu.ca.', 'Block a non-SFU pending change');
-select throws_ok($$update auth.users set email='changed@example.test' where email='eligibility_alias@SFU.CA'$$,
-  '23514','Use your SFU email address ending in @sfu.ca.', 'Block a non-SFU committed change');
-select lives_ok($$update auth.users set email_change='eligibility-new@sfu.ca' where email='eligibility-preview@example.test'$$,
-  'Allow existing testers to request a change to SFU');
-select lives_ok($$update auth.users set email=email_change, email_change='' where email='eligibility-preview@example.test'$$,
-  'Allow completing the SFU change and clearing its pending value');
-select lives_ok($$update auth.users set email='deleted-eligibility', deleted_at=now() where email='eligibility-new@sfu.ca'$$,
-  'Allow soft deletion to anonymize the mailbox');
-select throws_ok($$update auth.users set deleted_at=null where email='deleted-eligibility'$$,
-  '23514','Use your SFU email address ending in @sfu.ca.', 'Recheck email when a deleted identity is restored');
+insert into auth.users(id,email,raw_app_meta_data,email_confirmed_at) values
+  (pg_temp.uid(1),'verification-inviter@sfu.ca','{"provider":"email"}',now()),
+  (pg_temp.uid(2),'verification-personal@example.test','{"provider":"email"}',now()),
+  (pg_temp.uid(3),'verification-provider@sfu.ca','{"provider":"google"}',now()),
+  (pg_temp.uid(4),'verification-foreign@example.test','{"provider":"facebook"}',now()),
+  (pg_temp.uid(5),'verification-pending@sfu.ca','{"provider":"email"}',null),
+  (pg_temp.uid(6),'verification-limit@example.test','{"provider":"email"}',now());
+insert into auth.sessions(id,user_id,created_at,updated_at)
+  select pg_temp.uid(n+100),pg_temp.uid(n),now(),now() from generate_series(1,6) n;
+select is(pg_temp.balance(1),100::bigint,'Confirmed SFU password signup receives 100');
+select is(pg_temp.balance(2),0::bigint,'Personal email signup succeeds with zero points');
+update auth.users set raw_user_meta_data='{"email_verified":true,"sfu_verified":true,"provider":"email"}' where id=pg_temp.uid(3);
+select is(pg_temp.balance(3),0::bigint,'Social provider email and editable metadata do not establish SFU membership');
+select is(pg_temp.balance(5),0::bigint,'An unconfirmed SFU email receives no points');
+select ok(not account_private.is_sfu_verified(pg_temp.uid(3)) and not account_private.is_sfu_verified(pg_temp.uid(5)), 'Campus access requires mailbox proof');
+select ok(not has_function_privilege('authenticated','public.issue_sfu_verification(uuid,uuid,text)','execute')
+  and not has_table_privilege('authenticated','account_private.sfu_challenges','select,update')
+  and not has_function_privilege('anon','public.confirm_my_sfu_email(text)','execute'), 'Only the delivery worker can obtain a code');
+select throws_ok($$select pg_temp.send_code(5,'verification-pending@sfu.ca')$$,'42501',null,'Issuance requires a verified and live login');
+select throws_ok($$select public.issue_sfu_verification(pg_temp.uid(4),pg_temp.uid(102),'verification-other@sfu.ca')$$,'42501',null,'A session cannot be borrowed from another user');
+select throws_ok(format('select pg_temp.send_code(2,%L)',address),'22023',null,'Reject ineligible address: '||coalesce(address,'NULL'))
+from (values ('a@notsfu.ca'),('a@cs.sfu.ca'),('a@sfu.ca.example.test'),('a@@sfu.ca'),('a b@sfu.ca'),(null)) c(address);
+set local role authenticated;
+select pg_temp.login(1);
+select set_config('test.invite_code',public.get_my_referral_code(),true);
+select pg_temp.login(3);
+select lives_ok($$select public.attach_my_oauth_referral(current_setting('test.invite_code'))$$,'Social onboarding captures a verified inviter');
+select lives_ok($$select public.attach_my_oauth_referral(current_setting('test.invite_code'))$$,'The same invitation can be retried');
+select throws_ok($$select public.get_my_referral_code()$$,'42501',null,'An unverified student cannot invite others');
+reset role;
+select is(pg_temp.balance(1),100::bigint,'Adding a referral during onboarding does not yet pay');
+set local role service_role;
+select set_config('test.valid_code',pg_temp.send_code(3,' Verification-Secondary@SFU.CA '),true);
+select ok(current_setting('test.valid_code') ~ '^[0-9A-F]{10}$','A ten-character code is issued to the delivery worker');
+select throws_ok($$select pg_temp.send_code(3,'verification-alt@sfu.ca')$$,'P0001',null,'A new request cannot bypass the per-user cooldown by switching addresses');
+reset role;
+set local role authenticated;
+select pg_temp.login(4);
+select is(public.confirm_my_sfu_email(current_setting('test.valid_code')),false,'A code from another user cannot link the mailbox');
+select pg_temp.login(3);
+select is(public.confirm_my_sfu_email('invalid'),false,'An incorrect code is rejected');
+select is(public.confirm_my_sfu_email(lower(current_setting('test.valid_code'))),true,'A matched challenge verifies only the signed-in student');
+select is(public.is_my_sfu_verified(),true,'The caller can read their own verified status');
+select is(public.confirm_my_sfu_email(current_setting('test.valid_code')),false,'A successful code is single use');
+reset role;
+select is(pg_temp.balance(3),100::bigint,'Verifying a secondary SFU mailbox credits the newcomer once');
+select is(pg_temp.balance(1),150::bigint,'The verified inviter is credited once');
+select is(pg_temp.send_code(4,'verification-secondary+student@sfu.ca'),null::text,'A plus tag on a claimed mailbox produces no second code');
+update auth.users set email='verification-provider-change@example.test' where id=pg_temp.uid(3);
+select ok(account_private.is_sfu_verified(pg_temp.uid(3)), 'Secondary proof remains valid after the login email changes');
+update auth.users set email='verification-inviter-change@example.test' where id=pg_temp.uid(1);
+select ok(not account_private.is_sfu_verified(pg_temp.uid(1)), 'Losing verified SFU login email revokes primary-email membership');
+select is(pg_temp.balance(1),150::bigint,'Changing the login email preserves the existing balance');
 
+select set_config('test.expiring',pg_temp.send_code(2,'verification-expiring@sfu.ca'),true);
+update account_private.sfu_challenges set expires_at=now()-interval '1 second' where profile_id=pg_temp.uid(2);
+set local role authenticated;
+select pg_temp.login(2);
+select is(public.confirm_my_sfu_email(current_setting('test.expiring')),false,'An expired code is rejected');
+reset role;
+select set_config('test.attempts',pg_temp.send_code(6,'verification-attempts@sfu.ca'),true);
+set local role authenticated;
+select pg_temp.login(6);
+select ok(not public.confirm_my_sfu_email('wrong-'||n),'A failed guess consumes attempt '||n) from generate_series(1,5) n;
+select is(public.confirm_my_sfu_email(current_setting('test.attempts')),false,'A code is locked after five incorrect entries');
+reset role;
+update account_private.sfu_code_requests set sent_at=now()-interval '15 minutes' where actor=pg_temp.uid(2);
+insert into account_private.sfu_code_requests(actor,mailbox,sent_at)
+  select pg_temp.uid(2),points_private.email_fingerprint('separate@sfu.ca'),now()-interval '20 minutes' from generate_series(1,4);
+select throws_ok($$select pg_temp.send_code(2,'verification-limit@sfu.ca')$$,'P0001',null,'Hourly requests per user are capped across mailboxes');
+update account_private.sfu_code_requests set sent_at=now()-interval '2 hours' where actor=pg_temp.uid(4);
+insert into account_private.sfu_code_requests(actor,mailbox,sent_at)
+  select pg_temp.uid(200+n),points_private.email_fingerprint('verification-mailbox-limit@sfu.ca'),now() from generate_series(1,5) n;
+select is(pg_temp.send_code(4,'verification-mailbox-limit@sfu.ca'),null::text,'Hourly requests per mailbox are capped across users');
+delete from auth.sessions where id=pg_temp.uid(106);
+select pg_temp.login(6);
+select throws_ok($$select public.confirm_my_sfu_email(current_setting('test.attempts'))$$,'42501',null,'A revoked session cannot confirm even an existing challenge');
+
+delete from auth.users where id=pg_temp.uid(3);
+update account_private.sfu_code_requests set sent_at=now()-interval '2 hours' where actor=pg_temp.uid(4);
+select set_config('test.reclaimed',pg_temp.send_code(4,'verification-secondary+another@sfu.ca'),true);
+select pg_temp.login(4);
+select ok(public.confirm_my_sfu_email(current_setting('test.reclaimed')),'The mailbox owner can verify a new account after deleting the old one');
+select is(pg_temp.balance(4),0::bigint,'The previously used mailbox cannot mint another welcome grant');
 select * from finish();
 rollback;

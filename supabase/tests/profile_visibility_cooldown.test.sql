@@ -14,8 +14,8 @@ begin
   )::text, true);
 end;
 $$;
-insert into auth.users(id, email, email_confirmed_at)
-select pg_temp.uid(n), 'visibility-cooldown-' || n || '@test.local', now() from generate_series(1, 2) n;
+insert into auth.users(raw_app_meta_data,id, email, email_confirmed_at)
+select '{"provider":"email"}'::jsonb, pg_temp.uid(n), 'visibility-cooldown-' || n || '@sfu.ca', now() from generate_series(1, 2) n;
 insert into auth.sessions(id, user_id, created_at)
 select pg_temp.uid(n + 100), pg_temp.uid(n), now() from generate_series(1, 2) n;
 -- Model an already-visible account at migration time, with no recorded opt-in.

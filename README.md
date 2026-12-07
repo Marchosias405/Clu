@@ -18,7 +18,8 @@ Screens show sample reviews, profiles and postings.
 ## Recent improvements
 
 - **Landing page.** Beside SFU’s Academic Quadrangle, Clu’s raccoon blinks and turns a book page. Further down, it lifts the 50-point referral banner. Both illustrations stay still when reduced motion is enabled. [See the mascots in action](https://clu.expo.app/)
-- **Points and referrals.** Open **Profile → Your points** for six months of dated transactions and a shareable invite. A verified student earns 50 points once a new student uses their invite and verifies their email. Re-registering the same verified email earns no second reward.
+- **Sign-in and student access.** Create an account with any email address, or use Google (including Gmail) or Facebook when enabled. Confirming an SFU sign-in email verifies student access automatically. Other users can open **Profile â†’ SFU email verification** to verify a second address while keeping their original sign-in. SFU verification unlocks writing course reviews and viewing a classmateâ€™s full profile when both students share theirs.
+- **Points and referrals.** SFU verification qualifies new students for the one-time 100-point welcome grant. Open **Profile → Your points** for six months of dated transactions and a shareable invite. An SFU-verified student earns 50 points once a new student uses their invite and verifies an SFU email. Re-registering the same verified email earns no second reward.
 - **Web and Android.** Desktop screens use the extra width across courses, requests, conversations, profiles, notifications and moderation. Shared links survive sign-in and Back works after a refresh. Each main tab has its own animated raccoon pose, with reduced-motion support.
 - **Privacy and release checks.** Classmate discovery respects reciprocal profile visibility. Preview builds are tied to the tested commit, public build settings are checked before bundling, and private account operations enforce account access on the server.
 
@@ -49,7 +50,7 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 ## 🚧 Remaining before launch
 
 - **Preview rollout.** The earlier Android, iPhone Safari and desktop checks passed on revision `b12aeaf`, including a background Android DM. The new invite and history flow passed a two-student browser test and the database suite passed 3,098 assertions locally. Physical-device confirmation of the new APK is pending. [Preview release workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) · [Release guide](docs/preview-deployment.md)
-- **Privacy and production readiness.** Retention holds and cleanup passed local tests, including preserving held evidence after account deletion. Deploy the schedules and deferred migrations, verify a hosted backup restore, enable SFU-only signup, and publish the operator name, privacy mailbox and final policies. Preview accepts other verified emails.
+- **Privacy and production readiness.** Retention holds and cleanup passed local tests, including preserving held evidence after account deletion. Deploy the schedules and deferred migrations, verify a hosted backup restore, configure the production sign-in providers and SFU verification mail delivery, and publish the operator name, privacy mailbox and final policies.
 - **Phases 16–17 · Store submission and operations (planned).** Finish production credentials and internal testing, submit the store listings and privacy disclosures, and set up crash monitoring, support and rollback procedures.
 
 ## 📱 Phone checks still open

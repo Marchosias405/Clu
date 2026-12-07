@@ -1,5 +1,6 @@
 import { AuthBrand, AuthPanel } from "@/components/AuthPanel";
 import LegalLinks from "@/components/LegalLinks";
+import SocialSignInButtons from "@/components/SocialSignInButtons";
 import { MotionPressable as Pressable } from '@/components/motion';
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -18,9 +19,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/context/AuthContext";
-import { env } from "@/lib/env";
-
-const requiresSfuEmail = env.appEnvironment === 'production';
 
 const COLORS = {
   primary: "#9B1C31",
@@ -57,7 +55,9 @@ export default function SignUpScreen() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [emailBusy, setIsSubmitting] = useState(false);
+  const [socialBusy, setSocialBusy] = useState(false);
+  const isSubmitting = emailBusy || socialBusy;
   const [isResending, setIsResending] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState<string | null>(
     params.verify === "1" ? (typeof params.email === "string" ? params.email.trim().toLowerCase() : "") : null
@@ -68,7 +68,7 @@ export default function SignUpScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleSignUp = async () => {
-    if (requestInFlight.current) return;
+    if (requestInFlight.current || socialBusy) return;
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!normalizedEmail || !password || !confirmPassword) {
@@ -76,8 +76,8 @@ export default function SignUpScreen() {
       return;
     }
 
-    if (requiresSfuEmail && !/^[^\s@]+@sfu\.ca$/.test(normalizedEmail)) {
-      setErrorMessage("Use your SFU email address ending in @sfu.ca.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setErrorMessage("Enter a valid email address.");
       return;
     }
 
@@ -323,18 +323,17 @@ export default function SignUpScreen() {
           </AuthBrand>
           <Text accessibilityRole="header" aria-level={1} style={styles.title}>Create your account</Text>
           <Text style={styles.subtitle}>
-            {requiresSfuEmail
-              ? "Use your @sfu.ca email so you can open the verification link."
-              : "Use an email address you can open to verify your account."}
+            Join with any email. Verify an SFU email to earn 100 points, write course reviews and see classmates’ full profiles when sharing yours.
           </Text>
 
-          <Text style={styles.label}>{requiresSfuEmail ? "SFU email address" : "Email address"}</Text>
+          <SocialSignInButtons signup disabled={isSubmitting} invite={referralCode} onBusy={setSocialBusy} onError={setErrorMessage} />
+          <Text style={styles.label}>Email address</Text>
           <TextInput
             style={styles.input}
-            accessibilityLabel={requiresSfuEmail ? "SFU email address" : "Email address"}
+            accessibilityLabel="Email address"
             value={email}
             onChangeText={setEmail}
-            placeholder={requiresSfuEmail ? "computingID@sfu.ca" : "student@example.com"}
+            placeholder="student@example.com"
             placeholderTextColor={COLORS.mutedText}
             autoCapitalize="none"
             autoCorrect={false}
@@ -351,7 +350,7 @@ export default function SignUpScreen() {
             value={referralCode} onChangeText={setReferralCode} autoCapitalize="characters"
             autoCorrect={false} editable={!isSubmitting} maxLength={32}
           />
-          {!!referralCode && <Text style={styles.accountGuidance}>Your friend earns 50 points when you verify a new account.</Text>}
+          {!!referralCode && <Text style={styles.accountGuidance}>Your SFU-verified friend earns 50 points when you verify your new account with an SFU email.</Text>}
 
           <Text style={[styles.label, styles.spacedLabel]}>Password</Text>
 
@@ -430,7 +429,7 @@ export default function SignUpScreen() {
             }}
             disabled={isSubmitting}
           >
-            {isSubmitting ? (
+            {emailBusy ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text style={styles.primaryButtonText}>Create Account</Text>

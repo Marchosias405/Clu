@@ -272,6 +272,7 @@ function rootProfile(profile, auth) {
     'react-native-safe-area-context': { SafeAreaProvider: 'SafeArea' },
     '@/context/AuthContext': { useAuth: () => auth, AuthProvider: 'Auth' },
     '@/context/ProfileContext': { useProfile: () => profile, ProfileProvider: 'Profile' },
+    '@/context/SfuVerificationContext': { SfuVerificationProvider: 'SfuVerificationProvider' },
     '@/context/RequestsContext': { RequestsProvider: 'Requests' },
     '@/context/NotificationsContext': { NotificationsProvider: 'Notifications' },
     '@/context/UnreadMessagesContext': { UnreadMessagesProvider: 'Unread' },

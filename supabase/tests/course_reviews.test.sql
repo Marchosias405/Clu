@@ -28,14 +28,14 @@ CREATE FUNCTION pg_temp.grade_count(grade text) RETURNS integer LANGUAGE sql AS 
   WHERE item->>'grade' = grade;
 $$;
 
-INSERT INTO auth.users (id, email, email_confirmed_at)
-SELECT pg_temp.uid(n), 'course-review-' || n || '@tests.local', now()
-FROM generate_series(1, 9) n;
-INSERT INTO auth.users (id, email, email_confirmed_at)
-SELECT pg_temp.uid(n), 'course-review-page-' || n || '@tests.local', now()
+INSERT INTO auth.users (id, email, email_confirmed_at, raw_app_meta_data)
+SELECT pg_temp.uid(n), 'course-review-' || n || CASE WHEN n=10 THEN '@example.org' ELSE '@sfu.ca' END, now(), '{"provider":"email"}'::jsonb
+FROM generate_series(1, 10) n;
+INSERT INTO auth.users (id, email, email_confirmed_at, raw_app_meta_data)
+SELECT pg_temp.uid(n), 'course-review-page-' || n || '@sfu.ca', now(), '{"provider":"email"}'::jsonb
 FROM generate_series(100, 154) n;
 UPDATE public.profiles SET display_name = 'Review Fixture Student', onboarding_completed_at = now()
-WHERE id IN (SELECT pg_temp.uid(n) FROM generate_series(1, 9) n)
+WHERE id IN (SELECT pg_temp.uid(n) FROM generate_series(1, 10) n)
    OR id IN (SELECT pg_temp.uid(n) FROM generate_series(100, 154) n);
 -- Existing profile trigger auto-completes any profile with a display name.
 UPDATE public.profiles SET display_name = NULL, onboarding_completed_at = NULL WHERE id = pg_temp.uid(7);
@@ -65,7 +65,8 @@ VALUES
   (pg_temp.uid(6), pg_temp.uid(203), 'completed'),
   (pg_temp.uid(7), pg_temp.uid(201), 'enrolled'),
   (pg_temp.uid(8), pg_temp.uid(201), 'enrolled'),
-  (pg_temp.uid(9), pg_temp.uid(201), 'enrolled');
+  (pg_temp.uid(9), pg_temp.uid(201), 'enrolled'),
+  (pg_temp.uid(10), pg_temp.uid(201), 'enrolled');
 INSERT INTO public.course_memberships (profile_id, course_id, status)
 SELECT pg_temp.uid(n), pg_temp.uid(205), 'enrolled' FROM generate_series(100,154) n;
 
@@ -127,6 +128,11 @@ INSERT INTO review_ids(name,id) VALUES ('alice-past',pg_temp.save_review(302,dif
 SELECT is(jsonb_array_length(pg_temp.summary()->'my_reviews'),2,'An author sees their reviews across semesters together');
 SELECT is((SELECT count(*) FROM public.list_course_reviews('REVIEW 101') WHERE is_mine),2::bigint,'Own reviews are marked without returning a profile ID');
 
+SELECT pg_temp.login(10);
+SELECT is((pg_temp.summary()->>'review_count')::integer,2,'Personal-email accounts can read the shared review summary');
+SELECT is((SELECT count(*) FROM public.list_course_reviews('REVIEW 101')),2::bigint,'Personal-email accounts can read review text');
+SELECT throws_ok($$SELECT pg_temp.save_review()$$,'42501','Verify an SFU email to write a course review.',
+  'Course enrollment with a personal email cannot authorize writing a review');
 SELECT pg_temp.login(2);
 INSERT INTO review_ids(name,id) VALUES ('bob-current',pg_temp.save_review(difficulty=>3,workload=>3,grade=>NULL,tags=>ARRAY['Practical skills']));
 SELECT is((pg_temp.summary()->>'review_count')::integer,3,'Reviews from different terms and campuses share one course total');
@@ -190,7 +196,12 @@ SELECT is(pg_temp.grade_count('C'),1,'Rejected writes preserve the saved grade')
 SELECT lives_ok($$SELECT pg_temp.save_review(comment=>repeat('x',2000),tips=>repeat('x',1000),instructor=>repeat('x',120),grade=>'C')$$,
   'Maximum valid text lengths are accepted');
 
+RESET ROLE;
+UPDATE auth.users SET email='bob-personal@example.org' WHERE id=pg_temp.uid(2);
+SET LOCAL ROLE authenticated;
 SELECT pg_temp.login(2);
+SELECT throws_ok($$SELECT pg_temp.save_review()$$,'42501','Verify an SFU email to write a course review.',
+  'An existing review cannot be edited after moving to an unverified email');
 SELECT is(public.delete_my_course_review((SELECT id FROM review_ids WHERE name='bob-current')),true,'An author can delete their own review');
 SELECT is(public.delete_my_course_review((SELECT id FROM review_ids WHERE name='bob-current')),false,'A repeated delete is harmless');
 SELECT is((pg_temp.summary()->>'review_count')::integer,2,'Delete updates the review total immediately');

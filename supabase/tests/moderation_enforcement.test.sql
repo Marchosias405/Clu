@@ -16,8 +16,8 @@ create function pg_temp.act(r integer,k text,op integer,v integer default 0,rv t
 $$;
 create temp table results(name text primary key,value jsonb);
 grant all on results to authenticated;
-insert into auth.users(id,email,email_confirmed_at)
-select pg_temp.uid(n),'enforcement-'||n||'@tests.local',now() from generate_series(1,6) n;
+insert into auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+select '{"provider":"email"}'::jsonb, pg_temp.uid(n),'enforcement-'||n||'@sfu.ca',now() from generate_series(1,6) n;
 update public.profiles set display_name='Enforcement fixture',onboarding_completed_at=now(),is_discoverable=true
 where id in (select pg_temp.uid(n) from generate_series(1,6) n);
 insert into auth.sessions(id,user_id,created_at,updated_at)

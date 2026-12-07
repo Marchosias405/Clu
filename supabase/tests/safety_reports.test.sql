@@ -25,8 +25,8 @@ EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE;
 END;
 $$;
 
-INSERT INTO auth.users (id, email, email_confirmed_at)
-SELECT pg_temp.uid(n), 'safety-report-' || n || '@tests.local', now()
+INSERT INTO auth.users (raw_app_meta_data,id, email, email_confirmed_at)
+SELECT '{"provider":"email"}'::jsonb, pg_temp.uid(n), 'safety-report-' || n || '@sfu.ca', now()
 FROM generate_series(1, 20) n;
 UPDATE public.profiles SET display_name = 'Safety Fixture Student', onboarding_completed_at = now(), is_discoverable = true
 WHERE id IN (SELECT pg_temp.uid(n) FROM generate_series(1,20) n);

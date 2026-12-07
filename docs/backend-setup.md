@@ -12,6 +12,8 @@ For the full architecture, see `docs/backend-plan.md`.
 
 The [Preview deployment guide](preview-deployment.md) covers the GitHub Actions release workflow and its setup.
 
+For Google and Facebook sign-in, follow the [provider setup and phone checks](social-sign-in.md).
+
 | Environment | Supabase backend | EAS environment |
 |---|---|---|
 | Local | Local Supabase through Docker | Local `.env.local` |

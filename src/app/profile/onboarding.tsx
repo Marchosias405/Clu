@@ -36,6 +36,7 @@ import {
 import InterestPicker from "@/components/InterestPicker";
 import { useInterestSelection } from "@/hooks/useInterestSelection";
 import { useAuth } from "@/context/AuthContext";
+import { attachSocialInvite, clearSocialInvite, getSocialInvite, isSocialSignup } from "@/lib/socialSignIn";
 
 const COLORS = {
   primary: "#9B1C31",
@@ -76,9 +77,21 @@ export default function ProfileOnboardingScreen() {
 }
 
 function ProfileForm() {
+  const { user } = useAuth();
+  const socialSignup = isSocialSignup(user);
+  const [invite, setInvite] = useState("");
+  const [inviteLoading, setInviteLoading] = useState(socialSignup);
   const insets = useSafeAreaInsets();
   const { profile, saveProfile } = useProfile();
   const profileId = profile?.id;
+  useEffect(() => {
+    if (!socialSignup || !profileId) return;
+    let active = true;
+    getSocialInvite(profileId).then(value => { if (active) setInvite(value); })
+      .catch(() => {})
+      .finally(() => { if (active) setInviteLoading(false); });
+    return () => { active = false; };
+  }, [profileId, socialSignup]);
   const [avatarSignedUrl, setAvatarSignedUrl] = useState<string | null>(null);
   const [selectedAvatar, setSelectedAvatar] =
     useState<ImagePicker.ImagePickerAsset | null>(null);
@@ -306,7 +319,7 @@ function ProfileForm() {
       return;
     }
 
-    if (isLoadingInterests || isLoadingSocialLinks) {
+    if (inviteLoading || isLoadingInterests || isLoadingSocialLinks) {
       setErrorMessage("Wait for your profile details to finish loading.");
       return;
     }
@@ -330,6 +343,7 @@ function ProfileForm() {
     try {
       // Save related profile data before saveProfile(). Completing the core
       // profile causes Stack.Protected to remove the onboarding route.
+      if (socialSignup && invite.trim()) await attachSocialInvite(invite);
       await replaceProfileInterests(profile.id, selectedInterestIds);
 
       await replaceProfileSocialLinks(profile.id, {
@@ -360,6 +374,7 @@ function ProfileForm() {
       });
 
       // At this point the new avatar path is confirmed in the profile row.
+      if (socialSignup) void clearSocialInvite(profile.id).catch(() => {});
       // Cleanup failure should not undo a successfully completed profile.
       if (
         uploadedAvatarPath &&
@@ -481,6 +496,14 @@ function ProfileForm() {
           </View>
           <Text style={[styles.label, { fontSize: 22, marginBottom: 8 }]}>The basics</Text>
           <Text style={[styles.helperText, { marginBottom: 18 }]}>Only your display name is required. Add what you’d like other students to know.</Text>
+          {socialSignup && <>
+            <Text style={styles.label}>Invite code (optional)</Text>
+            <TextInput accessibilityLabel="Invite code (optional)" style={styles.input}
+              placeholder="16-character code" placeholderTextColor={COLORS.mutedText}
+              value={invite} onChangeText={setInvite} maxLength={16} autoCorrect={false}
+              autoCapitalize="characters" editable={!isSubmitting && !inviteLoading} />
+            <Text style={[styles.helperText, { marginBottom: 16 }]}>Your SFU-verified friend earns 50 points when you verify your SFU email.</Text>
+          </>}
           <Text style={styles.label}>Display name *</Text>
 
           <TextInput

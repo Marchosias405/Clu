@@ -8,8 +8,8 @@ create function pg_temp.login(i integer,s integer default null) returns void lan
  perform set_config('request.jwt.claim.sub',pg_temp.uid(i)::text,true);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.uid(i),'role','authenticated','session_id',pg_temp.uid(coalesce(s,i+100)))::text,true);
 end $$;
-insert into auth.users(id,email,email_confirmed_at)
- select pg_temp.uid(i),'deletion-check-'||i||'@tests.local',now() from generate_series(1,7) i;
+insert into auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+ select '{"provider":"email"}'::jsonb, pg_temp.uid(i),'deletion-check-'||i||'@sfu.ca',now() from generate_series(1,7) i;
 update public.profiles set display_name='Deletion readiness fixture',onboarding_completed_at=now(),is_discoverable=true
  where id in(select pg_temp.uid(i) from generate_series(1,7) i);
 insert into auth.sessions(id,user_id,created_at,updated_at)

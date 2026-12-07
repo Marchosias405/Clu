@@ -1,5 +1,6 @@
 import { AuthBrand, AuthPanel } from "@/components/AuthPanel";
 import LegalLinks from "@/components/LegalLinks";
+import SocialSignInButtons from "@/components/SocialSignInButtons";
 import { MotionPressable as Pressable } from '@/components/motion';
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -39,12 +40,14 @@ export default function SignInScreen() {
   const [email, setEmail] = useState(typeof params.email === "string" ? params.email : "");
   const [password, setPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [emailBusy, setIsSubmitting] = useState(false);
+  const [socialBusy, setSocialBusy] = useState(false);
+  const isSubmitting = emailBusy || socialBusy;
   const submitInFlight = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleSignIn = async () => {
-    if (submitInFlight.current) return;
+    if (submitInFlight.current || socialBusy) return;
     const normalizedEmail = email.trim();
 
     if (!normalizedEmail || !password) {
@@ -107,6 +110,7 @@ export default function SignInScreen() {
           </Text>
 
           <View style={styles.form}>
+            <SocialSignInButtons disabled={isSubmitting} onBusy={setSocialBusy} onError={setErrorMessage} />
             <Text style={styles.label}>Email address</Text>
             <TextInput
               style={styles.input}
@@ -199,7 +203,7 @@ export default function SignInScreen() {
               }}
               disabled={isSubmitting}
             >
-              {isSubmitting ? (
+              {emailBusy ? (
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.primaryButtonText}>Sign In</Text>

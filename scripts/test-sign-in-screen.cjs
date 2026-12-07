@@ -43,6 +43,7 @@ function screen(params = {}) {
   };
   const mocks = {
     '@/components/AuthPanel': { AuthPanel: 'Fragment', AuthBrand: 'Fragment' },
+    '@/components/SocialSignInButtons': { __esModule: true, default: 'SocialSignInButtons' },
     '@/assets/images/splash-icon.png': 1,
     '@/components/motion': require('./motion-test-mock.cjs'),
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },

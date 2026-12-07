@@ -48,7 +48,7 @@ jobs:
         run: node --test scripts/test-public-client-security.cjs
 
       - name: Check Edge worker authentication and allowed origins
-        run: node --test scripts/test-edge-request-boundaries.mjs
+        run: node --test scripts/test-edge-request-boundaries.mjs scripts/test-sfu-verification-mail.mjs
 
       - name: Check server, browser and native auth initialization
         run: npm run test:auth-runtime
@@ -144,9 +144,6 @@ jobs:
       - name: Start local Auth, REST and Realtime with migrations and seed data
         run: ./node_modules/.bin/supabase start --exclude studio,meta,imgproxy,analytics,vector,edge-runtime
 
-      - name: Allow fixture email addresses in the local database
-        run: npm run db:local-test-emails
-
       - name: Run database tests
         run: ./node_modules/.bin/supabase test db --local
 
@@ -157,6 +154,11 @@ jobs:
 
       - name: Test the two-student workflow against local services
         run: npm run test:student-journey-local
+
+      - name: Test SFU mailbox verification and one-time rewards with local Auth
+        run: |
+          export CAMPUSCLUTCH_LOCAL_SERVICE_KEY=$(./node_modules/.bin/supabase status -o json | jq -er '.SERVICE_ROLE_KEY')
+          node scripts/test-sfu-verification-local.mjs
 
       - name: Test authenticated reporting retries and quota concurrency
         run: npm run test:safety-reports-local
@@ -225,7 +227,6 @@ jobs:
           PY
           ./node_modules/.bin/supabase stop
           ./node_modules/.bin/supabase start --exclude studio,meta,imgproxy,analytics,vector,edge-runtime
-          npm run db:local-test-emails
           key=$(./node_modules/.bin/supabase status -o json | jq -er '.PUBLISHABLE_KEY // .ANON_KEY')
           echo "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$key" >> "$GITHUB_ENV"
 

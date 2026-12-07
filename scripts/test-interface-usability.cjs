@@ -49,6 +49,7 @@ function harness(component = 'AccountAppeals', options = {}) {
       appeal: { status: 'upheld', explanation: 'My earlier explanation is still available here.', decision_reason: 'The warning remains because the review contained personal insults.', effect: 'The warning remains on your account.' } },
   ];
   const stubs = {
+    SfuVerificationContext: { useSfuVerification: () => ({ isVerified: true, status: 'verified' }) },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/motion': require('./motion-test-mock.cjs'),
     react,
@@ -155,11 +156,11 @@ async function main() {
   assert.equal(nodes(points.render()).find(node => node.type === 'LoadingNotice')?.props.label, 'Refreshing points');
   await points.settle();
   assert.match(points.content(), /80 available20Reserved100Total points/);
-  assert.doesNotMatch(points.content(), /Each verified email/);
-  points.press('How points work'); assert.match(points.content(), /Each verified email gets 100 welcome points once/);
+  assert.doesNotMatch(points.content(), /Verify your SFU email to earn/);
+  points.press('How points work'); assert.match(points.content(), /Verify your SFU email to earn 100 welcome points once/);
   assert.match(points.content(), /The helper is paid when the poster confirms completion/);
   assert.match(points.content(), /Reopening or cancelling releases reserved points/);
-  points.press('How points work'); assert.doesNotMatch(points.content(), /Each verified email/);
+  points.press('How points work'); assert.doesNotMatch(points.content(), /Verify your SFU email to earn/);
   console.log('PASS wallet amounts and history remain visible; help retains transfer and once-per-email rules');
   const returning = harness('PointsBalance', { restored: true }); await returning.settle();
   assert.match(returning.content(), /Restored balance/);

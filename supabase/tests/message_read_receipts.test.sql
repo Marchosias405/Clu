@@ -2,9 +2,9 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path=public,extensions;
 SELECT no_plan();
-INSERT INTO auth.users(id,email)
-SELECT ('e311e311-e311-4311-8311-'||lpad(i::text,12,'0'))::uuid,
-  'receipts-'||i||'@test.local' FROM generate_series(1,3) i;
+INSERT INTO auth.users(raw_app_meta_data,email_confirmed_at,id,email)
+SELECT '{"provider":"email"}'::jsonb, now(), ('e311e311-e311-4311-8311-'||lpad(i::text,12,'0'))::uuid,
+  'receipts-'||i||'@sfu.ca' FROM generate_series(1,3) i;
 CREATE FUNCTION pg_temp.uid(i integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
   SELECT ('e311e311-e311-4311-8311-'||lpad(i::text,12,'0'))::uuid;
 $$;

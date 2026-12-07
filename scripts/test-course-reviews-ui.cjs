@@ -34,7 +34,7 @@ function nodes(node, result = []) {
   if (Array.isArray(node)) { node.forEach(item => nodes(item, result)); return result; }
   result.push(node); nodes(node.props.children, result); return result;
 }
-function harness(adminAllowed = false) {
+function harness(adminAllowed = false, isVerified = true) {
   let slots = [], focusEffects = new Set(), normalEffects = new Set(), effectQueue = [];
   let cursor = 0, dirty = true, focused = true, tree, currentKey, userId = A, code = 'CMPT 120';
   let appState = 'active';
@@ -94,6 +94,7 @@ function harness(adminAllowed = false) {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
+    '@/context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified, status: isVerified ? 'verified' : 'unverified' }) },
     '@/lib/courseReviews': { getCourseReviewSummary: record(summaries), getCourseReviews: record(pages),
       saveCourseReview: record(saves), deleteCourseReview: record(deletes) },
     '@/types/courseReview': { COURSE_GRADES: grades, COURSE_REVIEW_TAGS: tags },
@@ -156,6 +157,19 @@ function fill(app) {
 let checks = 0;
 async function test(name, run) { await run(); checks += 1; console.log('PASS ' + name); }
 (async () => {
+  await test('unverified readers can browse and remove their own old review, and verify to write', async () => {
+    const app = harness(false, false); await app.settle();
+    app.summaries[0].resolve(summary({ myReviews: [review()] })); app.pages[0].resolve(page([review()])); await app.settle();
+    assert.match(app.content(), /Practice each week/);
+    assert.equal(app.exists('Write a review'), false);
+    assert.equal(app.exists('Edit your Fall 2026 review'), false);
+    app.press('Delete your Fall 2026 review');
+    assert.ok(app.exists('Delete review'));
+    app.press('Keep review');
+    app.press('Verify SFU email to write a review');
+    assert.deepEqual(app.navigation, ['/profile/verify-sfu']);
+    assert.equal(app.saves.length, 0);
+  });
   await test('admin can open review actions without revealing or reporting its author', async () => {
     const app = harness(true); await app.settle();
     app.summaries[0].resolve(summary()); app.pages[0].resolve(page([review({ isMine: false })])); await app.settle();

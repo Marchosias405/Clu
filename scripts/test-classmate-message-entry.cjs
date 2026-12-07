@@ -85,6 +85,7 @@ function harness(initial = {}) {
       useLocalSearchParams: () => ({ courseId: routeId }) },
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
+    '@/context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: state.isVerified !== false, status: state.isVerified === false ? 'unverified' : 'verified' }) },
     '@/context/ProfileContext': { useProfile: () => ({ profile: userId ? { id: state.profileId ?? userId, isDiscoverable: state.isDiscoverable,
       onboardingCompletedAt: state.completedProfile ? '2026-01-01T00:00:00Z' : null } : null }) },
     '@/lib/messages': { startDirectConversation: (...args) => { const operation = deferred(); opens.push({ args, ...operation }); return operation.promise; } },
@@ -133,8 +134,8 @@ function harness(initial = {}) {
 let checks = 0;
 const pass = name => { checks++; console.log('PASS ' + name); };
 (async () => {
-  for (const [isDiscoverable, canViewProfile] of [[false, true], [true, false]]) {
-    const app = harness({ isDiscoverable, rows: [classmate(B, { canViewProfile, avatarPath: 'private/face.jpg' })] });
+  for (const [isDiscoverable, canViewProfile, isVerified] of [[false, true, true], [true, false, true], [true, true, false]]) {
+    const app = harness({ isDiscoverable, isVerified, rows: [classmate(B, { canViewProfile, avatarPath: 'private/face.jpg' })] });
     await app.settle();
     for (const field of ['Computing', '2nd year', 'Music', 'Astronomy']) assert.ok(app.content().includes(field), field);
     assert.doesNotMatch(app.content(), /Student b|View Profile|Burnaby/);
@@ -146,7 +147,7 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     app.press('Message');
     assert.deepEqual(app.opens[0].args, [A, B]);
   }
-  pass('The viewer setting and roster permission independently mask identity and preserve anonymous messaging');
+  pass('Verification, viewer visibility and roster permission independently mask identity and preserve anonymous messaging');
   {
     const app = harness(); app.render();
     assert.equal(app.allNodes().find(node => node.type === 'LoadingSkeleton')?.props.variant, 'people');

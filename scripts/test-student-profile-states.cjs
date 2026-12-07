@@ -14,10 +14,11 @@ function deferred() {
   return { promise, resolve };
 }
 
-function screen({ initialUser, initialRoute, privateViewer = false, read = async () => student, interests = async () => [],
+function screen({ initialUser, initialRoute, privateViewer = false, isVerified = true, read = async () => student, interests = async () => [],
   social = async () => ({}), avatar = async () => null } = {}) {
   const reads = [], detailReads = [];
   const app = harness('student', { initialUser, initialRoute, dependencies: {
+    '@/context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified, status: isVerified ? 'verified' : 'unverified' }) },
     ...(privateViewer && { '@/context/ProfileContext': { useProfile: () => ({
       profile: { id: VIEWER, isDiscoverable: false, onboardingCompletedAt: '2026-09-01' },
     }) } }),
@@ -89,6 +90,19 @@ test('invalid routes, signed-out visits and inaccessible profiles cannot fetch p
     assert.deepEqual(app.reads, expectedReads);
     assert.deepEqual(app.detailReads, []);
   }
+});
+
+test('an unverified viewer can reach safety and verification from a shared profile link', async () => {
+  const app = screen({ isVerified: false });
+  await app.settle();
+  assert.deepEqual(app.reads, []);
+  assert.deepEqual(app.detailReads, []);
+  assert.match(app.content(), /Classmate preview/);
+  assert.doesNotMatch(app.content(), /Sam Lee|Computing|Social Profiles/);
+  assert.equal(app.images().length, 0);
+  assert.ok(app.button('Report student'));
+  app.press('Check SFU verification');
+  assert.deepEqual(app.navigation, ['/profile/verify-sfu']);
 });
 
 test('failed profile and detail reads show safe feedback, and Retry returns the profile', async () => {

@@ -130,7 +130,7 @@ jobs:
           cli=./node_modules/.bin/supabase
           test "$(cat "$RUNNER_TEMP/preview-db/supabase/.temp/project-ref")" = "$PREVIEW_REF"
           "$cli" db push --linked --include-all --yes --workdir "$RUNNER_TEMP/preview-db"
-          "$cli" functions deploy account-deletion android-push email-verified --use-api --project-ref "$PREVIEW_REF"
+          "$cli" functions deploy account-deletion android-push email-verified sfu-verification --use-api --project-ref "$PREVIEW_REF"
       - name: Verify Preview and publish the install link
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}

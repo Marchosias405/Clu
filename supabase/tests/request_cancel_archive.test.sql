@@ -4,9 +4,9 @@ SET search_path=public,extensions;
 SELECT no_plan();
 
 -- All accounts, wallet events, injected faults and request history roll back.
-INSERT INTO auth.users(id,email,email_confirmed_at)
-SELECT ('96969696-9696-4969-8969-'||lpad(i::text,12,'0'))::uuid,
- 'cancel-archive-'||i||'@test.local',now() FROM generate_series(1,6) i;
+INSERT INTO auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+SELECT '{"provider":"email"}'::jsonb, ('96969696-9696-4969-8969-'||lpad(i::text,12,'0'))::uuid,
+ 'cancel-archive-'||i||'@sfu.ca',now() FROM generate_series(1,6) i;
 CREATE FUNCTION pg_temp.uid(i integer) RETURNS uuid LANGUAGE sql AS $$
  SELECT ('96969696-9696-4969-8969-'||lpad(i::text,12,'0'))::uuid;
 $$;
