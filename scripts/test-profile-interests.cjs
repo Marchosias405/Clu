@@ -76,6 +76,7 @@ function harness(file, options = {}) {
   const cache = new Map();
   function load(filename) {
     if (cache.has(filename)) return cache.get(filename);
+    if (filename.endsWith('.png')) return filename;
     if (filename.endsWith('.json')) return JSON.parse(fs.readFileSync(filename, 'utf8'));
     const exports = {}; cache.set(filename, exports);
     const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS,

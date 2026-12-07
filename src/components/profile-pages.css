@@ -4,6 +4,7 @@
   position: relative;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 1rem;
   min-height: 3rem;
@@ -20,7 +21,7 @@
   border-radius: 0.75rem;
   background: #fbf8f8;
 }
-.clu-visibility-copy { display: grid; min-width: 0; gap: 0.2rem; }
+.clu-visibility-copy { display: grid; flex: 1 1 8.625rem; min-width: 0; gap: 0.2rem; }
 .clu-visibility-copy strong { font-size: 0.9375rem; line-height: 1.35; font-weight: 750; }
 .clu-visibility-copy > span { font-size: 0.8125rem; line-height: 1.4; color: #635c5c; }
 
@@ -39,37 +40,46 @@
   align-items: center;
   flex: none;
   box-sizing: border-box;
-  width: 2.75rem;
-  height: 1.625rem;
-  padding: 0.1875rem;
-  border: 1px solid #71676a;
+  min-width: 6.25rem;
+  margin-inline-start: auto;
+  padding: 0.125rem;
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: #71676a;
+  background: #62575a;
+  color: white;
   pointer-events: none;
 }
-.clu-visibility-track::before {
-  content: "";
-  height: 1rem;
-  width: 1rem;
+.clu-visibility-thumb {
+  display: block;
+  flex: none;
+  height: 2.375rem;
+  width: 2.375rem;
   border-radius: 50%;
-  background: white;
+  background: #fff1dc;
+  object-fit: contain;
+}
+.clu-visibility-state {
+  flex: 1;
+  padding-inline: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
 }
 .clu-visibility-setting > input:checked + .clu-visibility-track {
-  justify-content: flex-end;
-  background: #9b1c31;
-  border-color: #9b1c31;
+  flex-direction: row-reverse;
+  background: #90283d;
 }
 .clu-visibility-setting > input:disabled { cursor: default; }
-.clu-visibility-setting > input:disabled + .clu-visibility-track { opacity: 0.48; }
+.clu-visibility-setting > input:disabled + .clu-visibility-track { opacity: 0.78; }
 .clu-visibility-setting > input:focus-visible + .clu-visibility-track {
   outline: 3px solid #9b1c31;
   outline-offset: 3px;
 }
 @media (forced-colors: active) {
-  .clu-visibility-track { forced-color-adjust: none; border-color: ButtonText; background: Canvas; }
-  .clu-visibility-track::before { background: ButtonText; }
-  .clu-visibility-setting > input:checked + .clu-visibility-track { background: Highlight; border-color: Highlight; }
-  .clu-visibility-setting > input:checked + .clu-visibility-track::before { background: HighlightText; }
+  .clu-visibility-track { forced-color-adjust: none; border-color: ButtonText; color: ButtonText; background: Canvas; }
+  .clu-visibility-setting > input:checked + .clu-visibility-track { background: Highlight; color: HighlightText; border-color: Highlight; }
+  .clu-visibility-setting > input:disabled + .clu-visibility-track { opacity: 1; border-color: GrayText; }
   .clu-visibility-setting > input:focus-visible + .clu-visibility-track { outline-color: Highlight; }
 }
 
