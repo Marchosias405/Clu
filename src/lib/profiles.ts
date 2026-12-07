@@ -120,6 +120,22 @@ export async function getProfileById(
   return data ? mapProfile(data as ProfileRow) : null;
 }
 
+export async function getOwnProfileVisibility(profileId: string) {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("is_discoverable,profile_visibility_cooldowns(hide_available_at)")
+    .eq("id", profileId)
+    .single<{
+      is_discoverable: boolean;
+      profile_visibility_cooldowns: { hide_available_at: string } | null;
+    }>();
+  if (error) throw error;
+  return {
+    isDiscoverable: data.is_discoverable,
+    hideAvailableAt: data.profile_visibility_cooldowns?.hide_available_at ?? null,
+  };
+}
+
 export async function updateProfile(
   profileId: string,
   input: ProfileUpdateInput

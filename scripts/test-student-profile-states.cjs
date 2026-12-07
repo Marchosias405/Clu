@@ -73,7 +73,11 @@ test('a hidden viewer can report or block from a student link without reading an
   assert.equal(app.images().length, 0);
   assert.equal(app.elements().some(node => node.type === 'RatingSummary'), false);
   assert.equal(app.elements().find(node => node.type === 'BlockStudentControl').props.displayName, undefined);
-  assert.ok(app.button('Report student'));
+  const backStyle = Object.assign({}, ...[app.button('Go Back').props.style].flat());
+  const reportStyle = app.button('Report student').props.style;
+  assert.equal(backStyle.alignSelf, 'stretch');
+  assert.equal(backStyle.alignSelf, reportStyle.alignSelf);
+  assert.equal(backStyle.alignItems, 'center');
 });
 
 test('invalid routes, signed-out visits and inaccessible profiles cannot fetch private details or offer a chat', async () => {

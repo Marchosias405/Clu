@@ -20,6 +20,7 @@ export default function ProfileVisibilitySetting({
       </View>
       <Switch
         accessibilityLabel={label}
+        accessibilityHint={hint}
         style={styles.control}
         value={value}
         onValueChange={onValueChange}

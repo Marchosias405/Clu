@@ -30,6 +30,7 @@ import {
 } from "@/lib/profiles";
 import InterestPicker from "@/components/InterestPicker";
 import { useInterestSelection } from "@/hooks/useInterestSelection";
+import { useProfileVisibility } from "@/hooks/useProfileVisibility";
 import { useAuth } from "@/context/AuthContext";
 
 const COLORS = {
@@ -91,9 +92,7 @@ function ProfileForm() {
   const [yearOfStudy, setYearOfStudy] = useState<number | null>(
     profile?.yearOfStudy ?? null
   );
-  const [isDiscoverable, setIsDiscoverable] = useState(
-    profile?.isDiscoverable ?? false
-  );
+  const visibility = useProfileVisibility(profile);
 
   const { interests, selectedInterestIds, setSelectedInterestIds,
     isLoadingInterests, interestError, loadInterests } = useInterestSelection(profileId);
@@ -348,12 +347,13 @@ function ProfileForm() {
           avatarResult.oldAvatarCleanupFailed;
       }
 
-      await saveProfile({
+      const updated = await saveProfile({
         displayName: normalizedName,
         major: normalizedMajor || null,
         yearOfStudy,
-        isDiscoverable,
+        isDiscoverable: visibility.update,
       });
+      visibility.didSave(updated);
 
       setSelectedAvatar(null);
 
@@ -363,6 +363,7 @@ function ProfileForm() {
           : "Profile updated."
       );
     } catch (error) {
+      visibility.handleSaveError(error);
       setErrorMessage(getErrorMessage(error));
     } finally {
       saving.current = false;
@@ -676,10 +677,10 @@ function ProfileForm() {
           <ProfileVisibilitySetting
             boxed
             label="Show me to other students"
-            hint="When off, you’re hidden from class lists. You can still see classmates’ interests, major and year. Requests show names and reliability. Sending a direct message shares names in that chat."
-            value={isDiscoverable}
-            onValueChange={setIsDiscoverable}
-            disabled={isSubmitting}
+            hint={visibility.hint}
+            value={visibility.visible}
+            onValueChange={visibility.change}
+            disabled={isSubmitting || visibility.disabled}
           />
 
           {errorMessage ? (

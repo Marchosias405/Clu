@@ -17,8 +17,10 @@ const pass = label => { ++checks; console.log('PASS ' + label); };
 
 function harness(file, options = {}) {
   let slots = [], cursor = 0, dirty = true, effects = [], tree, props = options.props ?? {};
-  const state = { id: 'account-a', saved: [all.find(item => item.slug === 'coding')], failSave: false, ...options.state };
-  let profile = { id: state.id, displayName: 'Alex', major: 'Computing', yearOfStudy: 2, isDiscoverable: true, avatarPath: null };
+  const state = { id: 'account-a', saved: [all.find(item => item.slug === 'coding')], failSave: false,
+    hideAvailableAt: null, ...options.state };
+  let profile = { id: state.id, displayName: 'Alex', major: 'Computing', yearOfStudy: 2, isDiscoverable: true,
+    avatarPath: null, updatedAt: '2026-01-01T00:00:00Z', ...options.profile };
   const calls = [], interestQueue = [], savedQueue = [];
   const equal = (a, b) => a?.length === b?.length && a.every((item, i) => Object.is(item, b[i]));
   const react = {
@@ -34,9 +36,14 @@ function harness(file, options = {}) {
   const api = {
     getInterests: async () => interestQueue.length ? interestQueue.shift().promise : all,
     getProfileInterests: async id => { calls.push(['load', id]); return savedQueue.length ? savedQueue.shift().promise : state.saved; },
+    getOwnProfileVisibility: async id => {
+      assert.equal(id, profile.id);
+      calls.push(['visibility', id]);
+      return { isDiscoverable: profile.isDiscoverable, hideAvailableAt: state.hideAvailableAt };
+    },
     getProfileSocialLinks: async () => ({}),
     replaceProfileInterests: async (id, ids) => { calls.push(['save', id, [...ids]]); if (state.failSave) throw Error('Offline. Try again.'); state.saved = all.filter(item => ids.includes(item.id)); },
-    replaceProfileSocialLinks: async () => {},
+    replaceProfileSocialLinks: async (id, value) => { calls.push(['social', id, value]); },
   };
   const mocks = {
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
@@ -44,7 +51,8 @@ function harness(file, options = {}) {
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' },
     react,
-    'react-native': { ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', Text: 'Text', View: 'View', TextInput: 'TextInput',
+    'react-native': { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+      ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', Text: 'Text', View: 'View', TextInput: 'TextInput',
       ScrollView: 'ScrollView', Switch: 'Switch', KeyboardAvoidingView: 'KeyboardAvoidingView', Platform: { OS: 'android' }, StyleSheet: { create: value => value } },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-image': { Image: 'Image' }, 'expo-image-picker': {},
@@ -53,7 +61,14 @@ function harness(file, options = {}) {
     '@/context/AccountDeletionProvider': { DeleteAccountButton: 'DeleteAccountButton' },
     '@/context/AuthContext': { useAuth: () => ({ user: { id: state.id } }) },
     '@/context/ProfileContext': { useProfile: () => ({ profile, saveProfile: async value => {
-      calls.push(['profile', value]); profile = { ...profile, ...value }; dirty = true;
+      calls.push(['profile', value]);
+      if (value.isDiscoverable !== undefined && value.isDiscoverable !== profile.isDiscoverable) {
+        state.hideAvailableAt = value.isDiscoverable ? new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString() : null;
+      }
+      profile = { ...profile, ...value, isDiscoverable: value.isDiscoverable ?? profile.isDiscoverable,
+        updatedAt: new Date().toISOString() };
+      dirty = true;
+      return profile;
     } }) },
     '@/lib/profiles': api, '@/lib/avatars': { getProfileAvatarSignedUrl: async () => null },
     '@/components/ScreenHeader': { __esModule: true, default: 'ScreenHeader' },
@@ -65,7 +80,8 @@ function harness(file, options = {}) {
     const exports = {}; cache.set(filename, exports);
     const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
-    vm.runInNewContext(source, { exports, require(name) {
+    vm.runInNewContext(source, { exports, Date, clearTimeout,
+      setTimeout: (callback, delay) => setTimeout(callback, delay).unref(), require(name) {
       if (name in mocks) return mocks[name];
       let target = name.startsWith('@/') ? path.join(root, 'src', name.slice(2)) : path.resolve(path.dirname(filename), name);
       if (!fs.existsSync(target)) target += fs.existsSync(target + '.tsx') ? '.tsx' : '.ts';
@@ -95,6 +111,25 @@ function harness(file, options = {}) {
     cleanup: () => slots.forEach(slot => slot?.cleanup?.()),
     switchId: id => { state.id = id; dirty = true; render(); },
   };
+}
+
+async function visibilityForm(file, isDiscoverable, hideAvailableAt = null) {
+  const form = harness(`src/app/profile/${file}.tsx`, { form: true, profile: { isDiscoverable }, state: { hideAvailableAt } });
+  await form.settle();
+  form.changeInput('Alex Rivera', 'Alex');
+  const setting = (label = 'Show me to other students') => form.find(node => node.props.label === label).props;
+  function toggle(label) {
+    const control = setting(label);
+    assert.equal(control.disabled, false, control.label);
+    control.onValueChange(!control.value);
+    form.render();
+  }
+  async function submit() {
+    form.press(file === 'settings' ? 'Save Changes' : 'Continue');
+    await form.settle();
+    return form.calls.filter(call => call[0] === 'profile').at(-1)[1];
+  }
+  return { form, setting, toggle, submit };
 }
 
 (async () => {
@@ -178,6 +213,52 @@ function harness(file, options = {}) {
     assert.equal(form.calls.filter(call => call[0] === 'load').length, 1, 'saving core profile must not reload and erase unsaved interest edits');
     pass(`${file}: repeated taps share one save; offline failure preserves choices and successful retry persists interests`);
     form.cleanup();
+
+    const hidden = await visibilityForm(file, false);
+    assert.equal(hidden.setting().value, false);
+    assert.match(hidden.setting().hint, /(?:four|4) hours/i);
+    hidden.toggle();
+    assert.equal(hidden.setting().value, true);
+    assert.match(hidden.setting().hint, /(?:four|4) hours/i);
+    hidden.toggle();
+    assert.equal(hidden.setting().value, false);
+    assert.equal(hidden.form.calls.some(call => call[0] === 'profile'), false);
+    hidden.toggle();
+    const initialReads = hidden.form.calls.filter(call => call[0] === 'visibility').length;
+    assert.equal((await hidden.submit()).isDiscoverable, true);
+    if (file === 'settings') {
+      assert.ok(hidden.form.calls.filter(call => call[0] === 'visibility').length > initialReads);
+      assert.equal(hidden.setting().value, true);
+      assert.equal(hidden.setting().disabled, true);
+      assert.match(hidden.setting().hint, /hide it after/i);
+    }
+    hidden.form.cleanup();
+    pass(`${file}: shows the four-hour condition before opt-in and permits undo until sharing is saved`);
+
+    const locked = await visibilityForm(file, true, new Date(Date.now() + 3600000).toISOString());
+    assert.equal(locked.setting().value, true);
+    assert.equal(locked.setting().disabled, true);
+    assert.match(locked.setting().hint, /hide it after/i);
+    locked.form.changeInput('Instagram username', 'alex.student');
+    locked.form.changeInput('LinkedIn URL', 'https://www.linkedin.com/in/alex-student');
+    locked.toggle('Show my LinkedIn');
+    locked.toggle('Show my Instagram');
+    locked.form.changeInput('Alex Rivera', 'Alex Rivera');
+    const unrelated = await locked.submit();
+    assert.equal(unrelated.isDiscoverable, undefined);
+    assert.equal(unrelated.displayName, 'Alex Rivera');
+    const social = locked.form.calls.find(call => call[0] === 'social')[2];
+    assert.equal(social.linkedinVisible, true);
+    assert.equal(social.instagramVisible, true);
+    locked.form.cleanup();
+    pass(`${file}: a persisted hold disables only overall visibility and unrelated edits save without a visibility update`);
+
+    const expired = await visibilityForm(file, true, new Date(Date.now() - 60000).toISOString());
+    assert.equal(expired.setting().value, true);
+    expired.toggle();
+    assert.equal((await expired.submit()).isDiscoverable, false);
+    expired.form.cleanup();
+    pass(`${file}: a previously visible student can hide after the saved deadline`);
   }
   console.log(`Profile interests: ${checks} groups passed.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

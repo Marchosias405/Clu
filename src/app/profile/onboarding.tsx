@@ -1,5 +1,6 @@
 import ProfileRegion from "@/components/ProfileRegion";
 import ProfileVisibilitySetting from "@/components/ProfileVisibilitySetting";
+import { useProfileVisibility } from "@/hooks/useProfileVisibility";
 import LegalLinks from "@/components/LegalLinks";
 import { MotionPressable as Pressable } from '@/components/motion';
 import { DeleteAccountButton } from "@/context/AccountDeletionProvider";
@@ -89,7 +90,7 @@ function ProfileForm() {
   const [displayName, setDisplayName] = useState("");
   const [major, setMajor] = useState("");
   const [yearOfStudy, setYearOfStudy] = useState<number | null>(null);
-  const [isDiscoverable, setIsDiscoverable] = useState(false);
+  const visibility = useProfileVisibility(profile);
 
   const { interests, selectedInterestIds, setSelectedInterestIds,
     isLoadingInterests, interestError, loadInterests } = useInterestSelection(profileId);
@@ -355,7 +356,7 @@ function ProfileForm() {
         major: normalizedMajor || null,
         yearOfStudy,
         avatarPath: uploadedAvatarPath ?? oldAvatarPath,
-        isDiscoverable,
+        isDiscoverable: visibility.update,
       });
 
       // At this point the new avatar path is confirmed in the profile row.
@@ -373,6 +374,7 @@ function ProfileForm() {
         }
       }
     } catch (error) {
+      visibility.handleSaveError(error);
       // If the new upload was created but the final profile update failed,
       // remove the orphan and preserve the previous avatar.
       if (uploadedAvatarPath) {
@@ -699,10 +701,10 @@ function ProfileForm() {
           <ProfileVisibilitySetting
             boxed
             label="Show me to other students"
-            hint="When off, you’re hidden from class lists. You can still see classmates’ interests, major and year. Requests show names and reliability. Sending a direct message shares names in that chat."
-            value={isDiscoverable}
-            onValueChange={setIsDiscoverable}
-            disabled={isSubmitting}
+            hint={visibility.hint}
+            value={visibility.visible}
+            onValueChange={visibility.change}
+            disabled={isSubmitting || visibility.disabled}
           />
 
           {errorMessage ? (

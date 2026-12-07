@@ -282,6 +282,7 @@ SELECT pg_temp.login(5);
 SELECT throws_ok($$SELECT public.open_request_conversation(pg_temp.fixture('request'),1)$$,'42501',NULL,'Poster cannot create a participant relationship before acceptance');
 SELECT public.decide_request_offer_for_round(pg_temp.fixture('old-offer'),'accepted',1,10);
 RESET ROLE;
+UPDATE public.profile_visibility_cooldowns SET hide_available_at=clock_timestamp() WHERE profile_id IN (pg_temp.uid(5),pg_temp.uid(6));
 UPDATE public.profiles SET is_discoverable=false WHERE id IN (pg_temp.uid(5),pg_temp.uid(6));
 INSERT INTO snapshots VALUES('assignment-before-message',jsonb_build_object(
  'request',(SELECT to_jsonb(r) FROM public.requests r WHERE id=pg_temp.fixture('request')),

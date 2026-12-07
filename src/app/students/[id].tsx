@@ -388,7 +388,7 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
 
           <Pressable
             accessibilityRole="button"
-            style={styles.backToClassmatesButton}
+            style={[styles.backToClassmatesButton, styles.fullWidthButton]}
             onPress={handleBack}
           >
             <Text style={styles.backToClassmatesText}>
@@ -1049,6 +1049,11 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 10,
     backgroundColor: COLORS.primary,
+  },
+
+  fullWidthButton: {
+    alignSelf: "stretch",
+    alignItems: "center",
   },
 
   backToClassmatesText: {

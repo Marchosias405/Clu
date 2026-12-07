@@ -61,6 +61,9 @@ select is((select count(*) from public.profiles where id = pg_temp.uid(2)), 1::b
 select is((select count(*) from public.profile_social_links where profile_id = pg_temp.uid(2)), 1::bigint, 'Visible peers can read shared social links');
 select is((select count(*) from storage.objects where bucket_id = 'avatars' and name = pg_temp.uid(2)::text || '/roster.jpg'), 1::bigint,
   'Visible peers can request the approved profile photo');
+reset role;
+update public.profile_visibility_cooldowns set hide_available_at = clock_timestamp() where profile_id = pg_temp.uid(1);
+set local role authenticated;
 update public.profiles set is_discoverable = false where id = auth.uid();
 select is((select count(*) from public.profiles where id = pg_temp.uid(2)), 0::bigint, 'Opting out immediately restricts the old profile URL again');
 select public.set_student_block(pg_temp.uid(2), true, 0);
