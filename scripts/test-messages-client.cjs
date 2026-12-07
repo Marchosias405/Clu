@@ -83,13 +83,14 @@ const codeIs = code => error => error.code === code;
 
 (async () => {
   await test('direct block flags survive summary and inbox parsing, malformed states fail closed', async () => {
-    const { api, state } = client(summary({ interaction_blocked: true, blocked_by_me: true, can_open_peer_profile: false }));
+    const { api, state } = client(summary({ interaction_blocked: true, blocked_by_me: true, can_open_peer_profile: false, is_request_chat: true }));
     const direct = await api.loadConversationSummary(A, CHAT);
     assert.equal(direct.interaction_blocked, true);
     assert.equal(direct.can_open_peer_profile, false);
+    assert.equal(direct.is_request_chat, true);
     state.response = [summary({ interaction_blocked: true, blocked_by_me: false })];
     assert.equal((await api.loadConversationPage(A)).items[0].interaction_blocked, true);
-    for (const flags of [{ interaction_blocked: 'true' }, { blocked_by_me: null }, { blocked_by_me: true }, { interaction_blocked: false, blocked_by_me: true }, { can_open_peer_profile: 'true' }]) {
+    for (const flags of [{ interaction_blocked: 'true' }, { blocked_by_me: null }, { blocked_by_me: true }, { interaction_blocked: false, blocked_by_me: true }, { can_open_peer_profile: 'true' }, { is_request_chat: 'true' }]) {
       state.response = summary(flags);
       await assert.rejects(api.loadConversationSummary(A, CHAT), codeIs('INVALID_RESPONSE'));
     }

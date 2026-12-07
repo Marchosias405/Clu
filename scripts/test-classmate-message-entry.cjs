@@ -142,12 +142,19 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(app.allNodes().some(node => node.props.accessibilityLabel?.includes('Student b')), false);
     assert.equal(app.calls.some(call => call[0] === 'avatar'), false);
     assert.equal(app.allNodes().some(node => node.type === 'Image'), false);
-    assert.equal(app.button('Message').props.accessibilityLabel, 'Message classmate');
     assert.ok(app.button('Safety options'));
-    app.press('Message');
-    assert.deepEqual(app.opens[0].args, [A, B]);
+    if (isVerified) {
+      assert.equal(app.button('Message').props.accessibilityLabel, 'Message classmate');
+      app.press('Message');
+      assert.deepEqual(app.opens[0].args, [A, B]);
+    } else {
+      assert.equal(app.allNodes().some(node => node.props.accessibilityLabel === 'Message classmate'), false);
+      app.press('Check SFU verification');
+      assert.equal(app.navigation[0], '/profile/verify-sfu');
+      assert.equal(app.opens.length, 0);
+    }
   }
-  pass('Verification, viewer visibility and roster permission independently mask identity and preserve anonymous messaging');
+  pass('A hidden verified classmate can send, and an unverified classmate gets a verification action');
   {
     const app = harness(); app.render();
     assert.equal(app.allNodes().find(node => node.type === 'LoadingSkeleton')?.props.variant, 'people');

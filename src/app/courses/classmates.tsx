@@ -120,7 +120,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
 }) {
   const router = useRouter();
   const { profile } = useProfile();
-  const canMessage = !!viewerId && profile?.id === viewerId && !!profile?.onboardingCompletedAt;
+  const canMessage = verificationStatus === "verified" && !!viewerId && profile?.id === viewerId && !!profile?.onboardingCompletedAt;
   const focused = useRef(false);
   const foreground = useRef(AppState.currentState === "active");
   const focusEpoch = useRef(0);
@@ -391,7 +391,9 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
             <Text style={[styles.subtitle, { marginBottom: 16 }]}>Sorted by shared interests</Text>
             {verificationStatus !== "loading" && (!showProfiles || visibleClassmates.some(item => !item.canViewProfile)) && (
               <View style={styles.privacyNote}>
-                <Text style={styles.privacyText}>{verificationStatus === "verified" ? "Your profile is hidden." : "Full profiles are available when you verify an SFU email and share your own profile."} You can see classmates’ interests, majors and years. Sending a direct message shares your names with each other.</Text>
+                <Text style={styles.privacyText}>{verificationStatus === "verified"
+                  ? "Your profile is hidden. You can see classmates’ interests, majors and years. Sending a direct message shares your names with each other."
+                  : "You can see classmates’ interests, majors and years. Verify your SFU email to message classmates. Sharing your profile after verification also lets you see full profiles of classmates who share theirs."}</Text>
                 <Pressable accessibilityRole="button" onPress={() => router.push(verificationStatus === "verified" ? "/profile/settings" : "/profile/verify-sfu")} style={styles.visibilityLink}>
                   <Text style={styles.visibilityLinkText}>{verificationStatus === "verified" ? "Edit profile visibility" : "Check SFU verification"}</Text>
                 </Pressable>
@@ -618,7 +620,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                             </Text>
                           </Pressable>
 
-                          {item.profileId.toLowerCase() !== viewerId?.toLowerCase() && <>
+                          {verificationStatus === "verified" && item.profileId.toLowerCase() !== viewerId?.toLowerCase() && <>
                           <View
                             style={
                               styles.actionDivider

@@ -77,7 +77,7 @@ SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'other_profil
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'other_display_name','Message Tester 2','Summary exposes counterpart display name');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'can_open_peer_profile','true','Two discoverable peers can open each other’s profiles');
 SELECT is((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(public.get_conversation_summary(pg_temp.fixture('ab'))) k),
- ARRAY['blocked_by_me','can_open_peer_profile','created_at','id','interaction_blocked','last_activity_at','last_message_at','last_message_body','last_message_sequence','last_read_sequence','other_display_name','other_profile_deleted','other_profile_id','status','type','unread_count']::text[],
+ ARRAY['blocked_by_me','can_open_peer_profile','created_at','id','interaction_blocked','is_request_chat','last_activity_at','last_message_at','last_message_body','last_message_sequence','last_read_sequence','other_display_name','other_profile_deleted','other_profile_id','status','type','unread_count']::text[],
  'Summary exposes the approved fields without peer read cursor, email or account metadata');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'type','direct','New conversation is direct');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'status','active','New conversation is active');
@@ -292,6 +292,7 @@ INSERT INTO snapshots VALUES('assignment-before-message',jsonb_build_object(
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.login(5);
 INSERT INTO fixtures VALUES('request-round1',public.open_request_conversation(pg_temp.fixture('request'),1));
+SELECT is(public.get_conversation_summary(pg_temp.fixture('request-round1'))->>'is_request_chat','true','The accepted assignment opens a request chat');
 SELECT pg_temp.login(4);
 SELECT is(public.open_request_conversation(pg_temp.fixture('request'),1),pg_temp.fixture('request-round1'),'Both assignment participants reuse one authorized request conversation');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('request-round1'))->>'other_profile_id',pg_temp.uid(5)::text,'Accepted assignment permits private counterpart summary');

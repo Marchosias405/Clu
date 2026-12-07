@@ -222,6 +222,10 @@ function harness(initialMessages = [message(1)], options = {}) {
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../components/BlockStudentControl': { default: 'BlockStudentControl', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: A } }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({
+      status: options.verification ?? 'verified', isVerified: (options.verification ?? 'verified') === 'verified',
+      refresh() {},
+    }) },
     '../../context/ProfileContext': { useProfile: () => ({ profile: { isDiscoverable: true } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ refreshUnread, subscribeMessages: () => () => {} }) },
     '../../lib/env': { env: { supabaseUrl: 'http://localhost:54321' } },
@@ -533,6 +537,26 @@ test('private chats explain first-contact identity and keep safety options avail
   assert.equal(control.props.profileId, B);
   assert.equal(control.props.userId, A);
   assert.equal(app.navigation.length, 0);
+});
+
+test('unverified classmates retain history and safety but cannot compose or retry a course DM', () => {
+  const app = harness([message(1)], { verification: 'unverified' });
+  app.patchState({ pending: { body: 'Saved reply' } });
+  const controls = nodes(app.tree());
+  assert.equal(app.flatList().props.data.length, 1);
+  assert.ok(controls.some(node => node.props.accessibilityLabel === 'Conversation safety options'));
+  assert.equal(controls.some(node => node.type === 'TextInput' || node.props.accessibilityLabel === 'Retry saved message'), false);
+  controls.find(node => node.type === 'Pressable' && textOf(node).includes('Verify your SFU email')).props.onPress();
+  assert.equal(app.navigation[0], '/profile/verify-sfu');
+});
+
+test('an unverified participant can send from a request conversation in Messages', () => {
+  const app = harness([message(1)], { verification: 'unverified' });
+  app.patchState({ summary: { ...app.snapshot().summary, is_request_chat: true }, draft: 'Where should we meet?' });
+  const send = nodes(app.tree()).find(node => node.props.accessibilityLabel === 'Send message');
+  assert.equal(send.props.disabled, false);
+  send.props.onPress();
+  assert.deepEqual(app.mutations, ['send']);
 });
 
 test('a valid unnamed peer remains accessible from read-only direct-message history', () => {

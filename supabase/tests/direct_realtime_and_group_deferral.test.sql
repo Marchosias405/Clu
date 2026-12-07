@@ -3,9 +3,9 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path=public,extensions;
 SELECT no_plan();
 
-INSERT INTO auth.users(id,email)
+INSERT INTO auth.users(id,email,email_confirmed_at,raw_app_meta_data)
 SELECT ('e110e110-e110-4110-8110-'||lpad(i::text,12,'0'))::uuid,
-  'direct-realtime-'||i||'@test.local' FROM generate_series(1,6) i;
+  'direct-realtime-'||i||'@sfu.ca', now(), '{"provider":"email"}'::jsonb FROM generate_series(1,6) i;
 CREATE FUNCTION pg_temp.uid(i integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
   SELECT ('e110e110-e110-4110-8110-'||lpad(i::text,12,'0'))::uuid;
 $$;

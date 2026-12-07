@@ -61,13 +61,13 @@ function VerificationForm({ userId }: { userId: string }) {
             </> : status === 'verified' ? <>
               <Ionicons name="checkmark-circle" size={38} color="#287448" />
               <Text accessibilityRole="header" style={styles.title}>SFU email verified</Text>
-              <Text style={styles.body}>You can write course reviews and view classmates’ full profiles when you both share yours.</Text>
+              <Text style={styles.body}>You can message classmates, write course reviews and view classmates’ full profiles when you both share yours.</Text>
               <Pressable accessibilityRole="button" onPress={back} style={styles.button}><Text style={styles.buttonText}>Done</Text></Pressable>
             </> : <>
               <Text accessibilityRole="header" style={styles.title}>{enteringCode ? 'Check your SFU inbox' : 'Verify your SFU email'}</Text>
               <Text style={styles.body}>{enteringCode
                 ? `Enter the 10-character code${sentTo ? ' sent to ' + sentTo : ' from your email'}. It expires in 10 minutes.`
-                : 'Verify once to qualify for 100 welcome points, write course reviews, and see full profiles when you and your classmates share them. You can keep using your current sign-in.'}</Text>
+                : 'Verify once to qualify for 100 welcome points, message classmates, write course reviews and see full profiles when you and your classmates share them. You can keep using your current sign-in.'}</Text>
               <Text style={styles.label}>{enteringCode ? 'Verification code' : 'SFU email address'}</Text>
               {enteringCode ? <TextInput key="code" accessibilityLabel="Verification code" style={styles.input} editable={!busy}
                 value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} autoComplete="one-time-code"

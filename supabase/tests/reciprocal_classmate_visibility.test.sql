@@ -103,17 +103,47 @@ select is(public.get_request_contact((select id from classmate_request),pg_temp.
   'A personal-email viewer sees the request contact name, major and year');
 select is((public.get_profile_rating_summary(pg_temp.uid(2),(select id from classmate_request))->>'rating_count')::integer,0,
   'The request contact reliability summary remains available');
-select throws_ok($$select public.start_direct_conversation(pg_temp.uid(4))$$, '42501', null, 'Personal-email viewers can initiate a DM only via an eligible relationship');
-insert into classmate_dm values (public.start_direct_conversation(pg_temp.uid(2)));
-select is(public.get_conversation_summary((select id from classmate_dm))->>'other_display_name', null,
-  'A personal-email viewer can open a classmate DM but the empty thread keeps the name private');
+select throws_ok($$select public.start_direct_conversation(pg_temp.uid(2))$$, '42501',
+  'Verify your SFU email to message classmates.', 'Sharing a course and enabling discovery do not unlock sending');
+select throws_ok($$select public.start_request_contact_conversation((select id from classmate_request),pg_temp.uid(4))$$,
+  '42501', null, 'An unrelated student cannot be introduced through someone else’s request');
+select pg_temp.login(2);
+insert into classmate_dm values (public.start_direct_conversation(pg_temp.uid(3)));
 select public.send_conversation_message((select id from classmate_dm), pg_temp.uid(301), 'Hello from class');
+select pg_temp.login(3);
+select is(public.get_conversation_summary((select id from classmate_dm))->>'is_request_chat', 'false',
+  'A course introduction has no request messaging permission');
+select throws_ok($$select public.start_direct_conversation(pg_temp.uid(2))$$, '42501',
+  'Verify your SFU email to message classmates.', 'An existing pair does not unlock starting a DM');
+select throws_ok($$select public.send_conversation_message((select id from classmate_dm), pg_temp.uid(302), 'Reply')$$,
+  '42501', 'Verify your SFU email to message classmates.', 'An unverified recipient cannot reply from an existing thread');
+select is((select count(*) from public.messages where conversation_id=(select id from classmate_dm)), 1::bigint,
+  'The incoming message stays readable and the rejected reply was not written');
 select is(public.get_conversation_summary((select id from classmate_dm))->>'other_display_name', 'Visibility Tester',
   'Sending a message reveals the classmate name');
 select is(public.get_conversation_summary((select id from classmate_dm))->>'can_open_peer_profile', 'false',
   'A DM does not unlock the full profile');
+select is(public.start_request_contact_conversation((select id from classmate_request),pg_temp.uid(2)),
+  (select id from classmate_dm), 'Opening a legitimate request permits the unverified student to contact its poster');
+select is(public.get_conversation_summary((select id from classmate_dm))->>'is_request_chat', 'true',
+  'Request messaging permission persists when the pair opens Messages');
+select lives_ok($$select public.send_conversation_message((select id from classmate_dm), pg_temp.uid(303), 'About your request')$$,
+  'An unverified account can send in a request conversation');
+select throws_ok($$select public.start_direct_conversation(pg_temp.uid(2))$$,
+  '42501', 'Verify your SFU email to message classmates.', 'The Courses entry still requires verification for the same pair');
+select ok(not has_column_privilege('authenticated','public.conversations','is_request_chat','update'),
+  'Clients cannot mark a classmate thread as request messaging');
 select pg_temp.login(2);
 select results_eq($$select profile_id, can_view_profile from public.get_course_classmates(pg_temp.uid(201))$$,
   $$select pg_temp.uid(3), true$$, 'The verified classmate sees the personal-email student who chose to share');
+reset role;
+insert into account_private.sfu_memberships(profile_id, mailbox, via_login)
+values (pg_temp.uid(3), extensions.digest('secondary-verification-fixture','sha256'), false);
+set local role authenticated;
+select pg_temp.login(3);
+select is(public.start_direct_conversation(pg_temp.uid(2)), (select id from classmate_dm),
+  'Secondary SFU verification unlocks the original direct conversation');
+select lives_ok($$select public.send_conversation_message(public.start_direct_conversation(pg_temp.uid(4)), pg_temp.uid(302), 'Hello')$$,
+  'A newly verified sender can message another discoverable student without a request');
 select * from finish();
 rollback;
