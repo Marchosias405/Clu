@@ -6,38 +6,39 @@
 <meta name="theme-color" content="#faf8f1">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Clu"><meta property="og:locale" content="en_CA">
 <meta property="og:title" content="Clu | Connecting students through social currency"><meta property="og:description" content="Earn points helping a classmate, then spend them on a favour from someone else. Meet classmates, read course reviews, and exchange help on campus with Clu."><meta property="og:url" content="https://joinclu.app/">
-<meta property="og:image" content="https://joinclu.app/assets/campus-exchange-social.jpg"><meta property="og:image:alt" content="Clu’s red-scarfed raccoon shakes hands with a blue eagle. Connecting students through social currency."><meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="https://joinclu.app/assets/clu-flip-side-social.jpg"><meta property="og:image:alt" content="Lend a hand. Clu’s raccoon and blue eagle high-five."><meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/landing.css">
+<link rel="stylesheet" href="/landing.css?v=d3e52ea5e833">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Clu","url":"https://joinclu.app/","description":"Earn points helping a classmate, then spend them on a favour from someone else. Meet classmates, read course reviews, and exchange help on campus with Clu."}</script>
-<script defer src="/landing.js"></script>
+<script defer src="/landing.js?v=d3a28f41e5de"></script>
 </head><body><a class="skip" href="#main">Skip to content</a><header class="mast frame">
   <a class="brand" href="/" aria-label="Clu home"><img src="/assets/clu.png" alt="" width="44" height="44"><span>Clu</span></a>
   <nav aria-label="Main navigation"><a href="#course-reviews">Course Reviews</a><a href="#classmates">Find classmates</a><a href="#requests">Campus requests</a></nav>
   <a class="utility" href="https://clu--pilot.expo.app/">Open web app</a>
 </header>
 <main id="main">
-  <section class="hero frame" aria-labelledby="intro">
-    <div class="hero-copy">
-      <span class="pilot-line">Now piloting</span>
-      <h1 id="intro">Give a hand. <em>Get one back.</em></h1>
-      <p>Earn points helping a classmate, then spend them on a favour from someone else.</p>
-      <div class="hero-actions"><a class="button primary" href="https://clu--pilot.expo.app/sign-up">Join Clu</a><a class="text-link" href="#requests">How requests work</a></div>
+  <section class="hero" data-side="give" aria-labelledby="intro">
+    <div class="hero-inner frame">
+      <div class="hero-copy">
+        <span class="pilot-line">Now piloting</span>
+        <h1 id="intro">
+          <span data-copy="give" aria-hidden="false">Lend <em>a hand.</em></span>
+          <span data-copy="get" aria-hidden="true">Ask <em>for one.</em></span>
+        </h1>
+        <div class="hero-descriptions">
+          <p data-copy="give" aria-hidden="false">Earn points helping a classmate carry their project to the studio.</p>
+          <p data-copy="get" aria-hidden="true">Spend your points on a second pair of eyes for your essay.</p>
+        </div>
+        <div class="hero-actions"><a class="button primary" href="https://clu--pilot.expo.app/sign-up">Join Clu</a><a class="text-link" href="#requests">How requests work</a></div>
+      </div>
+      <figure class="hero-art">
+        <img src="/assets/hero-give-still.webp" alt="Clu’s raccoon and blue eagle share a high-five." fetchpriority="high">
+      </figure>
+      <div class="hero-choices" role="group" aria-label="Choose a side of the exchange" hidden>
+        <button type="button" data-view="give" aria-pressed="true">Give</button>
+        <button type="button" data-view="get" aria-pressed="false">Get</button>
+      </div>
     </div>
-    <figure class="exchange-seal" role="img" aria-label="Connecting students through social currency. Clu’s raccoon shakes hands with a blue eagle.">
-      <svg class="seal-type" aria-hidden="true" viewBox="0 0 500 500">
-        <defs>
-          <path id="upper-arc" d="M 44 250 A 206 206 0 0 1 456 250"/>
-          <path id="lower-arc" d="M 27 250 A 223 223 0 0 0 473 250"/>
-        </defs>
-        <circle class="seal-edge" cx="250" cy="250" r="242"/>
-        <circle class="seal-inner" cx="250" cy="250" r="188"/>
-        <text><textPath href="#upper-arc" startOffset="50%">Connecting students</textPath></text>
-        <text><textPath href="#lower-arc" startOffset="50%">Through social currency</textPath></text>
-        <path class="seal-stars" d="m35 242 3 7 7 3-7 3-3 7-3-7-7-3 7-3z m430 0 3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/>
-      </svg>
-      <img class="handshake" src="/assets/campus-handshake.webp" alt="" fetchpriority="high">
-    </figure>
   </section>
 
   <section class="launch" id="ios-launch" aria-labelledby="launch-heading">

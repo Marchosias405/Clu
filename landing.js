@@ -1,3 +1,91 @@
+const hero = document.querySelector('.hero[data-side]');
+if (hero) setupHero(hero);
+
+function setupHero(section) {
+  const art = section.querySelector('.hero-art');
+  const choices = section.querySelector('.hero-choices');
+  const buttons = choices.querySelectorAll('button');
+  const copy = section.querySelectorAll('[data-copy]');
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const alt = {
+    give: 'Clu’s raccoon and blue eagle share a high-five.',
+    get: 'Clu’s raccoon and blue eagle shake hands.',
+  };
+  let request = 0;
+  let timer;
+  let visible = false;
+  let manual = false;
+  let started = false;
+
+  function canFlip() {
+    return visible && !document.hidden && !motion.matches && !manual &&
+      !(window.matchMedia('(hover: hover)').matches && section.matches(':hover'));
+  }
+
+  async function show(side, automatic = false) {
+    const id = ++request;
+    const image = new Image();
+    image.alt = alt[side];
+    const still = '/assets/hero-' + side + '-still.webp';
+    image.src = motion.matches ? still : '/assets/hero-' + side + '.webp';
+    try {
+      await image.decode();
+    } catch {
+      if (id !== request) return;
+      image.src = still;
+      try { await image.decode(); } catch { return; }
+    }
+    if (id !== request || (automatic && !canFlip())) return;
+    // Commit art and text together so a slow download never exposes an empty panel.
+    art.replaceChildren(image);
+    section.dataset.side = side;
+    for (const part of copy) part.setAttribute('aria-hidden', String(part.dataset.copy !== side));
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.view === side));
+    if (automatic) stopAuto();
+  }
+
+  function stopAuto() {
+    manual = true;
+    window.clearTimeout(timer);
+  }
+
+  function schedule() {
+    window.clearTimeout(timer);
+    if (canFlip()) timer = window.setTimeout(() => show('get', true), 6500);
+  }
+
+  async function onVisibility() {
+    if (!started && visible && !document.hidden) {
+      started = true;
+      if (!motion.matches) await show(section.dataset.side);
+    }
+    schedule();
+  }
+
+  choices.hidden = false;
+  section.dataset.enhanced = '';
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      stopAuto();
+      show(button.dataset.view);
+    });
+  }
+  section.addEventListener('focusin', stopAuto);
+  section.addEventListener('pointerdown', stopAuto);
+  section.addEventListener('pointerenter', schedule);
+  section.addEventListener('pointerleave', schedule);
+  motion.addEventListener('change', () => {
+    window.clearTimeout(timer);
+    show(section.dataset.side).then(schedule);
+  });
+  document.addEventListener('visibilitychange', onVisibility);
+  const observer = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    onVisibility();
+  });
+  observer.observe(section);
+}
+
 const lookup = document.querySelector('.lookup');
 if (lookup) {
   lookup.addEventListener('submit', () => {
