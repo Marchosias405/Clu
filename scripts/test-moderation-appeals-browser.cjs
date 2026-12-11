@@ -69,7 +69,7 @@ async function main() {
     const issue=(index)=>rpc(admin,'enforce_moderation_report',{p_report_id:reports[index],p_operation_id:randomUUID(),p_expected_version:0,p_kind:'warn',p_reason:`Test incident number ${index+1}: please follow the community rules.`,p_review_updated_at:null});
     const first=await issue(0);
     await profile(studentPage,origin);
-    await studentPage.getByRole('button',{name:'Account decisions and appeals',exact:true}).click();
+    await studentPage.getByRole('button',{name:'Account decisions and appeals',exact:true}).press('Enter');
     await studentPage.getByText('Current formal warnings: 1',{exact:true}).waitFor();
     let card=studentPage.getByTestId('account-action-'+first.action_id);
     await card.getByText('Formal warning',{exact:true}).waitFor();

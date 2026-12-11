@@ -94,7 +94,7 @@ async function main() {
     pass('ordinary accounts have no staff entry and direct links cannot reveal reports');
 
     await profile(page, origin); await logOutFromProfile(page, url); await login(page, mod); await profile(page, origin);
-    await page.getByRole('button', { name: 'Review reports', exact: true }).click();
+    await page.getByRole('button', { name: 'Review reports', exact: true }).press('Enter');
     await page.getByRole('button', { name: 'Load more reports', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 20);
     assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);
