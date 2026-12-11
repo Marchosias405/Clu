@@ -34,9 +34,9 @@ select migration_guard_private.authorize_change('leave scope',array['scope_test_
   'Review the second test table');
 select lives_ok($$alter schema scope_test_arriving_private rename to scope_test_departing$$,
   'A schema can leave after both relation-specific approvals');
-select is_empty($$select 1 from migration_guard_private.protected_relations r
-    join pg_class c on c.oid=r.relation_id where c.relnamespace='scope_test_departing'::regnamespace$$,
-  'The approved scope release retires those registry entries');
+select is((select count(*) from migration_guard_private.protected_relations r
+    where r.object_names[1]='scope_test_departing' and r.truncate_guard_attached),2::bigint,
+  'An approved scope release keeps both physical truncate guards registered under their new names');
 
 select migration_guard_private.authorize_change('leave scope',array['scope_test_next_private','students'],
   'Review a single test relation');
