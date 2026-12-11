@@ -72,7 +72,7 @@ $$;
 -- snapshot, use the unique relation key to detect enrollment committed since
 -- that snapshot. ON CONFLICT locks and checks the competing row even when its
 -- update predicate is false. A never-enrolled table has no lasting registry row.
-create function migration_guard_private.check_trigger_snapshot(target_id oid)
+create function migration_guard_private.check_registration_snapshot(target_id oid)
 returns void language plpgsql strict security invoker set search_path = '' as $$
 begin
   insert into migration_guard_private.protected_relations (relation_id,object_names,truncate_guard_attached)
@@ -155,13 +155,23 @@ $$;
 create function migration_guard_private.forget_dropped_relations()
 returns event_trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- sql_drop gives us the original relation OIDs even after their catalog rows
+  -- disappear. Detect a newer registration before trying to delete it using
+  -- the transaction's snapshot. A standalone trigger drop still has a live table.
+  if current_setting('transaction_isolation') in ('repeatable read','serializable') then
+    perform migration_guard_private.check_registration_snapshot(affected.table_id) from (
+      select d.objid as table_id from pg_event_trigger_dropped_objects() d
+      where d.classid='pg_class'::regclass and d.objsubid=0 and not d.is_temporary
+        and d.object_type in ('table','foreign table')
+      union
+      select to_regclass(format('%I.%I',d.address_names[1],d.address_names[2]))::oid
+      from pg_event_trigger_dropped_objects() d
+      where d.classid='pg_trigger'::regclass and d.address_names[3]='clu_guard_truncate'
+    ) affected where affected.table_id is not null order by affected.table_id;
+  end if;
   delete from migration_guard_private.protected_relations r using pg_event_trigger_dropped_objects() d
     where d.classid='pg_class'::regclass and d.objsubid=0 and r.relation_id=d.objid;
   if exists (select from pg_event_trigger_dropped_objects() where classid='pg_trigger'::regclass) then
-    if current_setting('transaction_isolation') in ('repeatable read','serializable') then
-      perform migration_guard_private.check_trigger_snapshot(to_regclass(format('%I.%I',d.address_names[1],d.address_names[2])))
-      from pg_event_trigger_dropped_objects() d where d.classid='pg_trigger'::regclass and d.address_names[3]='clu_guard_truncate';
-    end if;
     perform migration_guard_private.verify_truncate_guards();
   end if;
 end;
@@ -171,7 +181,7 @@ create function migration_guard_private.guard_trigger_changes()
 returns event_trigger language plpgsql security definer set search_path = '' as $$
 begin
   if current_setting('transaction_isolation') in ('repeatable read','serializable') then
-    perform migration_guard_private.check_trigger_snapshot(changed.tgrelid) from (
+    perform migration_guard_private.check_registration_snapshot(changed.tgrelid) from (
       select distinct t.tgrelid from pg_event_trigger_ddl_commands() cmd join pg_trigger t
         on (cmd.classid='pg_trigger'::regclass and cmd.objid=t.oid) or (cmd.classid='pg_class'::regclass and cmd.objid=t.tgrelid)
       where t.tgname='clu_guard_truncate' or t.tgfoid='migration_guard_private.guard_truncate()'::regprocedure
@@ -182,7 +192,7 @@ end;
 $$;
 revoke all on function migration_guard_private.check_relation_scope(oid),
   migration_guard_private.guard_scope_changes(), migration_guard_private.forget_dropped_relations(),
-  migration_guard_private.verify_truncate_guards(oid), migration_guard_private.check_trigger_snapshot(oid),
+  migration_guard_private.verify_truncate_guards(oid), migration_guard_private.check_registration_snapshot(oid),
   migration_guard_private.guard_trigger_changes()
   from public, anon, authenticated, service_role;
 create event trigger clu_guard_scope_changes on ddl_command_end

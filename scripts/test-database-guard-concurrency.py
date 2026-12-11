@@ -86,6 +86,25 @@ def check_fixed_snapshot(schema, isolation):
     assert sql(f"select to_regclass('{renamed}.sample') is null").stdout.strip() == 't'
 
 
+def check_drop_cleanup(schema, isolation):
+    protected = schema + '_private'
+    sql(f'create schema {protected}; create table {schema}.sample (id integer)')
+    oid = int(sql(f"select '{schema}.sample'::regclass::oid").stdout.strip())
+    registered = f'select exists(select from migration_guard_private.protected_relations where relation_id={oid})'
+    with session(prefix + '_first') as stale:
+        hold(stale, f'begin isolation level {isolation}')
+        # An approved round trip keeps the physical truncate guard and its registration.
+        sql(f"""begin; alter table {schema}.sample set schema {protected};
+            select migration_guard_private.authorize_change('leave scope',array['{protected}','sample'],'Return local CI fixture');
+            alter table {protected}.sample set schema {schema}; commit""")
+        assert sql(registered).stdout.strip() == 't'
+        _, error = stale.communicate(f'drop table {schema}.sample;\nrollback;\n', timeout=20)
+        assert stale.returncode and '40001:' in error, error
+    assert sql(f"select to_regclass('{schema}.sample')::oid={oid}").stdout.strip() == 't'
+    sql(f'begin isolation level {isolation}; drop table {schema}.sample; commit')
+    assert sql(registered).stdout.strip() == 'f', 'Dropping the table must remove its exact registry entry'
+
+
 def cleanup(schema):
     for name in (schema, schema + '_private'):
         if sql(f"select to_regnamespace('{name}') is null").stdout.strip() == 't':
@@ -99,12 +118,14 @@ def cleanup(schema):
         sql('begin; ' + '; '.join(statements) + '; commit')
 
 
-for case in ('create_first', 'rename_first', 'repeatable_read', 'serializable'):
+for case in ('create_first', 'rename_first', 'repeatable_read', 'serializable', 'drop_repeatable_read', 'drop_serializable'):
     fixture = prefix + '_' + case
     sql(f'create schema {fixture}')
     try:
         if case in ('create_first', 'rename_first'):
             check_read_committed(fixture, case == 'rename_first')
+        elif case.startswith('drop_'):
+            check_drop_cleanup(fixture, case[5:].replace('_', ' '))
         else:
             check_fixed_snapshot(fixture, case.replace('_', ' '))
         print('PASS schema DDL ordering: ' + case, flush=True)
