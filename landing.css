@@ -1,4 +1,4 @@
-/* Campus field guide: a mascot on a campus print, followed by real app screens. */
+/* Clu campus exchange and SFU pilot. */
 :root {
   --paper:#faf8f1; --white:#fffefa; --ink:#221e1b; --muted:#57534c; --rule:#c8c3b9; --light-rule:#e0dcd3;
   --red:#aa2034; --deep:#801529; --pink:#f3d3d7; --grid:#e7e1d5; --tape:#e7d5a7c9; --shadow:#34271b24;
@@ -27,8 +27,10 @@ img {display:block;max-width:100%}
 .mast nav a:hover,.text-link:hover {color:var(--red);text-decoration:underline}
 .utility,.button,.lookup button {display:inline-flex;align-items:center;justify-content:center;min-height:2.8rem;padding:.58rem 1.2rem;border-radius:2rem;font-weight:700;text-decoration:none;line-height:1.25}
 .utility {border:1px solid var(--ink)}.utility:hover {background:var(--ink);color:var(--white)}
-.hero {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.92fr);align-items:center;gap:4.5%;padding-block:5.8rem 6rem}
-.hero h1 {font-size:clamp(3.9rem,6.6vw,6.8rem);line-height:.96;font-weight:700}
+.hero {max-width:76rem;display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:5%;padding-block:clamp(2.5rem,5.8vw,5.5rem)}
+.pilot-line {display:flex;align-items:center;gap:.7rem;margin-bottom:1.5rem;font-weight:650;font-size:.91rem;color:var(--deep)}
+.pilot-line::before {content:"";width:2rem;height:2px;background:currentColor}
+.hero h1 {font-size:clamp(3.9rem,7.2vw,6.8rem);line-height:.96;font-weight:700}
 .hero h1 em {display:block}
 .hero-copy p,.feature-copy p,.guide p {color:var(--muted);font-size:1.13rem;max-width:43ch}
 .hero-copy p {margin:1.55rem 0 1.8rem}
@@ -36,14 +38,14 @@ img {display:block;max-width:100%}
 .primary,.lookup button {color:var(--white);background:var(--red);border:0}.primary:hover,.lookup button:hover {background:var(--deep)}
 .hero-actions {display:flex;align-items:center;gap:.7rem 1.4rem;flex-wrap:wrap}
 .text-link {display:inline-flex;align-items:center;min-height:2.75rem;font-weight:700;text-decoration-thickness:1px}
-.art {isolation:isolate;position:relative;aspect-ratio:1.28;background-color:var(--paper);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:1.4rem 1.4rem}
-.print {position:absolute;right:3%;top:8%;width:79%;transform:rotate(5deg);padding:.68rem .68rem .2rem;background:var(--white);box-shadow:0 .35rem .8rem var(--shadow)}
-.print:before {content:'';position:absolute;z-index:1;top:-.72rem;left:37%;width:27%;height:1.6rem;background:var(--tape);transform:rotate(-5deg);clip-path:polygon(2% 0,100% 5%,98% 36%,100% 48%,97% 100%,0 96%,2% 55%,0 36%)}
-.campus {width:100%;height:auto;aspect-ratio:1.55;object-fit:cover}
-.print figcaption {font:italic 400 clamp(.92rem,1.4vw,1.2rem)/1.35 var(--serif);padding:.5rem .12rem;text-align:right;color:var(--ink)}
-.hero-raccoon {position:absolute;bottom:-3%;left:-4%;width:53%;height:auto;filter:drop-shadow(2px 0 0 var(--white-edge)) drop-shadow(-2px -2px 0 var(--white-edge)) drop-shadow(0 5px 2px var(--shadow));transform:rotate(-4deg)}
-.hero-raccoon img {width:100%;height:auto}
-.reader-motion {display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.exchange-seal {position:relative;aspect-ratio:1;width:min(100%,29rem);justify-self:center;color:#732636}
+.seal-type,.handshake {position:absolute}
+.seal-type {inset:0;width:100%;height:100%;overflow:visible}
+.seal-edge {fill:#f8ecd5;stroke:currentColor;stroke-width:1.8}
+.seal-inner {fill:#fff9eb;stroke:#a7846d;stroke-width:1}
+.seal-type text {fill:currentColor;text-anchor:middle;text-transform:uppercase;font:750 24px var(--sans);letter-spacing:.12em}
+.seal-stars {fill:currentColor}
+.handshake {top:21%;left:12%;width:76%;height:58%;object-fit:contain}
 h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
 .feature {scroll-margin-top:1rem;border-top:1px solid var(--rule)}
 .course-section,.requests-section {background:var(--white)}
@@ -81,26 +83,10 @@ h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
 .light {background:var(--white);color:var(--deep)}.light:hover {background:var(--pink)}
 .store-note {font-size:.9rem;color:var(--white)}
 .foot {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.35rem 1.5rem;padding-block:1.25rem;font-size:.875rem;color:var(--muted)}
-.photo-credit {font-size:.8125rem;text-wrap:pretty}
-.photo-credit a {white-space:nowrap;text-decoration-thickness:1px}
 .guide {padding-block:clamp(3rem,7vw,7rem);max-width:54rem}.guide .back {display:inline-block;margin-bottom:2.5rem}
 .guide h1 {font-size:clamp(2.7rem,6vw,5rem)}.guide h1 em {display:block}
 .guide p {max-width:58ch;margin:1.3rem 0}.guide h2 {font-size:2rem;margin:2.8rem 0 1rem}.guide ul {padding-left:1.4em;max-width:58ch}
 .guide li+li {margin-top:.65rem}.guide .button {margin:.35rem 0}.guide .source {font-size:.95rem}
-@media (prefers-reduced-motion:no-preference) {
-  .reader-motion {display:block}
-  .reader-upper,.reader-lower {animation:reader-blink 5.8s ease-in-out infinite}
-  .reader-upper {--open:-24px}
-  .reader-lower {--open:24px}
-  @keyframes reader-blink {
-    0%,27%,33%,100% {transform:translateY(var(--open))}
-    29.5%,30.5% {transform:translateY(0)}
-  }
-  .print {animation:settle .7s ease-out both}
-  @keyframes settle {from {transform:translateY(.65rem) rotate(2deg)} to {transform:rotate(5deg)}}
-  .hero-raccoon {animation:arrive .85s ease-out both}
-  @keyframes arrive {from {transform:translateY(.6rem) rotate(-6deg)} to {transform:rotate(-4deg)}}
-}
 @media (max-width:850px) {
   .hero {gap:3%;padding-block:4.2rem}.hero h1 {font-size:clamp(3rem,7.3vw,4.8rem)}
   .mast,.mast nav {gap:1.15rem}
@@ -117,9 +103,10 @@ h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
   .brand {font-size:1.9rem}.brand img {width:2.25rem;height:2.25rem}
   .hero,.feature-layout,.people-section .feature-layout {grid-template-columns:minmax(0,1fr)}
   .hero {padding-block:2.5rem 3rem;gap:1.6rem}.hero h1 {font-size:clamp(3.4rem,13vw,4.85rem)}
-  .hero h1 br {display:none}.hero h1 em {display:block}.hero-copy p {margin:1.1rem 0 1.25rem}
+  .hero h1 em {display:block}.hero-copy p {margin:1.1rem 0 1.25rem}
   .hero-actions {gap:.4rem 1rem}.hero-actions .button {padding-inline:1.1rem}
-  .art {width:95%;justify-self:end;aspect-ratio:1.65}.print {width:72%}.campus {aspect-ratio:1.7}.hero-raccoon {width:47%}
+  .exchange-seal {width:min(84%,20rem)}
+  .pilot-line {margin-bottom:1rem;font-size:.85rem}
   .feature-layout {row-gap:1.75rem;padding-block:3rem}
   .feature-copy {position:relative}
   .feature-copy .spot {width:4.2rem;margin-bottom:.6rem}
