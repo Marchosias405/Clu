@@ -1,7 +1,7 @@
 /* global __dirname */
 // Local-only moderator UI journey. No existing account receives a staff role.
 const assert = require('node:assert/strict');
-const { openRoute, reloadSignedIn } = require('./browser-auth-navigation.cjs');
+const { openRoute, reloadSignedIn, logOutFromProfile } = require('./browser-auth-navigation.cjs');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const fs = require('node:fs');
@@ -180,7 +180,7 @@ async function main() {
     await studentPage.getByText('Current formal warnings: 2',{exact:true}).waitFor();
     assert.equal(await unfinished.inputValue(),'Unsubmitted explanation must survive a connection failure.');
     pass('overturn exact retry lifts only the related automatic suspension and restores the existing session');
-    await profile(studentPage,origin);await studentPage.getByRole('button',{name:'Log Out',exact:true}).click();
+    await profile(studentPage,origin);await logOutFromProfile(studentPage,url);
     await login(studentPage,reporter);await openRoute(studentPage, origin+'/profile/appeals');
     await studentPage.getByText('No account decisions.',{exact:true}).waitFor();
     await studentPage.getByText('Current formal warnings: 0',{exact:true}).waitFor();
