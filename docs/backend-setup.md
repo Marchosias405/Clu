@@ -210,36 +210,46 @@ Never add real student data, production credentials, private messages, or person
 
 ## Hosted Development Project
 
-The repository is linked to:
-
-```text
-Clu Development
-```
-
-Verify the link:
+Use a clean, isolated checkout of the commit tested on a disposable database. Install the locked dependencies there and reserve that checkout for the release. From its root, link to **Clu Development**.
 
 ```powershell
-npx supabase projects list
-```
-
-The linked marker should remain beside Clu Development.
-
-After testing locally, inspect the pending plan for the linked Development project.
-
-```powershell
+$devRef = 'ayisjsajufjkebvbzpdr'
+npx supabase link --project-ref $devRef
+if ($LASTEXITCODE -ne 0) { throw 'Development link failed' }
 npx supabase db push --linked --dry-run
 ```
 
-Verify the project reference and read every pending SQL file. For destructive work, record the affected objects, data and recovery procedure, then obtain the maintainer’s approval for that exact plan. See [hosted database changes](../AGENTS.md) and the [Preview deployment guide](preview-deployment.md).
-
-From the same reviewed checkout, the maintainer applies the Development plan interactively. Confirm the linked project and pending filenames still match the dry run before accepting the prompt. If either has changed, stop and review the new plan.
+If the dry run succeeds and lists pending migrations, paste every filename in the displayed order, separated by spaces. Save the project reference, tested commit and resulting filename/hash list with the approval request. If Development is up to date, stop here.
 
 ```powershell
+$pending = (Read-Host 'Pending SQL filenames in order').Trim() -split '\s+'
+function Get-DevHashes($names) {
+  foreach ($name in $names) {
+    if ($name -cnotmatch '^\d{14}_[A-Za-z0-9_-]+\.sql$') { throw "Unexpected migration name: $name" }
+    $hash = Get-FileHash -LiteralPath (Join-Path 'supabase/migrations' $name) -Algorithm SHA256 -ErrorAction Stop
+    "$name $($hash.Hash)"
+  }
+}
+$reviewed = @(Get-DevHashes $pending)
+$reviewed
+```
+
+Read each pending file and obtain the maintainer’s approval for this manifest. For a protected operation, obtain separate approval for the exact Development object, operation, affected rows, dependencies and recovery plan. The database owner runs the reviewed file interactively. Its SQL may call `migration_guard_private.authorize_change(operation, target, reason)` immediately before the approved statement, inside the same transaction. The unlock expires at commit or rollback. Automation cannot issue the unlock. [Hosted database rules](../AGENTS.md)
+
+Immediately before applying, verify the link and repeat the dry run in the same isolated checkout. Paste the complete new list in order. The comparison stops on a changed file, filename or order. Accept the interactive push prompt only if its pending list still matches the approved manifest.
+
+```powershell
+if ((Get-Content -Raw -LiteralPath 'supabase/.temp/project-ref' -ErrorAction Stop).Trim() -cne $devRef) { throw 'Wrong project' }
+npx supabase db push --linked --dry-run
+if ($LASTEXITCODE -ne 0) { throw 'Development dry run failed' }
+$current = (Read-Host 'Current pending SQL filenames in order').Trim() -split '\s+'
+if ((@(Get-DevHashes $current) -join "`n") -cne ($reviewed -join "`n")) { throw 'Development plan changed' }
 npx supabase db push --linked
+if ($LASTEXITCODE -ne 0) { throw 'Check the effects and history before retrying' }
 npx supabase migration list --linked
 ```
 
-Check that each applied version appears in the remote history. A protected operation also needs its own approval and an owner-run transaction on the target project, as described in [When PostgreSQL refuses a change](preview-deployment.md#when-postgresql-refuses-a-change).
+Verify the intended effects and that each applied version appears in Development’s remote history. `db push` records successful migrations automatically.
 
 Do not create feature tables during Task 4.
 
