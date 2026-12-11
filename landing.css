@@ -17,7 +17,6 @@ h1,h2,h3 {line-height:1.04;letter-spacing:-.048em;overflow-wrap:break-word}
 em {font:italic 400 1.03em/.98 var(--serif);letter-spacing:-.047em;color:var(--red)}
 a {color:inherit;text-underline-offset:.23em}
 a:focus-visible,button:focus-visible,input:focus-visible {outline:3px solid var(--red);outline-offset:4px}
-.access :focus-visible {outline-color:var(--white)}
 img {display:block;max-width:100%}
 .skip {position:absolute;left:.6rem;top:-5rem;z-index:5;padding:.55rem;background:var(--white)}
 .skip:focus {top:.6rem}
@@ -57,8 +56,6 @@ h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
 .people-section .screen {grid-column:1;grid-row:1}
 .people-section .feature-copy {grid-column:2;grid-row:1}
 .people-section .feature-layout {grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
-.secondary {border:1px solid var(--red);color:var(--deep)}
-.secondary:hover {background:var(--red);color:var(--white)}
 .screen {min-width:0}
 .screen-mat {background:var(--oat);padding:clamp(1rem,2.9vw,2.6rem);border:1px solid var(--mat-rule)}
 .people-section .screen-mat {background:var(--sage)}
@@ -77,12 +74,6 @@ h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
 .course-index a:hover {background:var(--paper)}
 .course-index b {color:var(--red);font-weight:750;font-size:1rem;letter-spacing:-.025em}.course-index span {font-size:.91rem;font-weight:500;line-height:1.35}
 .course-index i {width:.55rem;height:.55rem;border-top:1.5px solid var(--red);border-right:1.5px solid var(--red);transform:rotate(45deg)}
-.access {background:var(--deep);color:var(--white)}
-.access-inner {display:flex;align-items:center;justify-content:space-between;gap:2.5rem;padding-block:3.8rem}
-.access p {max-width:39ch;margin-top:.8rem;color:var(--white)}
-.access-actions {display:flex;align-items:center;flex-direction:column;gap:.75rem;min-width:14rem}
-.light {background:var(--white);color:var(--deep)}.light:hover {background:var(--pink)}
-.store-note {font-size:.9rem;color:var(--white)}
 .foot {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.35rem 1.5rem;padding-block:1.25rem;font-size:.875rem;color:var(--muted)}
 .guide {padding-block:clamp(3rem,7vw,7rem);max-width:54rem}.guide .back {display:inline-block;margin-bottom:2.5rem}
 .guide h1 {font-size:clamp(2.7rem,6vw,5rem)}.guide h1 em {display:block}
@@ -115,8 +106,7 @@ h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
   .screen-mat {padding:.55rem}.screen figcaption {font-size:1.08rem}.screen figcaption span {font-size:.78rem}
   .course-index a {grid-template-columns:5.75rem minmax(0,1fr) .6rem;column-gap:.5rem}
   .course-index span,.course-index i {grid-column:auto;grid-row:auto}
-  .access-inner,.foot {align-items:flex-start;flex-direction:column}
-  .access-inner {padding-block:2.8rem;gap:1.5rem}.access-actions {align-items:flex-start}.foot {gap:.5rem}
+  .foot {align-items:flex-start;flex-direction:column;gap:.5rem}
 }
 
 .referrals {
