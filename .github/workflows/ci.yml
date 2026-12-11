@@ -179,6 +179,9 @@ jobs:
       - name: Run database tests
         run: ./node_modules/.bin/supabase test db --local
 
+      - name: Test protected extension relocation on the local database
+        run: docker exec -i supabase_db_CampusClutch psql -Xq -U supabase_admin -d postgres < scripts/test-database-guard-extension.sql
+
       - name: Configure the test app for the local API
         run: |
           key=$(./node_modules/.bin/supabase status -o json | jq -er '.PUBLISHABLE_KEY // .ANON_KEY')

@@ -210,7 +210,7 @@ Never add real student data, production credentials, private messages, or person
 
 ## Hosted Development Project
 
-Use a clean, isolated checkout of the commit tested on a disposable database. Install the locked dependencies there and reserve that checkout for the release. Run the entire PowerShell block below as one command from its root. It pauses for the maintainer to review the Development project reference, tested commit, ordered filenames and SHA-256 hashes. Save that manifest with the approval.
+Use a clean, isolated checkout of the commit tested on a disposable database. Install the locked dependencies there and reserve that checkout for the release. If an owner already committed a migration through the SQL Editor or `psql`, first follow [Reconcile a manual Development migration](#reconcile-a-manual-development-migration). Otherwise run the entire PowerShell block below as one command from the checkout root. It pauses for the maintainer to review the Development project reference, tested commit, ordered filenames and SHA-256 hashes. Save that manifest with the approval.
 
 Read each pending SQL file before approving. For a protected operation, obtain separate approval for the exact Development object, operation, affected rows, dependencies and recovery plan. The database owner runs the reviewed file interactively. Its SQL may call `migration_guard_private.authorize_change(operation, target, reason)` immediately before the approved statement, inside the same transaction. The unlock expires at commit or rollback. Automation cannot issue the unlock. At the final CLI prompt, accept only if the displayed pending list still exactly matches the approved manifest. [Hosted database rules](../AGENTS.md)
 
@@ -223,15 +223,18 @@ Read each pending SQL file before approving. For a protected operation, obtain s
   }
   function Get-DevPlan {
     Assert-DevProject
-    $output = @(npx supabase db push --linked --dry-run 2>&1 | ForEach-Object { $_.ToString().Trim() })
+    # Keep native stderr separate for the CLI parser, including on Windows PowerShell 5.1.
+    $names = @(node -e "
+      const { spawnSync } = require('node:child_process');
+      const { parsePlan } = require('./scripts/release/preview-migrations.cjs');
+      const cli = require.resolve('supabase/dist/supabase.js');
+      const run = spawnSync(process.execPath, [cli, 'db', 'push', '--linked', '--dry-run'], { encoding: 'utf8' });
+      if (run.error) throw run.error;
+      if (run.status !== 0) { console.error(run.stderr); process.exit(1); }
+      for (const name of parsePlan(run.stdout, run.stderr)) console.log(name);
+    ")
     if ($LASTEXITCODE -ne 0) { throw 'Development dry run failed' }
-    if ($output -ccontains 'Remote database is up to date.') { return }
-    if ($output -cnotcontains 'Would push these migrations:' -or $output -cnotcontains 'Finished supabase db push.') { throw 'Unrecognized Development dry run' }
-    $entries = @($output -clike '•*')
-    if (!$entries.Count) { throw 'Missing pending migration list' }
-    foreach ($entry in $entries) {
-      if ($entry -cnotmatch '^• (\d{14}_[A-Za-z0-9_-]+\.sql)$') { throw "Unexpected pending migration: $entry" }
-      $name = $Matches[1]
+    foreach ($name in $names) {
       $hash = Get-FileHash -LiteralPath (Join-Path 'supabase/migrations' $name) -Algorithm SHA256
       "$name $($hash.Hash)"
     }
@@ -256,6 +259,15 @@ Read each pending SQL file before approving. For a protected operation, obtain s
 ```
 
 Verify the intended effects and that each applied version appears in Development’s remote history. `db push` records successful migrations automatically.
+
+### Reconcile a manual Development migration
+
+Use this procedure only when the database owner already committed a reviewed file outside the CLI. Keep the interactive push on hold until the owner completes these checks.
+
+1. From the isolated checkout of the approved commit, run `npx supabase link --project-ref ayisjsajufjkebvbzpdr`. Confirm it succeeds and `supabase/.temp/project-ref` contains exactly `ayisjsajufjkebvbzpdr`. Verify the SQL Editor project or `psql` execution record identifies that same Development project.
+2. Match the executed SQL to the approved file and its recorded SHA-256 using `Get-FileHash -Algorithm SHA256 -LiteralPath "supabase/migrations/$filename"`, with `$filename` set to the reviewed filename. Verify that the transaction committed and that every expected schema and data effect is present. Run `npx supabase migration list --linked` and compare the local and remote columns for that file's timestamp. Stop on a partial or uncertain commit, different SQL, unexpected effects, conflicting history or a failed command. Investigate before replaying SQL or editing history.
+3. If the matching version is already recorded, leave history as it stands. Only if every effect and the exact SQL are verified and the remote version is missing, the owner records that one version with `npx supabase migration repair VERSION --status applied --linked`. Replace `VERSION` with the filename’s timestamp. This command records a history entry without executing the SQL. [Supabase migration history](https://supabase.com/docs/reference/cli/supabase-migration-repair)
+4. Recheck `npx supabase migration list --linked` and `npx supabase db push --linked --dry-run`. Confirm the version now appears in remote history and has left the pending list. Run the normal interactive block for any remaining pending files and review its fresh manifest.
 
 Do not create feature tables during Task 4.
 

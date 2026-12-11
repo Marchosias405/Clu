@@ -57,5 +57,24 @@ create foreign table scope_test_private.foreign_student (id integer) server guar
 select throws_ok($$alter foreign table scope_test_private.foreign_student set schema scope_test_shared$$,
   '42501',null,'Scope exit applies to a foreign table covered by protected drop checks');
 
+-- The Supabase Stripe wrapper imports from its built-in schema definitions.
+-- A synthetic key and a loopback URL keep the fixture independent of Stripe.
+create extension if not exists wrappers with schema extensions;
+create foreign data wrapper guard_scope_fixture_wrapper
+  handler extensions.stripe_fdw_handler validator extensions.stripe_fdw_validator;
+create server guard_scope_fixture_import foreign data wrapper guard_scope_fixture_wrapper
+  options (api_key 'fixture', api_url 'http://127.0.0.1:1');
+import foreign schema stripe limit to (customers) from server guard_scope_fixture_import into scope_test_private;
+select is((select object_names from migration_guard_private.protected_relations
+           where relation_id='scope_test_private.customers'::regclass),array['scope_test_private','customers'],
+  'Importing foreign tables registers each protected relation');
+select throws_ok($$alter foreign table scope_test_private.customers set schema scope_test_shared$$,'42501',
+  'Clu database guard requires approval for leave scope on {scope_test_private,customers}',
+  'An imported foreign table requires the same scope-exit approval');
+select migration_guard_private.authorize_change('leave scope',array['scope_test_private','customers'],
+  'Review the imported fixture table');
+select lives_ok($$alter foreign table scope_test_private.customers set schema scope_test_shared$$,
+  'A reviewed imported foreign table can move');
+
 select * from finish();
 rollback;

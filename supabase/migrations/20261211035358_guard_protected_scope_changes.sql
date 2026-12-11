@@ -35,6 +35,9 @@ begin
     insert into migration_guard_private.protected_relations as r values (target_id,names,protects_truncate)
     on conflict (relation_id) do update set object_names=excluded.object_names, truncate_protected=excluded.truncate_protected
     where (r.object_names,r.truncate_protected) is distinct from (excluded.object_names,excluded.truncate_protected);
+    if protects_truncate and (previous.relation_id is null or not previous.truncate_protected) then
+      perform migration_guard_private.install_truncate_guard(target_id);
+    end if;
   elsif previous.relation_id is not null then
     delete from migration_guard_private.protected_relations where relation_id=target_id;
   end if;
@@ -46,13 +49,26 @@ returns event_trigger language plpgsql security definer set search_path = '' as 
 declare
   relation_id oid;
 begin
+  -- Installing a truncate trigger below can fire DDL again. CREATE TRIGGER
+  -- cannot change which schema a relation belongs to.
+  if tg_tag = 'CREATE TRIGGER' then return; end if;
+
+  -- Compound commands, including extension relocations and foreign schema
+  -- imports, can change tables without reporting their individual OIDs.
+  -- Compare the catalog with the last reviewed addresses. Only changed or
+  -- newly covered relations need per-table checks; ordinary DDL writes nothing.
   for relation_id in
-    with changed as (select classid,objid from pg_event_trigger_ddl_commands())
-    select objid from changed where classid='pg_class'::regclass
-    union
-    select c.oid from changed join pg_class c on c.relnamespace=changed.objid
-    where changed.classid='pg_namespace'::regclass and c.relkind in ('r','p','f')
-    order by 1
+    with namespaces as materialized (
+      select oid, nspname, migration_guard_private.protected_schema(nspname) as protected
+      from pg_namespace
+    )
+    select c.oid from pg_class c join namespaces n on n.oid=c.relnamespace
+    left join migration_guard_private.protected_relations r on r.relation_id=c.oid
+    where c.relkind in ('r','p','f') and c.relpersistence <> 't'
+      and ((r.relation_id is null and n.protected)
+        or (r.relation_id is not null and (not n.protected
+            or r.object_names is distinct from array[n.nspname::text,c.relname::text])))
+    order by c.oid
   loop
     perform migration_guard_private.check_relation_scope(relation_id);
   end loop;
@@ -70,8 +86,6 @@ revoke all on function migration_guard_private.check_relation_scope(oid),
   migration_guard_private.guard_scope_changes(), migration_guard_private.forget_dropped_relations()
   from public, anon, authenticated, service_role;
 create event trigger clu_guard_scope_changes on ddl_command_end
-  when tag in ('ALTER SCHEMA','CREATE SCHEMA','ALTER TABLE','ALTER FOREIGN TABLE','CREATE TABLE',
-               'CREATE TABLE AS','SELECT INTO','CREATE FOREIGN TABLE')
   execute function migration_guard_private.guard_scope_changes();
 create event trigger clu_forget_dropped_relations on sql_drop
   execute function migration_guard_private.forget_dropped_relations();
