@@ -73,6 +73,13 @@ jobs:
       - name: Test Preview deployment safeguards
         run: node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs
 
+      - name: Verify read-only access to Preview approval comments
+        if: github.repository_id == '1224232781'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: node -e "require('./scripts/release/preview-migrations.cjs').readOwnerApproval('0'.repeat(64))"
+
       - name: Check public build settings and private file exclusions
         run: node --test scripts/test-public-client-security.cjs
 
@@ -181,6 +188,9 @@ jobs:
 
       - name: Test protected extension relocation on the local database
         run: docker exec -i supabase_db_CampusClutch psql -Xq -U supabase_admin -d postgres < scripts/test-database-guard-extension.sql
+
+      - name: Test concurrent table creation and schema renames
+        run: python3 scripts/test-database-guard-concurrency.py
 
       - name: Configure the test app for the local API
         run: |

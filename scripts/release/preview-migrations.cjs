@@ -48,7 +48,49 @@ function snapshotPlan(projectRef, workdir, names) {
   return { config, configHash, files, digest: sha256(JSON.stringify(manifest)) };
 }
 
-function guardMigrations(mode, workdir, approved, cli, report) {
+// Query the tested commit directly. The owner and author IDs below come from
+// GitHub; configuration variables and mutable account names cannot grant approval.
+const approvalQuery = `query($owner: String!, $repo: String!, $sha: GitObjectID!, $endCursor: String) {
+  repository(owner: $owner, name: $repo) {
+    owner { __typename id }
+    object(oid: $sha) { ... on Commit {
+      oid
+      comments(first: 100, after: $endCursor) {
+        nodes { author { ... on User { id } } body path lastEditedAt isMinimized }
+        pageInfo { hasNextPage endCursor }
+      }
+    } }
+  }
+}`;
+
+function hasOwnerApproval(pages, sha, digest) {
+  assert.ok(Array.isArray(pages) && pages.length, 'Missing GitHub approval response');
+  const expected = 'approve-preview-migration ' + digest;
+  let approved = false;
+  for (const [index, page] of pages.entries()) {
+    assert.ok(!page.errors && page.data?.repository, 'Incomplete GitHub approval response');
+    const { owner, object } = page.data.repository;
+    assert.ok(owner?.__typename === 'User' && typeof owner.id === 'string' && owner.id, 'Expected a user-owned Preview repository');
+    assert.equal(object?.oid, sha, 'Unexpected commit in GitHub approval response');
+    assert.equal(object.comments.pageInfo?.hasNextPage, index < pages.length - 1, 'Incomplete GitHub comment pagination');
+    if (object.comments.nodes.some(comment => comment?.author?.id === owner.id &&
+      comment.path === null && comment.lastEditedAt === null && comment.isMinimized === false && comment.body === expected)) approved = true;
+  }
+  return approved;
+}
+
+function readOwnerApproval(digest) {
+  const sha = process.env.TESTED_SHA;
+  assert.match(sha, /^[0-9a-f]{40}$/);
+  const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+  const args = ['api', 'graphql', '--paginate', '--slurp', '-f', 'query=' + approvalQuery,
+    '-f', 'owner=' + owner, '-f', 'repo=' + repo, '-f', 'sha=' + sha];
+  const result = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (result.error || result.status !== 0) throw Error('Could not verify the Preview approval with GitHub.');
+  return hasOwnerApproval(JSON.parse(result.stdout), sha, digest);
+}
+
+function guardMigrations(mode, workdir, isApproved, cli, report) {
   assert.ok(['check', 'apply'].includes(mode), 'Expected check or apply');
   const db = path.join(workdir, 'supabase');
   const linked = fs.readFileSync(path.join(db, '.temp', 'project-ref'), 'utf8').trim();
@@ -63,8 +105,9 @@ function guardMigrations(mode, workdir, approved, cli, report) {
   }
   const { config, configHash, files, digest } = snapshotPlan(linked, workdir, names);
   report(['Preview migration plan for ' + linked, 'supabase/config.toml  ' + configHash, ...files.map(file => file.name + '  ' + file.hash), 'Plan SHA-256: ' + digest].join('\n'));
-  assert.equal(approved, digest, 'Review the pending SQL and set CLU_APPROVED_MIGRATION_PLAN in the preview environment to this exact plan SHA-256 before retrying.');
-  if (mode === 'check') return;
+  const requireApproval = () => assert.ok(isApproved(digest) === true,
+    'After reviewing the SQL, the repository owner must comment on the tested commit: approve-preview-migration ' + digest);
+  if (mode === 'check') return requireApproval();
 
   // The CLI recomputes its own plan when it pushes. Preserve the migration names
   // it needs for history checks, but only give it the approved SQL bytes.
@@ -82,13 +125,14 @@ function guardMigrations(mode, workdir, approved, cli, report) {
       fs.writeFileSync(path.join(destFiles, name), reviewed.get(name) ?? stopSql);
     }
     for (const { name } of files) assert.ok(fs.existsSync(path.join(destFiles, name)), 'Approved migration is missing: ' + name);
+    requireApproval();
     cli([...args, '--yes', '--workdir', copy]);
   } finally {
     fs.rmSync(copy, { recursive: true, force: true });
   }
 }
 
-module.exports = { parsePlan, snapshotPlan, guardMigrations };
+module.exports = { parsePlan, snapshotPlan, guardMigrations, hasOwnerApproval, readOwnerApproval };
 if (require.main === module) {
   try {
     const cli = args => {
@@ -97,7 +141,7 @@ if (require.main === module) {
       if (result.status !== 0) throw Error('Supabase CLI failed: ' + (result.stderr || result.stdout).trim());
       return result;
     };
-    guardMigrations(process.argv[2], process.argv[3], process.env.CLU_APPROVED_MIGRATION_PLAN, cli, console.log);
+    guardMigrations(process.argv[2], process.argv[3], readOwnerApproval, cli, console.log);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

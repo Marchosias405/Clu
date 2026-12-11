@@ -88,7 +88,7 @@ jobs:
           eas env:exec preview 'node scripts/release/preview.cjs target' --non-interactive
       - name: Check the linked Preview migration plan
         env:
-          CLU_APPROVED_MIGRATION_PLAN: ${{ vars.CLU_APPROVED_MIGRATION_PLAN }}
+          GH_TOKEN: ${{ github.token }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -155,7 +155,7 @@ jobs:
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TESTED_SHA"
       - name: Deploy Preview migrations and Edge Functions
         env:
-          CLU_APPROVED_MIGRATION_PLAN: ${{ vars.CLU_APPROVED_MIGRATION_PLAN }}
+          GH_TOKEN: ${{ github.token }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |

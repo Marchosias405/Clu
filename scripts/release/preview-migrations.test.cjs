@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { project } = require('./preview.cjs');
-const { parsePlan, snapshotPlan, guardMigrations } = require('./preview-migrations.cjs');
+const { parsePlan, snapshotPlan, guardMigrations, hasOwnerApproval } = require('./preview-migrations.cjs');
 
 const current = '20261123112233_current.sql';
 const earlier = '20261121112233_earlier.sql';
@@ -32,7 +32,7 @@ function setup(t) {
     if (args.includes('--dry-run')) return result;
     assert.fail('Unexpected mutating CLI call');
   };
-  const guard = (mode, approved, run = cli) => guardMigrations(mode, root, approved, run, () => {});
+  const guard = (mode, approved, run = cli) => guardMigrations(mode, root, digest => digest === approved, run, () => {});
   return { root, db, migration, calls, result, cli, guard };
 }
 
@@ -65,12 +65,12 @@ test('approval covers the linked project, config, filenames, order and exact fil
 test('empty remote plan skips db push, new or changed plans are denied before mutations', t => {
   const { root, migration, calls, result, guard, db } = setup(t);
   const approval = snapshotPlan(project, root, [current]).digest;
-  assert.throws(() => guard('check'), /CLU_APPROVED_MIGRATION_PLAN/);
+  assert.throws(() => guard('check'), /approve-preview-migration/);
   guard('check', approval);
   fs.appendFileSync(migration(current), 'SELECT 3;');
-  assert.throws(() => guard('apply', approval), /CLU_APPROVED_MIGRATION_PLAN/);
+  assert.throws(() => guard('apply', approval), /approve-preview-migration/);
   result.stderr = list(current, earlier);
-  assert.throws(() => guard('apply', approval), /CLU_APPROVED_MIGRATION_PLAN/);
+  assert.throws(() => guard('apply', approval), /approve-preview-migration/);
   result.stderr = notice; result.stdout = empty;
   guard('apply');
   assert.ok(calls.every(args => args[0] === '--version' || args.includes('--dry-run')));
@@ -103,10 +103,42 @@ test('Preview gate runs before the APK and repeats immediately at deployment', (
     ['Deploy Preview migrations and Edge Functions', 'apply'],
   ]) {
     const body = workflow.split('      - name: ' + step + '\n')[1]?.split('      - name: ')[0];
-    assert.ok(body?.includes('CLU_APPROVED_MIGRATION_PLAN: ${{ vars.CLU_APPROVED_MIGRATION_PLAN }}'));
+    assert.ok(body?.includes('GH_TOKEN: ${{ github.token }}'));
     assert.ok(body.includes('node scripts/release/preview-migrations.cjs ' + action + ' "$RUNNER_TEMP/preview-db"'));
   }
-  assert.doesNotMatch(workflow, /db push .*--yes/);
+  assert.doesNotMatch(workflow, /db push .*--yes|CLU_APPROVED_MIGRATION_PLAN/);
   assert.ok(workflow.indexOf('preview-migrations.cjs check') < workflow.indexOf("Submit or resume this workflow's signed Preview APK"));
   assert.ok(workflow.indexOf('preview-migrations.cjs apply') < workflow.indexOf('"$cli" functions deploy'));
+});
+
+test('only an unedited owner comment on the tested commit approves the exact Preview plan', () => {
+  const sha = 'a'.repeat(40);
+  const digest = 'b'.repeat(64);
+  const owner = { __typename: 'User', id: 'owner123' };
+  const comment = { author: { id: owner.id }, body: 'approve-preview-migration ' + digest,
+    path: null, lastEditedAt: null, isMinimized: false };
+  const page = (nodes, hasNextPage = false, oid = sha) => ({
+    data: { repository: { owner, object: { oid, comments: { nodes, pageInfo: { hasNextPage } } } } },
+  });
+  assert.ok(hasOwnerApproval([page([], true), page([comment])], sha, digest));
+  assert.equal(hasOwnerApproval([page([])], sha, digest), false, 'deleted approval');
+  for (const change of [{ author: { id: 'someone-else' } }, { author: null }, { isMinimized: true },
+    { path: 'README.md' }, { lastEditedAt: '2026-11-01T00:00:00Z' }, { body: 'approve-preview-migration ' + 'c'.repeat(64) },
+    { body: 'approve-production-migration ' + digest }]) {
+    assert.equal(hasOwnerApproval([page([{ ...comment, ...change }])], sha, digest), false);
+  }
+  assert.throws(() => hasOwnerApproval([page([comment], false, 'c'.repeat(40))], sha, digest));
+  assert.throws(() => hasOwnerApproval([page([comment], true)], sha, digest));
+  assert.throws(() => hasOwnerApproval([{ ...page([comment]), errors: [{ message: 'partial data' }] }], sha, digest));
+});
+
+test('an empty plan skips the approval lookup and applying a pending plan rereads its approval', t => {
+  const { root, result, cli } = setup(t);
+  let reads = 0;
+  const approveOnce = () => ++reads === 1;
+  guardMigrations('check', root, approveOnce, cli, () => {});
+  assert.throws(() => guardMigrations('apply', root, approveOnce, cli, () => {}), /approve-preview-migration/);
+  result.stderr = notice; result.stdout = empty;
+  guardMigrations('apply', root, approveOnce, cli, () => {});
+  assert.equal(reads, 2);
 });

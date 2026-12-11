@@ -12,6 +12,41 @@ create table migration_guard_private.protected_relations (
 alter table migration_guard_private.protected_relations enable row level security;
 revoke all on migration_guard_private.protected_relations from public, anon, authenticated, service_role;
 
+-- Serialize a namespace alteration with DDL that can change its membership.
+-- Table operations share this single row, so independent DDL can still run
+-- concurrently. A fresh row version makes older fixed snapshots fail closed.
+create table migration_guard_private.schema_ddl_fence (
+  singleton boolean primary key check (singleton),
+  last_schema_change xid8 not null
+);
+alter table migration_guard_private.schema_ddl_fence enable row level security;
+revoke all on migration_guard_private.schema_ddl_fence from public, anon, authenticated, service_role;
+insert into migration_guard_private.schema_ddl_fence values (true,pg_current_xact_id());
+
+create function migration_guard_private.lock_schema_ddl()
+returns event_trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_tag = 'ALTER SCHEMA' then
+    -- Enrollment must see tables committed while waiting for the fence.
+    if current_setting('transaction_isolation') in ('repeatable read','serializable') then
+      raise exception 'Clu database guard requires READ COMMITTED for ALTER SCHEMA'
+        using errcode='25001', hint='Retry the schema change in a new READ COMMITTED transaction.';
+    end if;
+    update migration_guard_private.schema_ddl_fence set last_schema_change=pg_current_xact_id() where singleton;
+  else
+    perform 1 from migration_guard_private.schema_ddl_fence where singleton for share;
+  end if;
+  if not found then
+    raise exception 'Clu database guard cannot see the schema DDL fence' using errcode='40001';
+  end if;
+end;
+$$;
+revoke all on function migration_guard_private.lock_schema_ddl() from public, anon, authenticated, service_role;
+create event trigger clu_lock_schema_ddl on ddl_command_start
+  when tag in ('ALTER SCHEMA','CREATE SCHEMA','CREATE TABLE','CREATE TABLE AS','SELECT INTO','ALTER TABLE',
+               'CREATE FOREIGN TABLE','ALTER FOREIGN TABLE','IMPORT FOREIGN SCHEMA','CREATE EXTENSION','ALTER EXTENSION')
+  execute function migration_guard_private.lock_schema_ddl();
+
 create function migration_guard_private.check_relation_scope(target_id oid)
 returns void language plpgsql security invoker set search_path = '' as $$
 declare
