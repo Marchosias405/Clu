@@ -208,7 +208,18 @@ Seed data must contain only fake development records.
 
 Never add real student data, production credentials, private messages, or personal information.
 
+## Installing the scope guard on a hosted database
+
+When the pending plan includes `20261211035358_guard_protected_scope_changes.sql`, the database owner needs a schema-maintenance window. A transaction that started changing tables before the new event triggers became visible could otherwise commit after the initial table inventory. Use the existing approval for the exact deployment plan.
+
+1. Before approving the plan, pause other migration jobs, dashboard schema edits, scheduled DDL and service or extension upgrades on the target project. Have each schema writer finish or roll back its open transactions, including idle and queued sessions. Resolve prepared transactions with their owners. If an external writer's pause cannot be confirmed, postpone installation. Ordinary student requests can continue.
+2. Keep the window open through the approved push. The migration checks for other sessions' held or waiting exclusive table locks and prepared transactions, then registers the tables and verifies their coverage before commit. If installation stops, inspect the cause and remote migration history before retrying.
+3. After commit, open a **fresh connection** to the verified project as the database owner. Run `select migration_guard_private.verify_scope_enrollment();`. Successful completion confirms current registrations and their required truncate triggers, including scope registration for foreign tables. Record the result alongside the project, commit and migration approval. Resume schema changes only after this check succeeds.
+4. If verification flags a relation, keep the window open. Compare its current name, OID and expected protection with the reviewed schema and the migration's backfill. For a confirmed missing registration on a table still in protected scope, obtain approval for that specific repair. In a transaction the owner can call `migration_guard_private.check_relation_scope('schema_name.table_name'::regclass)` with the reviewed table, rerun the verification and commit on success. Repeat step 3. Investigate moved tables, changed identities or unexpected trigger definitions before choosing a recovery operation.
+
 ## Hosted Development Project
+
+If the pending plan installs the scope guard, open the [hosted installation window](#installing-the-scope-guard-on-a-hosted-database) before approving the Development manifest.
 
 Use a clean, isolated checkout of the commit tested on a disposable database. Install the locked dependencies there and reserve that checkout for the release. If an owner already committed a migration through the SQL Editor or `psql`, first follow [Reconcile a manual Development migration](#reconcile-a-manual-development-migration). Otherwise run the entire PowerShell block below as one command from the checkout root. It pauses for the maintainer to review the Development project reference, tested commit, ordered filenames and SHA-256 hashes. Save that manifest with the approval.
 

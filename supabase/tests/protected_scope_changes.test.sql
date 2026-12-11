@@ -54,6 +54,14 @@ select is_empty($$select 1 from migration_guard_private.protected_relations r
 create extension if not exists postgres_fdw with schema extensions;
 create server guard_scope_test_foreign foreign data wrapper postgres_fdw;
 create foreign table scope_test_private.foreign_student (id integer) server guard_scope_test_foreign;
+select lives_ok($$select migration_guard_private.verify_scope_enrollment()$$,
+  'The installation check covers the registered tables and foreign tables');
+delete from migration_guard_private.protected_relations where relation_id='scope_test_private.foreign_student'::regclass;
+select throws_ok($$select migration_guard_private.verify_scope_enrollment()$$,'55000',null,
+  'Installation verification detects a missing foreign-table registration');
+select migration_guard_private.check_relation_scope('scope_test_private.foreign_student'::regclass);
+select lives_ok($$select migration_guard_private.verify_scope_enrollment()$$,
+  'Re-enrolling the expected table restores complete coverage');
 select throws_ok($$alter foreign table scope_test_private.foreign_student set schema scope_test_shared$$,
   '42501',null,'Scope exit applies to a foreign table covered by protected drop checks');
 

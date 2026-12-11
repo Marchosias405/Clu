@@ -1,7 +1,7 @@
 begin isolation level repeatable read;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(4);
+select plan(5);
 
 create schema guard_snapshot_fixture;
 create table guard_snapshot_fixture.entries (id integer);
@@ -10,6 +10,9 @@ select throws_ok($$alter schema guard_snapshot_fixture rename to guard_snapshot_
   'Fixed snapshots must retry schema alterations in a new READ COMMITTED transaction');
 select ok(to_regclass('guard_snapshot_fixture.entries') is not null,
   'The rejected alteration keeps the fixture under its original name');
+select throws_ok($$alter extension pgtap add table guard_snapshot_fixture.entries$$,'25001',
+  'Clu database guard requires READ COMMITTED for ALTER EXTENSION',
+  'Extension maintenance uses a current view of its member relations');
 create function guard_snapshot_fixture.record_change() returns trigger language plpgsql as $$ begin return null; end; $$;
 select lives_ok($$create trigger clu_guard_truncate after insert on guard_snapshot_fixture.entries
   execute function guard_snapshot_fixture.record_change()$$,

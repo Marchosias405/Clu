@@ -126,6 +126,31 @@ def check_drop_cleanup(schema, isolation):
     assert sql(registered).stdout.strip() == 'f', 'Dropping the table must remove its exact registry entry'
 
 
+def check_foreign_maintenance(schema, isolation):
+    protected = schema + '_private'
+    table = protected + '.foreign_sample'
+    # The wrapper has no handler, connection, or remote data.
+    sql(f'create schema {protected}; create foreign data wrapper {schema}; create server {schema} foreign data wrapper {schema}')
+    rename_column = f'alter foreign table {table} rename column id to entry_id'
+    try:
+        with session(prefix + '_first') as stale:
+            hold(stale, f'begin isolation level {isolation}')
+            sql(f'create foreign table {table} (id integer) server {schema}')
+            _, error = stale.communicate(rename_column + ';\nrollback;\n', timeout=20)
+            assert stale.returncode and '40001:' in error, error
+        sql(f'begin isolation level {isolation}; {rename_column}; commit')
+        assert sql(f"""select exists(select from migration_guard_private.protected_relations
+            where relation_id='{table}'::regclass and object_names=array['{protected}','foreign_sample']
+              and not truncate_guard_attached)""").stdout.strip() == 't'
+        assert sql(f"""select exists(select from pg_attribute
+            where attrelid='{table}'::regclass and attname='entry_id' and not attisdropped)""").stdout.strip() == 't'
+    finally:
+        if sql(f"select to_regclass('{table}') is not null").stdout.strip() == 't':
+            sql(f"""begin; select migration_guard_private.authorize_change('drop table',array['{protected}','foreign_sample'],
+                'Remove local CI fixture'); drop foreign table {table}; commit""")
+        sql(f'drop server {schema}; drop foreign data wrapper {schema}')
+
+
 def cleanup(schema):
     for name in (schema, schema + '_private'):
         if sql(f"select to_regnamespace('{name}') is null").stdout.strip() == 't':
@@ -142,7 +167,7 @@ def cleanup(schema):
 
 
 for case in ('create_first', 'rename_first', 'repeatable_read', 'serializable', 'drop_repeatable_read', 'drop_serializable',
-             'drop_first_private', 'cascade_first_private'):
+             'drop_first_private', 'cascade_first_private', 'foreign_repeatable_read', 'foreign_serializable'):
     fixture = prefix + '_' + case
     sql(f'create schema {fixture}')
     try:
@@ -152,6 +177,8 @@ for case in ('create_first', 'rename_first', 'repeatable_read', 'serializable', 
             check_drop_then_rename(fixture, case == 'cascade_first_private')
         elif case.startswith('drop_'):
             check_drop_cleanup(fixture, case[5:].replace('_', ' '))
+        elif case.startswith('foreign_'):
+            check_foreign_maintenance(fixture, case[8:].replace('_', ' '))
         else:
             check_fixed_snapshot(fixture, case.replace('_', ' '))
         print('PASS schema DDL ordering: ' + case, flush=True)

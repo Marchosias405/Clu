@@ -2,6 +2,19 @@ begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '90s';
 
+-- The owner pauses schema changes before installation. Catch an unfinished or
+-- queued table DDL transaction before taking the initial catalog inventory.
+do $$
+begin
+  if exists (
+    select from pg_locks where database=(select oid from pg_database where datname=current_database())
+      and locktype='relation' and mode='AccessExclusiveLock' and pid is distinct from pg_backend_pid()
+  ) or exists (select from pg_prepared_xacts where database=current_database()) then
+    raise exception 'Clu guard installation requires a drained DDL maintenance window' using errcode='55000';
+  end if;
+end;
+$$;
+
 -- ddl_command_end reports the new address. Remember the last protected address
 -- so a move can be approved by the original name and the same relation OID.
 create table migration_guard_private.protected_relations (
@@ -28,12 +41,14 @@ insert into migration_guard_private.schema_ddl_fence values (true,pg_current_xac
 create function migration_guard_private.lock_schema_ddl()
 returns event_trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- Schema and extension relocations can move tables without reporting each
+  -- member OID; the scope scan needs a current view of their membership.
+  if tg_tag in ('ALTER SCHEMA','ALTER EXTENSION')
+      and current_setting('transaction_isolation') in ('repeatable read','serializable') then
+    raise exception 'Clu database guard requires READ COMMITTED for %', tg_tag
+      using errcode='25001', hint='Retry the change in a new READ COMMITTED transaction.';
+  end if;
   if tg_tag = 'ALTER SCHEMA' then
-    -- Enrollment must see tables committed while waiting for the fence.
-    if current_setting('transaction_isolation') in ('repeatable read','serializable') then
-      raise exception 'Clu database guard requires READ COMMITTED for ALTER SCHEMA'
-        using errcode='25001', hint='Retry the schema change in a new READ COMMITTED transaction.';
-    end if;
     update migration_guard_private.schema_ddl_fence set last_schema_change=pg_current_xact_id() where singleton;
   else
     perform 1 from migration_guard_private.schema_ddl_fence where singleton for share;
@@ -130,6 +145,16 @@ begin
   -- cannot change which schema a relation belongs to.
   if tg_tag = 'CREATE TRIGGER' then return; end if;
 
+  -- PostgreSQL reports the directly altered relation even when a fixed
+  -- snapshot cannot see its latest registration. Foreign tables have no
+  -- truncate trigger, but their scope changes need the same conflict check.
+  if tg_tag in ('ALTER TABLE','ALTER FOREIGN TABLE')
+      and current_setting('transaction_isolation') in ('repeatable read','serializable') then
+    perform migration_guard_private.check_registration_snapshot(changed.objid) from (
+      select distinct cmd.objid from pg_event_trigger_ddl_commands() cmd where cmd.classid='pg_class'::regclass
+    ) changed order by changed.objid;
+  end if;
+
   -- Compound commands, including extension relocations and foreign schema
   -- imports, can change tables without reporting their individual OIDs.
   -- Compare the catalog with the last reviewed addresses. Only changed or
@@ -179,10 +204,11 @@ $$;
 create function migration_guard_private.guard_trigger_changes()
 returns event_trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if current_setting('transaction_isolation') in ('repeatable read','serializable') then
+  if tg_tag in ('CREATE TRIGGER','ALTER TRIGGER')
+      and current_setting('transaction_isolation') in ('repeatable read','serializable') then
     perform migration_guard_private.check_registration_snapshot(changed.tgrelid) from (
       select distinct t.tgrelid from pg_event_trigger_ddl_commands() cmd join pg_trigger t
-        on (cmd.classid='pg_trigger'::regclass and cmd.objid=t.oid) or (cmd.classid='pg_class'::regclass and cmd.objid=t.tgrelid)
+        on cmd.classid='pg_trigger'::regclass and cmd.objid=t.oid
       where t.tgname='clu_guard_truncate' or t.tgfoid='migration_guard_private.guard_truncate()'::regprocedure
     ) changed order by changed.tgrelid;
   end if;
@@ -213,5 +239,29 @@ join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace
 where t.tgname='clu_guard_truncate' and t.tgfoid='migration_guard_private.guard_truncate()'::regprocedure
   and c.relkind in ('r','p') and c.relpersistence <> 't'
 on conflict (relation_id) do update set truncate_guard_attached=true where not r.truncate_guard_attached;
-select migration_guard_private.verify_truncate_guards();
+-- Recheck from a fresh connection before reopening hosted DDL. Foreign tables
+-- have scope registrations; Clu installs truncate guards on local tables.
+create function migration_guard_private.verify_scope_enrollment()
+returns void language plpgsql security invoker set search_path = '' as $$
+declare
+  missing oid;
+begin
+  select c.oid into missing from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    left join pg_trigger t on t.tgrelid=c.oid and t.tgname='clu_guard_truncate'
+      and t.tgfoid='migration_guard_private.guard_truncate()'::regprocedure
+    left join migration_guard_private.protected_relations r on r.relation_id=c.oid
+  where c.relkind in ('r','p','f') and c.relpersistence <> 't'
+    and (migration_guard_private.protected_schema(n.nspname) or t.oid is not null)
+    and (r.object_names is distinct from array[n.nspname::text,c.relname::text]
+      or ((t.oid is not null or (c.relkind <> 'f' and migration_guard_private.protected_truncate(n.nspname,c.relname)))
+        and not r.truncate_guard_attached))
+  order by c.oid limit 1;
+  if found then
+    raise exception 'Incomplete Clu guard enrollment for %', missing::regclass using errcode='55000';
+  end if;
+  perform migration_guard_private.verify_truncate_guards();
+end;
+$$;
+revoke all on function migration_guard_private.verify_scope_enrollment() from public, anon, authenticated, service_role;
+select migration_guard_private.verify_scope_enrollment();
 commit;

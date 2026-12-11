@@ -31,6 +31,8 @@ alias used in password-recovery emails.
 
 When Preview has pending migrations, the deployment checks the exact plan before spending an Android build and again immediately before applying it. The run reports the pending filenames and a SHA-256 digest covering the project, Supabase configuration, migration order and SQL contents. An empty plan can proceed without a database approval.
 
+If the plan includes `20261211035358_guard_protected_scope_changes.sql`, the owner opens the [scope guard installation window](backend-setup.md#installing-the-scope-guard-on-a-hosted-database) before posting the approval comment. Keep other schema writers paused until the post-commit enrollment check succeeds on Preview.
+
 1. Open the failed **Deploy Preview** run. Check that the target is `udbijakeasbvoycjyghe`. Review each listed file at the tested commit, including backfills and dependencies.
 2. For an operation that can destroy data, establish which rows or objects it will affect and how you would recover them. A database backup covers database records. Files in Supabase Storage need their own recovery plan.
 3. If a pending file needs a database unlock, keep the release stopped and follow the owner procedure below. Once the plan is ready for CI, the GitHub repository owner opens the tested commit on `main` (the commit SHA in the run). In the comment box below the commit diff, post a new, single-line comment containing `approve-preview-migration DIGEST`. Replace `DIGEST` with the exact 64-character SHA-256 from the reviewed run.
@@ -46,7 +48,7 @@ Dropping a schema requires approval for that schema. `DROP OWNED` is blocked. In
 
 Moving or renaming a table so that its new name falls outside its current drop or truncate protection requires a separate `leave scope` approval. Use the schema and table name from **before** the move. If a schema rename would move several tables out of scope, review and authorize each affected table, partition and foreign table before the rename. An existing truncate trigger stays attached after an approved move. To truncate that table later, authorize its new name.
 
-Run `ALTER SCHEMA` at PostgreSQL's default isolation level, `READ COMMITTED`. The guard coordinates schema changes with concurrent table creation, extension changes and foreign-table imports so it can see every affected table. If PostgreSQL returns `40001` during concurrent maintenance, start a new transaction and check the plan against the current objects before retrying.
+Run `ALTER SCHEMA` and `ALTER EXTENSION` at PostgreSQL's default isolation level, `READ COMMITTED`. These operations can affect several tables at once. The guard needs a current view of their membership. If PostgreSQL returns `40001` during concurrent maintenance, start a new transaction and check the plan against the current objects before retrying.
 
 Before manual maintenance, delete any matching approval comments and cancel all queued or active **Deploy Preview** runs for the release. Wait until each run has finished or shows **Cancelled**. If a run reached the database push, confirm its database session has finished and check Preview's migration history and the actual schema and data effects before running SQL yourself. Cancellation can leave earlier migration files committed. Investigate any uncertain outcome before continuing.
 
