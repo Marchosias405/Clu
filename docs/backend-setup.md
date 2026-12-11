@@ -159,7 +159,7 @@ Supabase Studio can be used to inspect the local database, authentication record
 Reset the local database from version-controlled migrations:
 
 ```powershell
-npx supabase db reset
+npx supabase db reset --local
 ```
 
 This command recreates the local database, applies migrations from `supabase/migrations`, and runs `supabase/seed.sql`.
@@ -183,7 +183,7 @@ supabase/migrations/
 Test the full migration history locally:
 
 ```powershell
-npx supabase db reset
+npx supabase db reset --local
 ```
 
 Schema changes must be stored in migrations. Do not rely on manual dashboard changes as the permanent source of truth.
@@ -201,7 +201,7 @@ supabase/seed.sql
 Seed data is loaded automatically by:
 
 ```powershell
-npx supabase db reset
+npx supabase db reset --local
 ```
 
 Seed data must contain only fake development records.
@@ -224,13 +224,13 @@ npx supabase projects list
 
 The linked marker should remain beside Clu Development.
 
-After migrations are created, reviewed, and tested locally, they can later be applied to the linked Development project with:
+After testing locally, inspect the pending plan for the linked Development project.
 
 ```powershell
-npx supabase db push
+npx supabase db push --linked --dry-run
 ```
 
-Do not run `db push` until the migration being deployed has been reviewed.
+Verify the project reference and read every pending SQL file. For destructive work, record the affected objects, data and recovery procedure, then obtain the maintainer’s approval for that exact plan. See [hosted database changes](../AGENTS.md) and the [Preview deployment guide](preview-deployment.md).
 
 Do not create feature tables during Task 4.
 

@@ -27,9 +27,30 @@ alias used in password-recovery emails.
 - In GitHub **Settings → Environments**, create `preview` and restrict deployments to `main`. Set the environment secrets `EXPO_TOKEN` and `SUPABASE_ACCESS_TOKEN` using deployment credentials scoped as narrowly as available. Supabase can issue a temporary database login. Set `SUPABASE_DB_PASSWORD` only if the deployment identity needs a database password to connect.
 - In Expo, use the existing `preview` environment, its public Supabase settings, the `GOOGLE_SERVICES_JSON` Android client file variable and the existing Android signing credentials. The APK consumes an EAS Android build when the workflow run has no usable build receipt. Check the account’s build allowance before enabling deployments.
 
-## What gets released
+## Approving a hosted migration
+
+When Preview has pending migrations, the deployment checks the exact plan before spending an Android build and again immediately before applying it. The run reports the pending filenames and a SHA-256 digest covering the project, Supabase configuration, migration order and SQL contents. An empty plan can proceed without a database approval.
+
+1. Open the failed **Deploy Preview** run. Check that the target is `udbijakeasbvoycjyghe`. Review each listed file at the tested commit, including backfills and dependencies.
+2. For an operation that can destroy data, establish which rows or objects it will affect and how you would recover them. A database backup covers database records. Files in Supabase Storage need their own recovery plan.
+3. After approving the plan, open **GitHub → Settings → Environments → preview → Environment variables**. Set `CLU_APPROVED_MIGRATION_PLAN` to the digest from the reviewed run. Only maintainers responsible for database changes should manage this value.
+4. Rerun the failed job. A change to the plan requires another review. Clear the variable when the deployment finishes.
+
+The approval covers one exact plan. Protected database operations also require an object-specific unlock inside the transaction that performs the work. The maintainer must approve that operation separately before an agent uses the unlock. For dashboard, CLI and connected-tool changes, follow the [hosted database instructions](../AGENTS.md).
+
+## When PostgreSQL refuses a change
+
+An error beginning `Clu database guard requires approval` identifies the operation and object PostgreSQL protected. An ordinary migration, dashboard edit or API call can encounter the same guard. Read the error, inspect dependencies and review the effect before retrying. Account erasure, referral awards and other normal app operations still use their existing permissions and workflows.
+
+Dropping a schema requires approval for that schema. `DROP OWNED` is blocked. In `public`, Clu’s `*_private` schemas, `auth` and `storage`, the guard also checks table and column drops, dependencies removed through `CASCADE`, and physical column-type rewrites. Truncation is protected on Clu tables and on `auth.users`, `auth.identities`, `storage.buckets` and `storage.objects`.
+
+For approved maintenance, the database owner opens a transaction and calls `migration_guard_private.authorize_change(operation, target, reason)` for each protected operation. `target` is an array of exact identifiers in schema, table, column order, as applicable. A `drop column` approval for `['public','example','obsolete']` applies only to that column and expires when the transaction ends. Execute the reviewed change in the same transaction. Ordinary application roles have no permission to grant an unlock.
+
+Row-level `UPDATE` and `DELETE`, object storage API file deletion and project deletion need their own review. A sufficiently privileged administrator can deliberately alter the safeguards. Supabase also exempts certain platform maintenance roles from user event triggers. [PostgreSQL event triggers on Supabase](https://supabase.com/blog/event-triggers-wo-superuser)
 
 To verify CD with an already signed APK, update `.github/preview-apk.json` in a pull request with the EAS build ID and its full source SHA. The APK must come from the immediately preceding `main` commit. The release may change only that receipt, the Preview workflow and this guide. GitHub checks the source and Expo build metadata, skips build submission and publishes the same install link. A failed verification stops the run. Later commits that leave the receipt untouched follow the regular build process.
+
+## What gets released
 
 - Preview is pinned to `udbijakeasbvoycjyghe`. A dry run checks the migration history in an isolated work directory before requesting an APK. The deployment skips seed data and role imports. Ten historical retention and signup-policy migrations have separate rollout checkpoints. Their exact filenames are listed in [preview.cjs](../scripts/release/preview.cjs). Review the rollout and dry run before changing that list.
 - Functions are `account-deletion`, `android-push` and `email-verified`, using the JWT settings in `supabase/config.toml`. Existing schedules, dashboard Auth configuration, worker secrets and the separately hosted password-reset page have their own rollout procedures.

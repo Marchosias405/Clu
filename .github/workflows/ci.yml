@@ -71,7 +71,7 @@ jobs:
         run: npm run check
 
       - name: Test Preview deployment safeguards
-        run: node --test scripts/release/preview.test.cjs
+        run: node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs
 
       - name: Check public build settings and private file exclusions
         run: node --test scripts/test-public-client-security.cjs
