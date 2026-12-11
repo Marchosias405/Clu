@@ -210,43 +210,49 @@ Never add real student data, production credentials, private messages, or person
 
 ## Hosted Development Project
 
-Use a clean, isolated checkout of the commit tested on a disposable database. Install the locked dependencies there and reserve that checkout for the release. From its root, link to **Clu Development**.
+Use a clean, isolated checkout of the commit tested on a disposable database. Install the locked dependencies there and reserve that checkout for the release. Run the entire PowerShell block below as one command from its root. It pauses for the maintainer to review the Development project reference, tested commit, ordered filenames and SHA-256 hashes. Save that manifest with the approval.
+
+Read each pending SQL file before approving. For a protected operation, obtain separate approval for the exact Development object, operation, affected rows, dependencies and recovery plan. The database owner runs the reviewed file interactively. Its SQL may call `migration_guard_private.authorize_change(operation, target, reason)` immediately before the approved statement, inside the same transaction. The unlock expires at commit or rollback. Automation cannot issue the unlock. At the final CLI prompt, accept only if the displayed pending list still exactly matches the approved manifest. [Hosted database rules](../AGENTS.md)
 
 ```powershell
-$devRef = 'ayisjsajufjkebvbzpdr'
-npx supabase link --project-ref $devRef
-if ($LASTEXITCODE -ne 0) { throw 'Development link failed' }
-npx supabase db push --linked --dry-run
-```
-
-If the dry run succeeds and lists pending migrations, paste every filename in the displayed order, separated by spaces. Save the project reference, tested commit and resulting filename/hash list with the approval request. If Development is up to date, stop here.
-
-```powershell
-$pending = (Read-Host 'Pending SQL filenames in order').Trim() -split '\s+'
-function Get-DevHashes($names) {
-  foreach ($name in $names) {
-    if ($name -cnotmatch '^\d{14}_[A-Za-z0-9_-]+\.sql$') { throw "Unexpected migration name: $name" }
-    $hash = Get-FileHash -LiteralPath (Join-Path 'supabase/migrations' $name) -Algorithm SHA256 -ErrorAction Stop
-    "$name $($hash.Hash)"
+& {
+  $ErrorActionPreference = 'Stop'
+  $devRef = 'ayisjsajufjkebvbzpdr'
+  function Assert-DevProject {
+    if ((Get-Content -Raw -LiteralPath 'supabase/.temp/project-ref').Trim() -cne $devRef) { throw 'Wrong Development project' }
   }
+  function Get-DevPlan {
+    Assert-DevProject
+    $output = @(npx supabase db push --linked --dry-run 2>&1 | ForEach-Object { $_.ToString().Trim() })
+    if ($LASTEXITCODE -ne 0) { throw 'Development dry run failed' }
+    if ($output -ccontains 'Remote database is up to date.') { return }
+    if ($output -cnotcontains 'Would push these migrations:' -or $output -cnotcontains 'Finished supabase db push.') { throw 'Unrecognized Development dry run' }
+    $entries = @($output -clike '•*')
+    if (!$entries.Count) { throw 'Missing pending migration list' }
+    foreach ($entry in $entries) {
+      if ($entry -cnotmatch '^• (\d{14}_[A-Za-z0-9_-]+\.sql)$') { throw "Unexpected pending migration: $entry" }
+      $name = $Matches[1]
+      $hash = Get-FileHash -LiteralPath (Join-Path 'supabase/migrations' $name) -Algorithm SHA256
+      "$name $($hash.Hash)"
+    }
+  }
+  $commit = git rev-parse --verify HEAD
+  if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the tested checkout' }
+  npx supabase link --project-ref $devRef
+  if ($LASTEXITCODE -ne 0) { throw 'Development link failed' }
+  $reviewed = @(Get-DevPlan)
+  if (!$reviewed.Count) { Write-Host 'Development is up to date.'; return }
+  Write-Host "Development $devRef at $commit"
+  $reviewed | ForEach-Object { Write-Host $_ }
+  if ((Read-Host 'Type APPLY to approve this Development manifest') -cne 'APPLY') { return }
+  $current = @(Get-DevPlan)
+  if (($current -join "`n") -cne ($reviewed -join "`n")) { throw 'Development plan changed' }
+  Assert-DevProject
+  npx supabase db push --linked
+  if ($LASTEXITCODE -ne 0) { throw 'Check the effects and history before retrying' }
+  npx supabase migration list --linked
+  if ($LASTEXITCODE -ne 0) { throw 'Check Development migration history before retrying' }
 }
-$reviewed = @(Get-DevHashes $pending)
-$reviewed
-```
-
-Read each pending file and obtain the maintainer’s approval for this manifest. For a protected operation, obtain separate approval for the exact Development object, operation, affected rows, dependencies and recovery plan. The database owner runs the reviewed file interactively. Its SQL may call `migration_guard_private.authorize_change(operation, target, reason)` immediately before the approved statement, inside the same transaction. The unlock expires at commit or rollback. Automation cannot issue the unlock. [Hosted database rules](../AGENTS.md)
-
-Immediately before applying, verify the link and repeat the dry run in the same isolated checkout. Paste the complete new list in order. The comparison stops on a changed file, filename or order. Accept the interactive push prompt only if its pending list still matches the approved manifest.
-
-```powershell
-if ((Get-Content -Raw -LiteralPath 'supabase/.temp/project-ref' -ErrorAction Stop).Trim() -cne $devRef) { throw 'Wrong project' }
-npx supabase db push --linked --dry-run
-if ($LASTEXITCODE -ne 0) { throw 'Development dry run failed' }
-$current = (Read-Host 'Current pending SQL filenames in order').Trim() -split '\s+'
-if ((@(Get-DevHashes $current) -join "`n") -cne ($reviewed -join "`n")) { throw 'Development plan changed' }
-npx supabase db push --linked
-if ($LASTEXITCODE -ne 0) { throw 'Check the effects and history before retrying' }
-npx supabase migration list --linked
 ```
 
 Verify the intended effects and that each applied version appears in Development’s remote history. `db push` records successful migrations automatically.

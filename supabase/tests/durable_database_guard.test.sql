@@ -1,8 +1,8 @@
--- This separate transaction only grants permission on a fixture name. The
--- deferred cleanup consumes the permit without touching any application data.
+-- Authorize a maintenance object that already exists. Nothing is changed and
+-- its cleanup expires this permit as soon as the transaction commits.
 begin;
 do $$begin
-  perform migration_guard_private.authorize_change('drop table',array['public','guard_fixture_copy'],'Test expiration');
+  perform migration_guard_private.authorize_change('truncate',array['migration_guard_private','approvals'],'Test expiration');
 end;$$;
 commit;
 
@@ -40,7 +40,7 @@ select throws_ok($$truncate guard_fixture_incoming_private.students$$, '42501',
   'Clu database guard requires approval for truncate on {guard_fixture_incoming_private,students}',
   'Truncation in a renamed private schema requires approval for the new qualified name');
 
-select throws_ok($$drop table public.guard_fixture_copy$$,'42501',null,
+select throws_ok($$truncate migration_guard_private.approvals$$,'42501',null,
   'Approval from an earlier committed transaction cannot be reused on the same object');
 select ok(to_regclass('migration_guard_private.installation_probe') is null,
   'The installation probe left no table');
