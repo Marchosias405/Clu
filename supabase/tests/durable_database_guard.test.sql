@@ -24,6 +24,22 @@ insert into guard_fixture.parent values (1),(2);
 insert into guard_fixture_private.entries values (1,'1','first'),(2,'2','second');
 create table public.guard_fixture_copy as select id from guard_fixture_private.entries;
 
+create schema guard_fixture_incoming;
+create table guard_fixture_incoming.students (id integer);
+create table guard_fixture_incoming.events (id integer) partition by range (id);
+create table guard_fixture_incoming.events_current partition of guard_fixture_incoming.events default;
+alter schema guard_fixture_incoming rename to guard_fixture_incoming_private;
+
+select is(
+  (select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid
+   where c.relnamespace = 'guard_fixture_incoming_private'::regnamespace
+     and t.tgfoid = 'migration_guard_private.guard_truncate()'::regprocedure
+     and t.tgenabled in ('O','A') and t.tgtype = 34),
+  3::bigint, 'Renaming a schema into protected scope guards its existing table, partitioned table and partition');
+select throws_ok($$truncate guard_fixture_incoming_private.students$$, '42501',
+  'Clu database guard requires approval for truncate on {guard_fixture_incoming_private,students}',
+  'Truncation in a renamed private schema requires approval for the new qualified name');
+
 select throws_ok($$drop table public.guard_fixture_copy$$,'42501',null,
   'Approval from an earlier committed transaction cannot be reused on the same object');
 select ok(to_regclass('migration_guard_private.installation_probe') is null,

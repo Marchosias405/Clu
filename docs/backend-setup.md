@@ -232,6 +232,15 @@ npx supabase db push --linked --dry-run
 
 Verify the project reference and read every pending SQL file. For destructive work, record the affected objects, data and recovery procedure, then obtain the maintainer’s approval for that exact plan. See [hosted database changes](../AGENTS.md) and the [Preview deployment guide](preview-deployment.md).
 
+From the same reviewed checkout, the maintainer applies the Development plan interactively. Confirm the linked project and pending filenames still match the dry run before accepting the prompt. If either has changed, stop and review the new plan.
+
+```powershell
+npx supabase db push --linked
+npx supabase migration list --linked
+```
+
+Check that each applied version appears in the remote history. A protected operation also needs its own approval and an owner-run transaction on the target project, as described in [When PostgreSQL refuses a change](preview-deployment.md#when-postgresql-refuses-a-change).
+
 Do not create feature tables during Task 4.
 
 ## Hosted Preview Project
