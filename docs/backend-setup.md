@@ -213,14 +213,22 @@ Never add real student data, production credentials, private messages, or person
 At the first rollout of this guard on **each** hosted project, check its history and catalog in a fresh owner connection, even if the CLI reports an empty plan.
 
 ```sql
-select exists (
-  select 1 from supabase_migrations.schema_migrations where version = '20261211035358'
-) as version_recorded,
-to_regclass('migration_guard_private.protected_relations') as registry,
-to_regprocedure('migration_guard_private.verify_scope_enrollment()') as verifier;
+select to_regclass('supabase_migrations.schema_migrations') as history_table,
+       to_regclass('migration_guard_private.protected_relations') as registry,
+       to_regprocedure('migration_guard_private.verify_scope_enrollment()') as verifier;
 ```
 
-If the version is pending and both objects are absent, follow the installation procedure below. If all three exist, confirm the recorded version came from the reviewed SQL and run the verifier before accepting the installation. If history and objects disagree, or an earlier body was applied under that version, pause the rollout. Keep the recorded history intact. Prepare and test a **new, later migration** against that installed revision, preserve existing registrations and run the enrollment check before resuming schema changes.
+When `history_table` exists, run the version query.
+
+```sql
+select exists (
+  select 1 from supabase_migrations.schema_migrations where version = '20261211035358'
+) as version_recorded;
+```
+
+If the history table is absent, skip the version query. On a fresh project with neither guard object, review the full initial migration plan and follow the installation procedure below. On an existing project without history, establish which migrations actually ran before approving a push.
+
+When history exists, a pending version with both guard objects absent follows the installation procedure below. For a recorded version with both objects present, confirm the recorded version came from the reviewed SQL and run the verifier before accepting the installation. If history and objects disagree, or an earlier body was applied under that version, pause the rollout. Preserve existing history and registrations. Prepare and test a **new, later migration** against the installed revision and run the enrollment check before resuming schema changes.
 
 When the pending plan includes `20261211035358_guard_protected_scope_changes.sql`, the database owner needs a schema-maintenance window. A transaction that started changing tables before the new event triggers became visible could otherwise commit after the initial table inventory. Use the existing approval for the exact deployment plan.
 

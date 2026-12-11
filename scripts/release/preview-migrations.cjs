@@ -132,7 +132,7 @@ function guardMigrations(mode, workdir, isApproved, cli, report) {
   }
 }
 
-module.exports = { parsePlan, snapshotPlan, guardMigrations, hasOwnerApproval, readOwnerApproval };
+module.exports = { parsePlan, snapshotPlan, guardMigrations, hasOwnerApproval };
 if (require.main === module) {
   try {
     const cli = args => {
