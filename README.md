@@ -1,10 +1,10 @@
 # Clu for SFU students
 
-<a href="https://clu.expo.app/"><img align="right" src="web/landing/assets/reading-raccoon.webp" width="96" alt="See Clu’s reading raccoon on the live landing page"></a>
+<a href="https://joinclu.app/"><img align="right" src="web/landing/assets/reading-raccoon.webp" width="96" alt="See Clu’s reading raccoon on the live landing page"></a>
 
 See what a course is like before enrolling. Clu brings student-written reviews, classmates and campus requests into one app. Android and the web pilot share accounts, messages and points through Supabase.
 
-[Explore the project](https://clu.expo.app/) · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory) · [Open the web pilot](https://clu--pilot.expo.app/)
+[Explore the project](https://joinclu.app/) · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory) · [Open the web pilot](https://clu--pilot.expo.app/)
 
 ## Inside Clu
 
@@ -17,7 +17,7 @@ Screens show sample reviews, profiles and postings.
 
 ## Recent improvements
 
-- **Landing page.** Beside SFU’s Academic Quadrangle, Clu’s raccoon blinks and turns a book page. Further down, it lifts the 50-point referral banner. Both illustrations stay still when reduced motion is enabled. [See the mascots in action](https://clu.expo.app/)
+- **Landing page.** Beside SFU’s Academic Quadrangle, Clu’s raccoon blinks and turns a book page. Further down, it lifts the 50-point referral banner. Both illustrations stay still when reduced motion is enabled. [See the mascots in action](https://joinclu.app/)
 - **Points and referrals.** Open **Profile → Your points** for six months of dated transactions and a shareable invite. A verified student earns 50 points once a new student uses their invite and verifies their email. Re-registering the same verified email earns no second reward.
 - **Web and Android.** Desktop screens use the extra width across courses, requests, conversations, profiles, notifications and moderation. Shared links survive sign-in and Back works after a refresh. Each main tab has its own animated raccoon pose, with reduced-motion support.
 - **Privacy and release checks.** Classmate discovery respects reciprocal profile visibility. Preview builds are tied to the tested commit, public build settings are checked before bundling, and private account operations enforce account access on the server.
@@ -93,4 +93,6 @@ node --test scripts/release/preview.test.cjs
 
 Open a pull request from a feature branch. CodeRabbit reviews architecture, security, performance and correctness, with particular attention to authentication, transactions and data deletion. Address inline findings on the same branch so CodeRabbit can review the changes. The **AI architecture review** check passes when CodeRabbit explicitly approves the latest commit.
 
-For local app and database setup, follow the [backend setup guide](docs/backend-setup.md). Feature details are in the [course catalog](docs/spring-2027-course-catalog.md), [requests](docs/task-8-requests.md), [offers and points](docs/task-9-offers.md), and [messaging](docs/task-10-messages.md) guides. [Apache 2.0 license](LICENSE)
+For local app and database setup, follow the [backend setup guide](docs/backend-setup.md). For a hosted rollout, follow the [database guard installation and verification instructions](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database).
+
+Feature details are in the [course catalog](docs/spring-2027-course-catalog.md), [requests](docs/task-8-requests.md), [offers and points](docs/task-9-offers.md), and [messaging](docs/task-10-messages.md) guides. [Apache 2.0 license](LICENSE)

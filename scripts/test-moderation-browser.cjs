@@ -1,7 +1,7 @@
 /* global __dirname */
 // Local-only moderator UI journey. No existing account receives a staff role.
 const assert = require('node:assert/strict');
-const { openRoute, reloadSignedIn } = require('./browser-auth-navigation.cjs');
+const { openRoute, reloadSignedIn, logOutFromProfile } = require('./browser-auth-navigation.cjs');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const fs = require('node:fs');
@@ -93,8 +93,8 @@ async function main() {
     assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);
     pass('ordinary accounts have no staff entry and direct links cannot reveal reports');
 
-    await profile(page, origin); await page.getByRole('button', { name: 'Log Out', exact: true }).click(); await login(page, mod); await profile(page, origin);
-    await page.getByRole('button', { name: 'Review reports', exact: true }).click();
+    await profile(page, origin); await logOutFromProfile(page, url); await login(page, mod); await profile(page, origin);
+    await page.getByRole('button', { name: 'Review reports', exact: true }).press('Enter');
     await page.getByRole('button', { name: 'Load more reports', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 20);
     assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);
@@ -214,10 +214,10 @@ async function main() {
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await page.getByText(evidence, { exact: true }).waitFor({ state: 'hidden' });
     assert.equal(await page.getByText(evidence, { exact: true }).count(), 0, 'blur unmounts private content');
-    await profile(page, origin); await page.getByRole('button', { name: 'Log Out', exact: true }).click(); await login(page, reporter);
+    await profile(page, origin); await logOutFromProfile(page, url); await login(page, reporter);
     await openRoute(page, origin + '/moderation/' + report.report_id); await page.getByText('Moderation access required', { exact: true }).waitFor();
     assert.equal(await page.getByText('Pending decision belongs only to this moderator.', { exact: true }).count(), 0);
-    await profile(page, origin); await page.getByRole('button', { name: 'Log Out', exact: true }).click(); await login(page, mod);
+    await profile(page, origin); await logOutFromProfile(page, url); await login(page, mod);
     await openRoute(page, origin + '/moderation/' + report.report_id);
     await page.getByText(evidence, { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Retry saved decision', exact: true }).count(), 0);

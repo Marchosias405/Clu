@@ -1,0 +1,144 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { project } = require('./preview.cjs');
+const { parsePlan, snapshotPlan, guardMigrations, hasOwnerApproval } = require('./preview-migrations.cjs');
+
+const current = '20261123112233_current.sql';
+const earlier = '20261121112233_earlier.sql';
+const notice = 'DRY RUN: migrations will *not* be pushed to the database.\nConnecting to remote database...\n';
+const done = 'Finished supabase db push.\n';
+const empty = 'Remote database is up to date.\n';
+const list = (...names) => notice + 'Would push these migrations:\n' + names.map(name => ' • ' + name + '\n').join('');
+
+function setup(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clu-test-migration-plan-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const db = path.join(root, 'supabase');
+  fs.mkdirSync(path.join(db, 'migrations'), { recursive: true });
+  fs.mkdirSync(path.join(db, '.temp'));
+  fs.writeFileSync(path.join(db, '.temp/project-ref'), project);
+  fs.writeFileSync(path.join(db, 'config.toml'), '');
+  const migration = name => path.join(db, 'migrations', name);
+  fs.writeFileSync(migration(current), 'SELECT 1;\n');
+  fs.writeFileSync(migration(earlier), 'SELECT 2;\n');
+  const calls = [];
+  const result = { stdout: done, stderr: list(current) };
+  const cli = args => {
+    calls.push(args);
+    if (args[0] === '--version') return { stdout: '2.109.1\n' };
+    if (args.includes('--dry-run')) return result;
+    assert.fail('Unexpected mutating CLI call');
+  };
+  const guard = (mode, approved, run = cli) => guardMigrations(mode, root, digest => digest === approved, run, () => {});
+  return { root, db, migration, calls, result, cli, guard };
+}
+
+test('reads the pinned remote dry-run contract and rejects ambiguous or unknown output', () => {
+  assert.deepEqual(parsePlan(empty, notice), []);
+  assert.deepEqual(parsePlan(done, 'Using workdir /tmp/preview-db\n' + list(earlier, current)), [earlier, current]);
+  for (const [out, err] of [
+    ['', ''], ['Local database is up to date.', notice], [empty, list(current)], [empty, notice + 'Unexpected!'],
+    [done, notice], [done, list()], [done, list(current, current)], [done, list('../' + current)],
+    [done, list(current) + 'Would seed these files:'], [empty, notice + 'Skipping migrations because it is disabled'],
+  ]) assert.throws(() => parsePlan(out, err));
+});
+
+test('approval covers the linked project, config, filenames, order and exact file bytes', t => {
+  const { root, db, migration } = setup(t);
+  const digest = snapshotPlan(project, root, [earlier, current]).digest;
+  assert.match(digest, /^[0-9a-f]{64}$/);
+  for (const [ref, names] of [['another-project', [earlier, current]], [project, [current, earlier]], [project, [current]]]) {
+    assert.notEqual(snapshotPlan(ref, root, names).digest, digest);
+  }
+  fs.writeFileSync(path.join(db, 'config.toml'), '# changed configuration\n');
+  assert.notEqual(snapshotPlan(project, root, [earlier, current]).digest, digest);
+  fs.writeFileSync(path.join(db, 'config.toml'), '');
+  fs.writeFileSync(migration(earlier), 'SELECT 2;\r\n');
+  assert.notEqual(snapshotPlan(project, root, [earlier, current]).digest, digest);
+  fs.unlinkSync(migration(earlier));
+  assert.throws(() => snapshotPlan(project, root, [earlier, current]));
+});
+
+test('empty remote plan skips db push, new or changed plans are denied before mutations', t => {
+  const { root, migration, calls, result, guard, db } = setup(t);
+  const approval = snapshotPlan(project, root, [current]).digest;
+  assert.throws(() => guard('check'), /approve-preview-migration/);
+  guard('check', approval);
+  fs.appendFileSync(migration(current), 'SELECT 3;');
+  assert.throws(() => guard('apply', approval), /approve-preview-migration/);
+  result.stderr = list(current, earlier);
+  assert.throws(() => guard('apply', approval), /approve-preview-migration/);
+  result.stderr = notice; result.stdout = empty;
+  guard('apply');
+  assert.ok(calls.every(args => args[0] === '--version' || args.includes('--dry-run')));
+  fs.writeFileSync(path.join(db, '.temp/project-ref'), 'unexpected-project');
+  assert.throws(() => guard('apply', approval), /Unexpected linked/);
+});
+
+test('real push can execute only the reviewed bytes even if migration history changes', t => {
+  const { root, migration, guard, cli } = setup(t);
+  const approval = snapshotPlan(project, root, [current]).digest;
+  let pushed = false;
+  guard('apply', approval, args => {
+    if (!args.includes('--yes')) return cli(args);
+    const reviewed = args.at(-1);
+    assert.notEqual(reviewed, root);
+    assert.deepEqual(args.slice(0, -1), ['db', 'push', '--linked', '--include-all', '--yes', '--workdir']);
+    assert.equal(fs.readFileSync(path.join(reviewed, 'supabase/.temp/project-ref'), 'utf8'), project);
+    assert.equal(fs.readFileSync(path.join(reviewed, 'supabase/migrations', current), 'utf8'), 'SELECT 1;\n');
+    assert.match(fs.readFileSync(path.join(reviewed, 'supabase/migrations', earlier), 'utf8'), /RAISE EXCEPTION/);
+    pushed = true;
+  });
+  assert.equal(pushed, true);
+  assert.equal(fs.readFileSync(migration(earlier), 'utf8'), 'SELECT 2;\n');
+});
+
+test('Preview gate runs before the APK and repeats immediately at deployment', () => {
+  const workflow = fs.readFileSync(path.join(path.dirname(require.resolve('./preview.cjs')), '../../.github/workflows/deploy-preview.yml'), 'utf8').replaceAll('\r\n', '\n');
+  for (const [step, action] of [
+    ['Check the linked Preview migration plan', 'check'],
+    ['Deploy Preview migrations and Edge Functions', 'apply'],
+  ]) {
+    const body = workflow.split('      - name: ' + step + '\n')[1]?.split('      - name: ')[0];
+    assert.ok(body?.includes('GH_TOKEN: ${{ github.token }}'));
+    assert.ok(body.includes('node scripts/release/preview-migrations.cjs ' + action + ' "$RUNNER_TEMP/preview-db"'));
+  }
+  assert.doesNotMatch(workflow, /db push .*--yes|CLU_APPROVED_MIGRATION_PLAN/);
+  assert.ok(workflow.indexOf('preview-migrations.cjs check') < workflow.indexOf("Submit or resume this workflow's signed Preview APK"));
+  assert.ok(workflow.indexOf('preview-migrations.cjs apply') < workflow.indexOf('"$cli" functions deploy'));
+});
+
+test('only an unedited owner comment on the tested commit approves the exact Preview plan', () => {
+  const sha = 'a'.repeat(40);
+  const digest = 'b'.repeat(64);
+  const owner = { __typename: 'User', id: 'owner123' };
+  const comment = { author: { id: owner.id }, body: 'approve-preview-migration ' + digest,
+    path: null, lastEditedAt: null, isMinimized: false };
+  const page = (nodes, hasNextPage = false, oid = sha) => ({
+    data: { repository: { owner, object: { oid, comments: { nodes, pageInfo: { hasNextPage } } } } },
+  });
+  assert.ok(hasOwnerApproval([page([], true), page([comment])], sha, digest));
+  assert.equal(hasOwnerApproval([page([])], sha, digest), false, 'deleted approval');
+  for (const change of [{ author: { id: 'someone-else' } }, { author: null }, { isMinimized: true },
+    { path: 'README.md' }, { lastEditedAt: '2026-11-01T00:00:00Z' }, { body: 'approve-preview-migration ' + 'c'.repeat(64) },
+    { body: 'approve-production-migration ' + digest }]) {
+    assert.equal(hasOwnerApproval([page([{ ...comment, ...change }])], sha, digest), false);
+  }
+  assert.throws(() => hasOwnerApproval([page([comment], false, 'c'.repeat(40))], sha, digest));
+  assert.throws(() => hasOwnerApproval([page([comment], true)], sha, digest));
+  assert.throws(() => hasOwnerApproval([{ ...page([comment]), errors: [{ message: 'partial data' }] }], sha, digest));
+});
+
+test('an empty plan skips the approval lookup and applying a pending plan rereads its approval', t => {
+  const { root, result, cli } = setup(t);
+  let reads = 0;
+  const approveOnce = () => ++reads === 1;
+  guardMigrations('check', root, approveOnce, cli, () => {});
+  assert.throws(() => guardMigrations('apply', root, approveOnce, cli, () => {}), /approve-preview-migration/);
+  result.stderr = notice; result.stdout = empty;
+  guardMigrations('apply', root, approveOnce, cli, () => {});
+  assert.equal(reads, 2);
+});

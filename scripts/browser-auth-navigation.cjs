@@ -18,4 +18,17 @@ async function reloadSignedIn(page) {
   await page.reload();
 }
 
-module.exports = { openRoute, reloadSignedIn };
+async function logOutFromProfile(page, authOrigin) {
+  const button = page.getByRole('button', { name: 'Log Out', exact: true });
+  // On a narrow profile, loading wallet and rating cards can move this row
+  // between pointer down and up. Enter activates the focused account action.
+  const [response] = await Promise.all([
+    page.waitForResponse(res => res.request().method() === 'POST'
+      && res.url().split('?')[0] === authOrigin + '/auth/v1/logout'),
+    button.press('Enter'),
+  ]);
+  if (!response.ok()) throw Error('Profile sign-out returned HTTP ' + response.status());
+  await page.getByRole('textbox', { name: 'Email address', exact: true }).waitFor();
+}
+
+module.exports = { openRoute, reloadSignedIn, logOutFromProfile };

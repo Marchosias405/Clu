@@ -71,7 +71,7 @@ jobs:
         run: npm run check
 
       - name: Test Preview deployment safeguards
-        run: node --test scripts/release/preview.test.cjs
+        run: node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs
 
       - name: Check public build settings and private file exclusions
         run: node --test scripts/test-public-client-security.cjs
@@ -178,6 +178,12 @@ jobs:
 
       - name: Run database tests
         run: ./node_modules/.bin/supabase test db --local
+
+      - name: Test protected extension relocation on the local database
+        run: docker exec -i supabase_db_CampusClutch psql -Xq -U supabase_admin -d postgres < scripts/test-database-guard-extension.sql
+
+      - name: Test concurrent table creation and schema renames
+        run: python3 scripts/test-database-guard-concurrency.py
 
       - name: Configure the test app for the local API
         run: |

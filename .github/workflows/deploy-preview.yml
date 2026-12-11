@@ -88,6 +88,7 @@ jobs:
           eas env:exec preview 'node scripts/release/preview.cjs target' --non-interactive
       - name: Check the linked Preview migration plan
         env:
+          GH_TOKEN: ${{ github.token }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -96,7 +97,7 @@ jobs:
           "$cli" link --project-ref "$PREVIEW_REF" --workdir "$RUNNER_TEMP/preview-db"
           test "$(cat "$RUNNER_TEMP/preview-db/supabase/.temp/project-ref")" = "$PREVIEW_REF"
           # Pilot fixes may already be live ahead of an older, reviewed main migration.
-          "$cli" db push --linked --include-all --dry-run --workdir "$RUNNER_TEMP/preview-db"
+          node scripts/release/preview-migrations.cjs check "$RUNNER_TEMP/preview-db"
       - name: Select the Android APK source
         id: source
         run: |
@@ -154,12 +155,13 @@ jobs:
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TESTED_SHA"
       - name: Deploy Preview migrations and Edge Functions
         env:
+          GH_TOKEN: ${{ github.token }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
           cli=./node_modules/.bin/supabase
           test "$(cat "$RUNNER_TEMP/preview-db/supabase/.temp/project-ref")" = "$PREVIEW_REF"
-          "$cli" db push --linked --include-all --yes --workdir "$RUNNER_TEMP/preview-db"
+          node scripts/release/preview-migrations.cjs apply "$RUNNER_TEMP/preview-db"
           "$cli" functions deploy account-deletion android-push email-verified --use-api --project-ref "$PREVIEW_REF"
       - name: Verify Preview and publish the install link
         env:
