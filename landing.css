@@ -116,8 +116,8 @@ h2 {font-size:clamp(2.4rem,4.1vw,4rem);font-weight:650}
   .feature-layout,.people-section .feature-layout {grid-template-columns:minmax(0,1fr)}
   .hero-inner {grid-template-columns:minmax(5.7rem,25%) minmax(0,1fr);grid-template-areas:"copy copy" "choices art";align-items:end;gap:.65rem .3rem;padding-block:1.7rem 1.25rem}
   .hero h1 {font-size:clamp(3.65rem,13.5vw,5rem)}
-  .hero::before {clip-path:polygon(100% 43%,100% 100%,42% 100%,42% 100%)}
-  .hero[data-side="get"]::before {clip-path:polygon(100% 38%,100% 100%,37% 100%,37% 100%)}
+  .hero::before {clip-path:polygon(100% 69%,100% 100%,42% 100%,42% 100%)}
+  .hero[data-side="get"]::before {clip-path:polygon(100% 64%,100% 100%,37% 100%,37% 100%)}
   .hero-art {height:clamp(9rem,39vw,14rem);aspect-ratio:auto;justify-self:end}
   .hero-descriptions {max-width:32ch;margin:.9rem 0 1rem}
   .hero-actions {gap:.4rem 1rem}.hero-actions .button {padding-inline:1.1rem}
