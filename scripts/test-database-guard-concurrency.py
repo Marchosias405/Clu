@@ -53,11 +53,7 @@ def hold(process, statements):
              and state='idle in transaction' and query='SELECT pg_current_snapshot();')""", process)
 
 
-def check_read_committed(schema, rename_first):
-    protected = schema + '_private'
-    rename = f'alter schema {schema} rename to {protected}'
-    create = f'create table {protected if rename_first else schema}.sample (id integer)'
-    first, second = (rename, create) if rename_first else (create, rename)
+def run_in_commit_order(first, second):
     with session(prefix + '_first') as holder:
         hold(holder, 'begin isolation level read committed; ' + first)
         with session(prefix + '_second', '-c', 'begin isolation level read committed; ' + second + '; commit') as waiter:
@@ -68,10 +64,35 @@ def check_read_committed(schema, rename_first):
             assert holder.returncode == 0, error
             _, error = waiter.communicate(timeout=20)
             assert waiter.returncode == 0, error
+
+
+def check_read_committed(schema, rename_first):
+    protected = schema + '_private'
+    rename = f'alter schema {schema} rename to {protected}'
+    create = f'create table {protected if rename_first else schema}.sample (id integer)'
+    first, second = (rename, create) if rename_first else (create, rename)
+    run_in_commit_order(first, second)
     sql(f'insert into {protected}.sample values (45)')
     denied = sql(f'truncate {protected}.sample', check=False)
     assert denied.returncode and f'42501: Clu database guard requires approval for truncate on {{{protected},sample}}' in denied.stderr, denied.stderr
     assert sql(f'select id from {protected}.sample').stdout.strip() == '45'
+
+
+def check_drop_then_rename(schema, cascade):
+    renamed = schema + '_private'
+    if cascade:
+        sql(f'create type {schema}.record_shape as (id integer); create table {schema}.sample of {schema}.record_shape')
+        drop = f'drop type {schema}.record_shape cascade'
+    else:
+        sql(f'create table {schema}.sample (id integer)')
+        drop = f'drop table {schema}.sample'
+    oid = int(sql(f"select '{schema}.sample'::regclass::oid").stdout.strip())
+    registry = f'select exists(select from migration_guard_private.protected_relations where relation_id={oid})'
+    assert sql(registry).stdout.strip() == 't'
+    approval = f"select migration_guard_private.authorize_change('drop table',array['{schema}','sample'],'Remove local CI fixture')"
+    run_in_commit_order(f'{approval}; {drop}', f'alter schema {schema} rename to {renamed}')
+    assert sql(f"select to_regclass('{renamed}.sample') is null").stdout.strip() == 't'
+    assert sql(registry).stdout.strip() == 'f', 'A schema rename must not restore a dropped table registration'
 
 
 def check_fixed_snapshot(schema, isolation):
@@ -113,17 +134,22 @@ def cleanup(schema):
         if sql(f"select to_regclass('{name}.sample') is not null").stdout.strip() == 't':
             statements += [f"select migration_guard_private.authorize_change('drop table',array['{name}','sample'],'Remove local CI fixture')",
                            f'drop table {name}.sample']
+        if schema.endswith('_cascade_first_private'):
+            statements.append(f'drop type if exists {name}.record_shape')
         statements += [f"select migration_guard_private.authorize_change('drop schema',array['{name}'],'Remove local CI fixture')",
                        f'drop schema {name}']
         sql('begin; ' + '; '.join(statements) + '; commit')
 
 
-for case in ('create_first', 'rename_first', 'repeatable_read', 'serializable', 'drop_repeatable_read', 'drop_serializable'):
+for case in ('create_first', 'rename_first', 'repeatable_read', 'serializable', 'drop_repeatable_read', 'drop_serializable',
+             'drop_first_private', 'cascade_first_private'):
     fixture = prefix + '_' + case
     sql(f'create schema {fixture}')
     try:
         if case in ('create_first', 'rename_first'):
             check_read_committed(fixture, case == 'rename_first')
+        elif case in ('drop_first_private', 'cascade_first_private'):
+            check_drop_then_rename(fixture, case == 'cascade_first_private')
         elif case.startswith('drop_'):
             check_drop_cleanup(fixture, case[5:].replace('_', ' '))
         else:

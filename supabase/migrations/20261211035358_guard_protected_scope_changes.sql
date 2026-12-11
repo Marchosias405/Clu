@@ -12,9 +12,11 @@ create table migration_guard_private.protected_relations (
 alter table migration_guard_private.protected_relations enable row level security;
 revoke all on migration_guard_private.protected_relations from public, anon, authenticated, service_role;
 
--- Serialize a namespace alteration with DDL that can change its membership.
--- Table operations share this single row, so independent DDL can still run
--- concurrently. A fresh row version makes older fixed snapshots fail closed.
+-- The scope scan runs at every ddl_command_end, and a cascade can drop a
+-- registered table indirectly. Share the fence from ddl_command_start so all
+-- registry changes finish before a schema rename scans its members, or start
+-- after it commits. Independent DDL can still run concurrently. Updating the
+-- row on a schema change makes older fixed snapshots fail closed.
 create table migration_guard_private.schema_ddl_fence (
   singleton boolean primary key check (singleton),
   last_schema_change xid8 not null
@@ -43,9 +45,6 @@ end;
 $$;
 revoke all on function migration_guard_private.lock_schema_ddl() from public, anon, authenticated, service_role;
 create event trigger clu_lock_schema_ddl on ddl_command_start
-  when tag in ('ALTER SCHEMA','CREATE SCHEMA','CREATE TABLE','CREATE TABLE AS','SELECT INTO','ALTER TABLE',
-               'CREATE FOREIGN TABLE','ALTER FOREIGN TABLE','IMPORT FOREIGN SCHEMA','CREATE EXTENSION','ALTER EXTENSION',
-               'CREATE TRIGGER','ALTER TRIGGER','DROP TRIGGER')
   execute function migration_guard_private.lock_schema_ddl();
 
 create function migration_guard_private.verify_truncate_guards(target_id oid default null)
