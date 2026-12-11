@@ -31,7 +31,7 @@ alias used in password-recovery emails.
 
 When Preview has pending migrations, the deployment checks the exact plan before spending an Android build and again immediately before applying it. The run reports the pending filenames and a SHA-256 digest covering the project, Supabase configuration, migration order and SQL contents. An empty plan can proceed without a database approval.
 
-If the plan includes `20261211035358_guard_protected_scope_changes.sql`, the owner opens the [scope guard installation window](backend-setup.md#installing-the-scope-guard-on-a-hosted-database) before posting the approval comment. Keep other schema writers paused until the post-commit enrollment check succeeds on Preview.
+On the first Preview rollout of the scope guard, check its recorded version and installed objects even if the plan is empty. When the installation is pending, open the maintenance window before posting the approval comment. Keep other schema writers paused until the post-commit enrollment check succeeds on Preview. [Hosted scope guard procedure](backend-setup.md#installing-the-scope-guard-on-a-hosted-database)
 
 1. Open the failed **Deploy Preview** run. Check that the target is `udbijakeasbvoycjyghe`. Review each listed file at the tested commit, including backfills and dependencies.
 2. For an operation that can destroy data, establish which rows or objects it will affect and how you would recover them. A database backup covers database records. Files in Supabase Storage need their own recovery plan.
