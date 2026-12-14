@@ -12,21 +12,34 @@ export default function VerifySfuScreen() {
   return user ? <VerificationForm key={user.id} userId={user.id} /> : null;
 }
 
+type Step = 'email' | 'inboxKey' | 'code';
+
 function VerificationForm({ userId }: { userId: string }) {
   const router = useRouter();
   const { status, refresh } = useSfuVerification();
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
-  const [enteringCode, setEnteringCode] = useState(false);
+  const [inboxKey, setInboxKey] = useState('');
+  const [step, setStep] = useState<Step>('email');
+  const enteringCode = step === 'code';
+  const enteringKey = step === 'inboxKey';
   const [sentTo, setSentTo] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
 
+  function showStep(next: Step, recipient = '') {
+    setStep(next);
+    setSentTo(recipient);
+    setMessage('');
+    setCode('');
+    setInboxKey('');
+  }
+
   async function submit() {
     if (pending.current) return;
     setMessage('');
-    const normalized = email.trim().toLowerCase();
+    const normalized = enteringKey ? sentTo : email.trim().toLowerCase();
     if (!enteringCode && !/^[a-z0-9][a-z0-9._+-]*@sfu\.ca$/.test(normalized)) {
       setMessage('Enter your SFU email address ending in @sfu.ca.'); return;
     }
@@ -38,15 +51,27 @@ function VerificationForm({ userId }: { userId: string }) {
         await confirmSfuCode(userId, token);
         setCode(''); await refresh();
       } else {
-        const outcome = await requestSfuCode(userId, normalized);
+        const key = enteringKey ? inboxKey : undefined;
+        setInboxKey('');
+        const outcome = await requestSfuCode(userId, normalized, key);
+        if (outcome === 'mailbox_limited') {
+          showStep('inboxKey', normalized);
+          if (enteringKey) setMessage('That Inbox key may be invalid or expired. Try a key from the last hour or wait before requesting another code.');
+          return;
+        }
         if (outcome === 'already_verified') { await refresh(); return; }
-        setSentTo(normalized); setCode(''); setEnteringCode(true);
+        showStep('code', normalized);
       }
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Unable to verify right now. Try again.'); }
     finally { pending.current = false; setBusy(false); }
   }
 
-  const back = () => router.canGoBack() ? router.back() : router.replace('/(tabs)/profile');
+  const back = () => {
+    setInboxKey('');
+    setCode('');
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/profile');
+  };
   return <View style={styles.page}>
     <ScreenHeader><Pressable accessibilityRole="button" accessibilityLabel="Back from SFU verification" onPress={back} style={styles.back}>
       <Ionicons name="arrow-back" size={24} color="white" /><Text style={styles.header}>SFU verification</Text>
@@ -64,14 +89,20 @@ function VerificationForm({ userId }: { userId: string }) {
               <Text style={styles.body}>You can message classmates, write course reviews and view classmates’ full profiles when you both share yours.</Text>
               <Pressable accessibilityRole="button" onPress={back} style={styles.button}><Text style={styles.buttonText}>Done</Text></Pressable>
             </> : <>
-              <Text accessibilityRole="header" style={styles.title}>{enteringCode ? 'Check your SFU inbox' : 'Verify your SFU email'}</Text>
+              <Text accessibilityRole="header" style={styles.title}>{enteringCode ? 'Check your SFU inbox' : enteringKey ? 'Request a fresh code' : 'Verify your SFU email'}</Text>
               <Text style={styles.body}>{enteringCode
                 ? `Look for a 10-character code in ${sentTo || 'your SFU email'}. It expires in 10 minutes. If no code arrives, contact support@joinclu.app.`
+                : enteringKey
+                ? `This inbox reached its hourly limit. Paste the 32-character Inbox key from the bottom of any Clu SFU verification email sent to ${sentTo} in the last hour. We’ll send a fresh 10-character code for this account to that address. Never share either one.`
                 : 'Verify once to qualify for 100 welcome points, message classmates, write course reviews and see full profiles when you and your classmates share them. You can keep using your current sign-in.'}</Text>
-              <Text style={styles.label}>{enteringCode ? 'Verification code' : 'SFU email address'}</Text>
+              <Text style={styles.label}>{enteringCode ? 'Verification code' : enteringKey ? 'Inbox key' : 'SFU email address'}</Text>
               {enteringCode ? <TextInput key="code" accessibilityLabel="Verification code" style={styles.input} editable={!busy}
                 value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} autoComplete="one-time-code"
-                maxLength={10} returnKeyType="done" onSubmitEditing={() => void submit()} />
+                maxLength={64} returnKeyType="done" onSubmitEditing={() => void submit()} />
+                : enteringKey ? <TextInput key="inboxKey" accessibilityLabel="Inbox key" style={styles.input} editable={!busy}
+                  value={inboxKey} onChangeText={setInboxKey} autoCapitalize="none" autoCorrect={false} spellCheck={false}
+                  autoComplete="off" importantForAutofill="no" maxLength={64}
+                  returnKeyType="send" onSubmitEditing={() => void submit()} />
                 : <TextInput key="email" accessibilityLabel="SFU email address" style={styles.input} editable={!busy}
                   value={email} onChangeText={setEmail} placeholder="you@sfu.ca" placeholderTextColor="#736a6d" maxLength={254}
                   keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email"
@@ -79,11 +110,12 @@ function VerificationForm({ userId }: { userId: string }) {
               {!!message && <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>}
               <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy}
                 onPress={() => void submit()} style={[styles.button, busy && styles.disabled]}>
-                <Text style={styles.buttonText}>{busy ? 'Please wait…' : enteringCode ? 'Verify email' : 'Send verification code'}</Text>
+                <Text style={styles.buttonText}>{busy ? 'Please wait…' : enteringCode ? 'Verify email' : enteringKey ? 'Send a fresh code' : 'Send verification code'}</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" disabled={busy} onPress={() => {
-                setEnteringCode(!enteringCode); setMessage(''); setCode('');
-              }} style={styles.secondary}><Text style={styles.link}>{enteringCode ? 'Request a new code' : 'I already have a code'}</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={() => showStep(enteringCode ? 'email' : 'code')}
+                style={styles.secondary}><Text style={styles.link}>{enteringCode ? 'Request a new code' : 'I already have a code'}</Text></Pressable>
+              {enteringKey && <Pressable accessibilityRole="button" disabled={busy} onPress={() => showStep('email')}
+                style={styles.secondary}><Text style={styles.link}>Change email address</Text></Pressable>}
             </>}
         </View>
       </ScrollView>

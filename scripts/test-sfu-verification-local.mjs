@@ -41,30 +41,52 @@ try {
   assert.equal((await wallet(newcomer)).balance, 0);
   assert.equal((await wallet(inviter)).balance, 100);
 
-  async function requestCode(student, destination) {
+  async function requestCode(student, destination, { inboxKey, limited = false, reject = false } = {}) {
     let receivedCode;
+    let receivedKey;
     const { data: { session } } = await student.auth.getSession();
     const reply = await handleVerificationRequest(new Request(url, {
       method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token },
-      body: JSON.stringify({ email: destination }),
+      body: JSON.stringify({ email: destination, inboxKey }),
     }), { backend: url, publicKey: key, serviceKey, mailKey: 'local-mail-fixture' }, async (target, options) => {
       if (target === 'https://api.resend.com/emails') {
         const message = JSON.parse(options.body);
         assert.deepEqual(message.to, [destination]);
         receivedCode = message.text.match(/\b[A-F0-9]{10}\b/)?.[0];
+        receivedKey = message.text.match(/Inbox key: ([a-f0-9]{32})/)?.[1];
+        if (reject) return Response.json({}, { status: 403 });
         return Response.json({ id: 'local-mail-fixture' });
       }
       assert.equal(new URL(target).origin, url);
       return fetch(target, options);
     });
+    if (limited) {
+      assert.equal(reply.status, 429);
+      assert.equal((await reply.json()).mailboxLimited, true);
+      assert.equal(receivedCode, undefined);
+      return;
+    }
+    if (reject) {
+      assert.equal(reply.status, 503);
+      assert.ok(receivedCode);
+      assert.equal(await rpc(student, 'confirm_my_sfu_email', { p_code: receivedCode }), false);
+      return;
+    }
     assert.equal(reply.status, 202);
     assert.deepEqual(await reply.json(), { accepted: true });
     assert.ok(receivedCode);
-    return receivedCode;
+    assert.ok(receivedKey);
+    return { code: receivedCode, key: receivedKey };
   }
 
   const destination = tag + '-campus@sfu.ca';
-  const receivedCode = await requestCode(newcomer, destination);
+  // Simulate four other requests against this unique disposable mailbox.
+  fixtures.localSql(`insert into account_private.sfu_code_requests(actor,mailbox)
+    select gen_random_uuid(), account_private.sfu_mailbox_key('${destination}') from generate_series(1,4);`);
+  const rejected = await signup(tag + '-rejected@example.org');
+  await requestCode(rejected, destination, { reject: true });
+  // A provider error must leave a slot free for the real student.
+  const { code: receivedCode, key: inboxKey } = await requestCode(newcomer, destination);
   const confirm = () => rpc(newcomer, 'confirm_my_sfu_email', { p_code: receivedCode });
   assert.equal(await confirm(), true);
   assert.equal(await rpc(newcomer, 'is_my_sfu_verified'), true);
@@ -73,7 +95,11 @@ try {
   assert.equal((await wallet(inviter)).balance, 150);
 
   const other = await signup(tag + '-other@example.org');
-  const conflictCode = await requestCode(other, destination);
+  await requestCode(other, destination, { limited: true });
+  await requestCode(other, destination, { inboxKey: '0'.repeat(32), limited: true });
+  const { code: conflictCode } = await requestCode(other, destination, { inboxKey });
+  assert.equal(await rpc(other, 'is_my_sfu_verified'), false);
+  assert.equal(await rpc(other, 'confirm_my_sfu_email', { p_code: receivedCode }), false);
   assert.equal(await rpc(other, 'confirm_my_sfu_email', { p_code: 'wrong' }), false);
   const conflict = await other.rpc('confirm_my_sfu_email', { p_code: conflictCode });
   assert.equal(conflict.error?.code, 'PT409');
@@ -83,13 +109,15 @@ try {
   assert.equal((await wallet(inviter)).balance, 150);
   assert.equal(await rpc(other, 'is_my_sfu_verified'), false);
   assert.equal((await wallet(other)).balance, 0);
-  console.log('Passed fresh and claimed SFU addresses, welcome grant and one-time referral payment.');
+  console.log('Passed provider rejection, inbox recovery, fresh and claimed SFU addresses, welcome grant and one-time referral payment.');
 } finally {
+  fixtures.localSql(`delete from account_private.sfu_code_requests
+    where mailbox=account_private.sfu_mailbox_key('${tag}-campus@sfu.ca');`);
   for (const { id, email } of created.reverse()) {
     // As in the app's deletion flow, revoke membership before Auth cleanup.
     // Auth cannot update profile badges. Keep that permission out of its role.
     assert.match(id, /^[0-9a-f-]{36}$/);
-    assert.match(email, /^membership-[0-9a-f-]{36}(-other)?@(sfu\.ca|example\.org)$/);
+    assert.match(email, /^membership-[0-9a-f-]{36}(-other|-rejected)?@(sfu\.ca|example\.org)$/);
     const badge = fixtures.localSql(`
       delete from account_private.sfu_memberships m using auth.users u
       where m.profile_id = u.id and u.id = '${id}' and u.email = '${email}';

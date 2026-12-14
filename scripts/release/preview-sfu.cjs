@@ -1,3 +1,4 @@
+/* global __dirname */
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
@@ -42,8 +43,9 @@ async function checkHosted(env, send = fetch) {
   assert.ok(worker.status === 204, 'Check the deployed SFU verification worker and its Resend secret');
 }
 
-async function requireReadiness(env, send = fetch, now = Date.now()) {
+async function requireReadiness(env, send = fetch, clock = Date.now) {
   await checkHosted(env, send);
+  const now = clock();
   const match = /^(\d{13})\.([a-f0-9]{64})$/.exec(env.CLU_PREVIEW_SFU_CHECK || '');
   assert.ok(match && match[2] === backendDigest() && Number(match[1]) <= now && now - Number(match[1]) < day,
     'Run the Preview SFU delivery check and record its fresh result before promotion. See docs/preview-deployment.md');

@@ -7,6 +7,30 @@ const headers = {
 };
 const reply = (status, body) => Response.json(body, { status, headers });
 
+const limited = () => reply(429, { error: 'Please wait before requesting another code.' });
+// Each round trip gets a fresh deadline. Even a slow reservation, email and
+// confirmation must fit within the 60-second lifetime of a reservation.
+const options = () => ({ redirect: 'error', signal: AbortSignal.timeout(15000) });
+
+async function deliver(send, mailKey, email, { code, inbox_key: inboxKey }) {
+  if (typeof code !== 'string' || !/^[A-F0-9]{10}$/.test(code)
+    || typeof inboxKey !== 'string' || !/^[a-f0-9]{32}$/.test(inboxKey)) return false;
+  const sent = await send('https://api.resend.com/emails', {
+    ...options(), method: 'POST',
+    headers: { Authorization: 'Bearer ' + mailKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: 'Clu <verification@auth.joinclu.app>', to: [email], subject: 'Verify your SFU email for Clu',
+      text: code + '\n\nEnter this code in Clu to verify your SFU email. It expires in 10 minutes.' +
+        '\nNever share your code or Inbox key. If you didn’t request this, ignore this email.' +
+        '\n\nOnly use the Inbox key if Clu asks for it when you request a new code after reaching the inbox limit.' +
+        ' It expires in 1 hour.\nInbox key: ' + inboxKey,
+    }),
+  });
+  if (!sent.ok) return false;
+  const receipt = await sent.json();
+  return typeof receipt?.id === 'string' && receipt.id.trim().length > 0;
+}
+
 export async function handleVerificationRequest(request, config, send) {
   const configured = config.mailKey && config.publicKey && config.serviceKey && config.backend;
   // No account lookup, message, or provider call for release probes.
@@ -16,8 +40,13 @@ export async function handleVerificationRequest(request, config, send) {
   const authorization = request.headers.get('authorization') || '';
   if (!/^Bearer [^\s]+$/i.test(authorization)) return reply(401, { error: 'Sign in first.' });
   let email;
+  let inboxKey = null;
   try {
     const body = await request.json();
+    if (body?.inboxKey !== undefined) {
+      inboxKey = typeof body.inboxKey === 'string' ? body.inboxKey.trim().toLowerCase() : '';
+      if (!/^[a-f0-9]{32}$/.test(inboxKey)) return reply(400, { error: 'Enter the 32-character Inbox key.' });
+    }
     email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
   } catch { return reply(400, { error: 'Enter your SFU email address.' }); }
   if (!/^[a-z0-9][a-z0-9._+-]*@sfu\.ca$/.test(email) || email.length > 254)
@@ -25,9 +54,8 @@ export async function handleVerificationRequest(request, config, send) {
   if (!configured)
     return reply(503, { error: 'Verification emails are temporarily unavailable.' });
   try {
-    const options = { redirect: 'error', signal: AbortSignal.timeout(15000) };
     const auth = await send(config.backend + '/auth/v1/user', {
-      ...options, headers: { apikey: config.publicKey, Authorization: authorization },
+      ...options(), headers: { apikey: config.publicKey, Authorization: authorization },
     });
     if (auth.status === 401 || auth.status === 403) return reply(401, { error: 'Sign in again to verify.' });
     if (!auth.ok) throw Error('Auth unavailable');
@@ -37,38 +65,36 @@ export async function handleVerificationRequest(request, config, send) {
     const claims = JSON.parse(atob(payload));
     if (!user.id || claims.sub !== user.id || typeof claims.session_id !== 'string')
       return reply(401, { error: 'Sign in again to verify.' });
-    const issued = await send(config.backend + '/rest/v1/rpc/issue_sfu_verification', {
-      ...options, method: 'POST', headers: {
+    const rpc = (name, body) => send(config.backend + '/rest/v1/rpc/' + name, {
+      ...options(), method: 'POST', headers: {
         apikey: config.serviceKey, Authorization: 'Bearer ' + config.serviceKey, 'Content-Type': 'application/json',
-      }, body: JSON.stringify({ p_user_id: user.id, p_session_id: claims.session_id, p_email: email }),
+      }, body: JSON.stringify(body),
     });
-    if (!issued.ok) {
-      const failure = await issued.json();
-      if (failure.code === 'P0001') return reply(429, { error: 'Please wait before requesting another code.' });
-      if (failure.code === '42501') return reply(403, { error: 'Sign in again to verify.' });
-      throw Error('Could not issue code');
-    }
-    const code = await issued.json();
-    // Keep older issuers from exposing a claim during a rolling deployment.
-    if (code === 'email_in_use') return reply(202, { accepted: true });
-    if (code === 'already_verified') return reply(200, { alreadyVerified: true });
-    if (code === 'rate_limited') return reply(429, { error: 'Please wait before requesting another code.' });
-    if (typeof code !== 'string' || !/^[A-F0-9]{10}$/i.test(code)) throw Error('Unexpected verification result');
-    const sent = await send('https://api.resend.com/emails', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
-      headers: { Authorization: 'Bearer ' + config.mailKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: 'Clu <verification@auth.joinclu.app>', to: [email], subject: 'Verify your SFU email for Clu',
-        text: 'Enter this code in Clu to verify your SFU email: ' + code.toUpperCase() +
-          '\n\nIt expires in 10 minutes. If you didn’t request this, you can ignore this email.',
-      }),
+    const reserved = await rpc('reserve_sfu_verification', {
+      p_user_id: user.id, p_session_id: claims.session_id, p_email: email, p_inbox_key: inboxKey,
     });
-    if (!sent.ok) {
-      console.warn('Resend rejected SFU verification email', sent.status);
-      throw Error('Email service unavailable');
+    const result = await reserved.json();
+    if (!reserved.ok) {
+      if (result?.code === 'P0001') return limited();
+      if (result?.code === '42501') return reply(403, { error: 'Sign in again to verify.' });
+      throw Error('Could not reserve a delivery');
     }
-    const receipt = await sent.json();
-    if (!receipt?.id) throw Error('Missing email receipt');
+    if (result?.status === 'already_verified') return reply(200, { alreadyVerified: true });
+    if (result?.status === 'rate_limited') return limited();
+    if (result?.status === 'mailbox_limited') return reply(429, {
+      mailboxLimited: true, error: 'This inbox reached its hourly limit. Use a recent Inbox key or try again later.',
+    });
+    if (result?.status !== 'reserved' || typeof result.delivery_id !== 'string'
+      || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(result.delivery_id))
+      throw Error('Unexpected reservation');
+
+    const accepted = await deliver(send, config.mailKey, email, result).catch(() => false);
+    // Finish once. If confirmation is lost, the database may have committed
+    // the delivery already, so never follow it with a release.
+    const finished = await rpc('finish_sfu_delivery', {
+      p_user_id: user.id, p_delivery_id: result.delivery_id, p_accepted: accepted,
+    });
+    if (!accepted || !finished.ok || await finished.json() !== true) throw Error('Delivery unconfirmed');
     return reply(202, { accepted: true });
   } catch { return reply(503, { error: 'Unable to send a verification code right now. Try again shortly.' }); }
 }

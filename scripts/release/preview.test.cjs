@@ -1,3 +1,4 @@
+/* global __dirname */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Buffer } = require('node:buffer');
@@ -150,18 +151,32 @@ test('Android and web promotion both check the hosted Preview gates', async () =
     if (url.endsWith('/' + bad)) return Response.json({ code: 'PGRST202' }, { status: 404 });
     return Response.json({ code: '42501' }, { status: 401 });
   };
-  await requireReadiness(env, send(), now);
+  await requireReadiness(env, send(), () => now);
   for (const bad of ['worker', 'is_my_sfu_verified', 'confirm_my_sfu_email']) {
-    await assert.rejects(requireReadiness(env, send(bad), now), /worker|RPC/);
+    await assert.rejects(requireReadiness(env, send(bad), () => now), /worker|RPC/);
   }
   for (const stamp of [undefined, now + '.' + '0'.repeat(64), (now + 1) + '.' + backendDigest(),
     (now - 86400000) + '.' + backendDigest()]) {
-    await assert.rejects(requireReadiness({ ...env, CLU_PREVIEW_SFU_CHECK: stamp }, send(), now), /delivery check/);
+    await assert.rejects(requireReadiness({ ...env, CLU_PREVIEW_SFU_CHECK: stamp }, send(), () => now), /delivery check/);
   }
   const publish = require('../../package.json').scripts['web:publish-pilot'];
   assert.match(publish, /web:pilot && node scripts\/release\/preview\.cjs smoke && eas deploy .*--alias pilot$/);
   const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/deploy-preview.yml'), 'utf8');
   assert.match(workflow, /functions deploy[^]*CLU_PREVIEW_SFU_CHECK[^]*preview\.cjs smoke[^]*Install the Android APK/);
+});
+
+test('promotion rejects an SFU receipt that turns 24 hours old during the hosted checks', async () => {
+  const issuedAt = Date.now();
+  const receipt = issuedAt + '.' + backendDigest();
+  let now = issuedAt + 24 * 60 * 60 * 1000 - 1;
+  const send = async (_url, options) => {
+    if (options.method === 'HEAD') {
+      now += 1;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ code: '42501' }, { status: 401 });
+  };
+  await assert.rejects(requireReadiness({ ...env, CLU_PREVIEW_SFU_CHECK: receipt }, send, () => now), /delivery check/);
 });
 
 test('a Preview receipt requires delivered proof and the expected before/after eligibility', async () => {

@@ -1,3 +1,4 @@
+import { FunctionsHttpError } from '@supabase/supabase-js';
 import { assertOfferSession } from './offers';
 import { supabase } from './supabase';
 
@@ -11,14 +12,27 @@ export async function readSfuVerification(userId: string) {
   return data;
 }
 
-export async function requestSfuCode(userId: string, email: string) {
+export async function requestSfuCode(userId: string, email: string, inboxKey?: string) {
+  const key = inboxKey?.trim();
+  if (key !== undefined && !/^[0-9a-f]{32}$/i.test(key)) {
+    throw new Error('Enter the 32-character Inbox key using only 0–9 and A–F.');
+  }
   const session = await assertOfferSession(userId);
   const { data, error, response } = await supabase.functions.invoke('sfu-verification', {
-    headers: { Authorization: `Bearer ${session.access_token}` }, body: { email },
+    headers: { Authorization: `Bearer ${session.access_token}` }, body: key ? { email, inboxKey: key } : { email },
   });
+  const httpResponse: Response | undefined = response ?? (error instanceof FunctionsHttpError ? error.context : undefined);
   // Older workers returned a conflict before proof. Show the same inbox step.
-  if (response?.status === 409) return 'accepted';
-  if (response?.status === 429) throw new Error('Please wait before asking for another code.');
+  if (httpResponse?.status === 409) return 'accepted';
+  if (httpResponse?.status === 429) {
+    try {
+      const body = await httpResponse.json();
+      if (body?.mailboxLimited === true) return 'mailbox_limited';
+    } catch {
+      // A gateway or a previously read response may have no JSON body.
+    }
+    throw new Error('Please wait before asking for another code.');
+  }
   if (!error && data?.alreadyVerified === true) return 'already_verified';
   if (error || data?.accepted !== true) throw new Error('Unable to send a code right now. Try again shortly.');
   return 'accepted';

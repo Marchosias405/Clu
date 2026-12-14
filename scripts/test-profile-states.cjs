@@ -5,6 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { FunctionsHttpError } = require('@supabase/supabase-js');
 
 function compile(file) {
   const filename = path.join(__dirname, '../src', file);
@@ -217,15 +218,17 @@ function button(element, label) {
 const native = { StyleSheet: { create: styles => styles }, ActivityIndicator: 'Spinner', Pressable: 'Pressable',
   ScrollView: 'ScrollView', Text: 'Text', View: 'View' };
 
-test('SFU verification reveals a claimed address only after proof of mailbox control', async () => {
-  let reply = { response: { status: 409 }, error: Error('Conflict') };
+function sfuForm(invoke) {
+  const confirmations = [];
   const api = {};
   const deps = {
+    '@supabase/supabase-js': { FunctionsHttpError },
     './offers': { assertOfferSession: async () => ({ access_token: 'fixture' }) },
     './supabase': { supabase: {
-      functions: { invoke: async () => reply },
+      functions: { invoke },
       rpc: (name, args) => {
         assert.equal(name, 'confirm_my_sfu_email');
+        confirmations.push(args.p_code);
         const result = args.p_code === '12345ABCDE' ? { error: { code: 'PT409' } } : { data: false };
         return { setHeader: async () => result };
       },
@@ -240,6 +243,22 @@ test('SFU verification reveals a claimed address only after proof of mailbox con
     '../../context/SfuVerificationContext': { useSfuVerification: () => ({ status: 'unverified' }) },
     '../../lib/sfuVerification': api,
   }, screen => { const form = screen.default(); return form.type(form.props); });
+  function field(label) {
+    const inputs = nodes(render()).filter(n => n.type === 'Input');
+    assert.equal(inputs.length, 1);
+    assert.equal(inputs[0].props.accessibilityLabel, label);
+    return inputs[0].props;
+  }
+  async function press(label) {
+    button(render(), label).onPress();
+    await tick();
+  }
+  return { render, field, press, confirmations };
+}
+
+test('SFU verification reveals a claimed address only after proof of mailbox control', async () => {
+  let reply = { response: { status: 409 }, error: Error('Conflict') };
+  const { render } = sfuForm(async () => reply);
   async function request(email) {
     nodes(render()).find(n => n.props.accessibilityLabel === 'SFU email address').props.onChangeText(email);
     button(render(), 'Send verification code').onPress();
@@ -263,6 +282,90 @@ test('SFU verification reveals a claimed address only after proof of mailbox con
   await verify('12345ABCDE');
   assert.match(textOf(render()), /already in use by another Clu account/);
   assert.match(textOf(render()), /support@joinclu\.app/);
+});
+
+function limitedResponse(body, contextOnly = false) {
+  const response = new Response(body, { status: 429, headers: { 'Content-Type': 'application/json' } });
+  return { data: null, error: new FunctionsHttpError(response), response: contextOnly ? undefined : response };
+}
+
+test('only a mailbox limit offers an Inbox key, and a fresh code still needs explicit confirmation', async () => {
+  const requests = [];
+  const limited = JSON.stringify({ mailboxLimited: true, error: 'Do not display worker details' });
+  const replies = [limitedResponse(limited), limitedResponse(limited, true), { data: { accepted: true }, response: { status: 202 } }];
+  const { render, field, press, confirmations } = sfuForm(async (name, options) => {
+    assert.equal(name, 'sfu-verification');
+    requests.push({ ...options.body });
+    return replies.shift();
+  });
+  const email = 'student@sfu.ca';
+  const key = '1234567890abcdef1234567890ABCDEF';
+  field('SFU email address').onChangeText(' Student@SFU.ca ');
+  await press('Send verification code');
+  assert.deepEqual(requests, [{ email }]);
+  assert.match(textOf(render()), /32-character Inbox key.*student@sfu\.ca.*last hour/);
+  assert.doesNotMatch(textOf(render()), /worker details/);
+  for (const invalid of ['', '12345ABCDE', key + '1', 'x'.repeat(32)]) {
+    field('Inbox key').onChangeText(invalid);
+    await press('Send a fresh code');
+    assert.equal(field('Inbox key').value, '');
+    assert.match(textOf(render()), /Enter the 32-character Inbox key/);
+    assert.equal(requests.length, 1);
+  }
+  field('Inbox key').onChangeText(' ' + key + ' ');
+  await press('Send a fresh code');
+  assert.equal(field('Inbox key').value, '');
+  assert.match(textOf(render()), /invalid or expired/);
+  assert.ok(!textOf(render()).includes(key));
+  const fresh = 'b'.repeat(32);
+  field('Inbox key').onChangeText(fresh);
+  await press('Send a fresh code');
+  assert.deepEqual(requests, [{ email }, { email, inboxKey: key }, { email, inboxKey: fresh }]);
+  assert.match(textOf(render()), /10-character code in student@sfu\.ca/);
+  assert.equal(field('Verification code').value, '');
+  assert.equal(confirmations.length, 0);
+  field('Verification code').onChangeText(fresh);
+  await press('Verify email');
+  assert.equal(confirmations.length, 0, 'Pasting an Inbox key must never submit it as a code');
+  field('Verification code').onChangeText('12345abcde');
+  await press('Verify email');
+  assert.deepEqual(confirmations, ['12345ABCDE']);
+  assert.match(textOf(render()), /already in use by another Clu account/);
+});
+
+test('actor cooldowns and unreadable rate-limit responses keep the address step', async () => {
+  const consumed = limitedResponse('{"mailboxLimited":true}');
+  await consumed.response.text();
+  const replies = [limitedResponse('{"error":"Wait"}'), limitedResponse('{"mailboxLimited":"true"}'),
+    limitedResponse('upstream unavailable'), consumed];
+  const { render, field, press } = sfuForm(async () => replies.shift());
+  field('SFU email address').onChangeText('student@sfu.ca');
+  for (let n = replies.length; n > 0; n--) {
+    await press('Send verification code');
+    assert.match(textOf(render()), /Please wait before asking for another code/);
+    assert.equal(field('SFU email address').value, 'student@sfu.ca');
+  }
+});
+
+test('changing an address or using an existing code clears any Inbox key', async () => {
+  const requests = [];
+  const { field, press, confirmations } = sfuForm(async (_name, options) => {
+    requests.push({ ...options.body });
+    return limitedResponse('{"mailboxLimited":true}');
+  });
+  field('SFU email address').onChangeText('first@sfu.ca');
+  await press('Send verification code');
+  field('Inbox key').onChangeText('f'.repeat(32));
+  await press('Change email address');
+  field('SFU email address').onChangeText('second@sfu.ca');
+  await press('Send verification code');
+  assert.equal(field('Inbox key').value, '');
+  assert.deepEqual(requests, [{ email: 'first@sfu.ca' }, { email: 'second@sfu.ca' }]);
+  field('Inbox key').onChangeText('b'.repeat(32));
+  await press('I already have a code');
+  assert.equal(field('Verification code').value, '');
+  assert.equal(confirmations.length, 0);
+  assert.equal(requests.length, 2);
 });
 
 function ownTab(profile, auth, signAvatar = async () => null, verification = 'unverified') {
