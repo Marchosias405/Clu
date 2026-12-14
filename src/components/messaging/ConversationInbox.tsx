@@ -7,6 +7,7 @@ import { AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextIn
 import ScreenHeader from '../../components/ScreenHeader';
 import { useAuth } from '../../context/AuthContext';
 import { useProfile } from '../../context/ProfileContext';
+import { useSfuVerification } from '../../context/SfuVerificationContext';
 import { useUnreadMessages } from '../../context/UnreadMessagesContext';
 import { createConversationInbox } from '../../lib/conversationInbox';
 import { loadGroupInvitationPage } from '../../lib/groupConversations';
@@ -22,10 +23,12 @@ type InboxProps = { selectedId?: string };
 export default function ConversationInbox({ selectedId }: InboxProps = {}) {
   const { user } = useAuth();
   const { profile } = useProfile();
-  return user ? <AccountInbox key={`${user.id}:${profile?.isDiscoverable}`} userId={user.id} selectedId={selectedId} /> : null;
+  const { isVerified } = useSfuVerification();
+  return user ? <AccountInbox key={`${user.id}:${profile?.isDiscoverable}:${isVerified}`}
+    userId={user.id} verified={isVerified} selectedId={selectedId} /> : null;
 }
 
-function AccountInbox({ userId, selectedId }: InboxProps & { userId: string }) {
+function AccountInbox({ userId, verified, selectedId }: InboxProps & { userId: string; verified: boolean }) {
   const router = useRouter();
   const { unreadCount, refreshUnread, subscribeMessages } = useUnreadMessages();
   const model = useMemo(() => createConversationInbox(async before => {
@@ -160,15 +163,13 @@ function AccountInbox({ userId, selectedId }: InboxProps & { userId: string }) {
         {!available.length && <Pressable accessibilityRole="button" style={styles.button} onPress={findClassmates}><Text style={styles.filterText}>Find classmates</Text></Pressable>}
       </View> : null}
       renderItem={({ item }) => {
-        const presentation = getConversationInboxPresentation(item);
+        const presentation = getConversationInboxPresentation(item, verified);
         const group = item.type === 'group' ? item : null;
         const name = presentation.title;
         const initials = name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
         const unread = item.unread_count > 0;
-        // Inbox rows omit the profile permission flags. Resolve them on tap,
-        // without fetching every contact or marking the conversation read.
-        const canInspect = item.type === 'direct' && item.status !== 'removed' && !item.other_profile_deleted
-          && !item.interaction_blocked && !item.blocked_by_me;
+        // The profile route checks current membership and permissions again on tap.
+        const canInspect = presentation.hasProfileAction;
         const avatar = <View style={styles.avatar}>{group
           ? <Ionicons name="people" size={23} color={COLORS.primary} />
           : <Text style={styles.initials}>{initials}</Text>}</View>;

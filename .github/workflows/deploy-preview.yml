@@ -166,6 +166,7 @@ jobs:
       - name: Verify Preview and publish the install link
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          CLU_PREVIEW_SFU_CHECK: ${{ vars.CLU_PREVIEW_SFU_CHECK }}
           APK_PAGE: ${{ steps.apk.outputs.url }}
           APK_SHA: ${{ steps.source.outputs.sha }}
         run: |

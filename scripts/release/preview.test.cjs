@@ -136,3 +136,53 @@ test('terminal receipts can be replaced and mismatched builds fail closed', asyn
   }
   await assert.rejects(waitForApk(receipt, expoFixture([{ ...built, status:'ERRORED' }]).eas));
 });
+
+const { requireReadiness, backendDigest, verifyDelivery } = require('./preview-sfu.cjs');
+
+test('Android and web promotion both check the hosted Preview gates', async () => {
+  const now = Date.now();
+  const env = { EXPO_PUBLIC_APP_ENV: 'preview', EXPO_PUBLIC_SUPABASE_URL: 'https://' + project + '.supabase.co',
+    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', CLU_PREVIEW_SFU_CHECK: now + '.' + backendDigest() };
+  const send = (bad = '') => async (url, options) => {
+    assert.equal(options.redirect, 'error');
+    assert.ok(url.startsWith(env.EXPO_PUBLIC_SUPABASE_URL + '/'));
+    if (options.method === 'HEAD') return new Response(null, { status: bad === 'worker' ? 503 : 204 });
+    if (url.endsWith('/' + bad)) return Response.json({ code: 'PGRST202' }, { status: 404 });
+    return Response.json({ code: '42501' }, { status: 401 });
+  };
+  await requireReadiness(env, send(), now);
+  for (const bad of ['worker', 'is_my_sfu_verified', 'confirm_my_sfu_email']) {
+    await assert.rejects(requireReadiness(env, send(bad), now), /worker|RPC/);
+  }
+  for (const stamp of [undefined, now + '.' + '0'.repeat(64), (now + 1) + '.' + backendDigest(),
+    (now - 86400000) + '.' + backendDigest()]) {
+    await assert.rejects(requireReadiness({ ...env, CLU_PREVIEW_SFU_CHECK: stamp }, send(), now), /delivery check/);
+  }
+  const publish = require('../../package.json').scripts['web:publish-pilot'];
+  assert.match(publish, /web:pilot && node scripts\/release\/preview\.cjs smoke && eas deploy .*--alias pilot$/);
+  const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/deploy-preview.yml'), 'utf8');
+  assert.match(workflow, /functions deploy[^]*CLU_PREVIEW_SFU_CHECK[^]*preview\.cjs smoke[^]*Install the Android APK/);
+});
+
+test('a Preview receipt requires delivered proof and the expected before/after eligibility', async () => {
+  async function run({ repeat = false, delivered = true, conflict = false, after = true }) {
+    const statuses = [false, after];
+    const client = {
+      functions: { invoke: async () => ({ data: { accepted: true } }) },
+      rpc: async (rpc, args) => {
+        if (rpc === 'is_my_sfu_verified') return { data: statuses.shift() };
+        assert.equal(rpc, 'confirm_my_sfu_email');
+        assert.equal(args.p_code, 'AABBCCDDEE');
+        return conflict ? { error: { code: 'PT409' } } : { data: true };
+      },
+    };
+    await verifyDelivery(client, 'fixture@sfu.ca', async () => delivered ? 'AABBCCDDEE' : '', repeat);
+    assert.equal(statuses.length, 0);
+  }
+  await run({});
+  await run({ repeat: true, conflict: true, after: false });
+  await assert.rejects(run({ delivered: false }), /code/);
+  await assert.rejects(run({ after: false }), /eligibility/);
+  await assert.rejects(run({ conflict: true }), /result/);
+  await assert.rejects(run({ repeat: true }), /result/);
+});

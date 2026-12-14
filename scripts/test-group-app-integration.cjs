@@ -136,7 +136,7 @@ function test(name, run) {
   console.log('PASS ' + name);
 }
 
-function inboxHarness(search = '', groupsEnabled = true, initialState = {}, selectedId) {
+function inboxHarness(search = '', groupsEnabled = true, initialState = {}, selectedId, isVerified = true) {
   const pushes = [];
   const focusEffects = [];
   let invitationLoads = 0;
@@ -193,6 +193,7 @@ function inboxHarness(search = '', groupsEnabled = true, initialState = {}, sele
     '../../context/AuthContext': { useAuth: () => ({ user: { id: USER } }) },
     '../../context/ProfileContext': { useProfile: () => ({ profile: { isDiscoverable: true } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ unreadCount: 3, refreshUnread() {}, subscribeMessages: () => () => {} }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified }) },
     '../../lib/conversationInbox': { createConversationInbox: () => model },
     '../../lib/groupConversations': { loadGroupInvitationPage: async () => { invitationLoads++; return { items: [], hasMore: false, nextCursor: null }; } },
     '../../lib/groupMessagingUi': policy,
@@ -428,12 +429,22 @@ test('production inbox search uses group course/title and keeps direct rows comp
 });
 
 test('inbox avatars open a fresh membership check without opening or reading the thread', () => {
-  for (const [summary, available] of [[directSummary(), true], [groupSummary(), false],
-    [directSummary({ interaction_blocked: true }), false], [directSummary({ other_profile_deleted: true }), false]]) {
-    const app = inboxHarness('', true, { items: [summary] });
+  for (const [summary, verified, available] of [
+    [directSummary({ can_open_peer_profile: true }), true, true],
+    [directSummary({ is_request_chat: true }), false, true],
+    [directSummary({ can_open_peer_profile: true }), false, false],
+    [directSummary({ can_open_peer_profile: false, is_request_chat: false, other_display_name: null,
+      last_message_body: null, last_message_sequence: '0' }), false, false],
+    [directSummary(), true, false],
+    [groupSummary(), true, false],
+    [directSummary({ is_request_chat: true, interaction_blocked: true }), false, false],
+    [directSummary({ can_open_peer_profile: true, other_profile_deleted: true }), true, false],
+    [directSummary({ is_request_chat: true, status: 'removed' }), true, false],
+  ]) {
+    const app = inboxHarness('', true, { items: [summary] }, undefined, verified);
     app.focus();
     const row = app.flatList.props.renderItem({ item: summary });
-    const avatar = nodes(row).find(node => node.props.accessibilityLabel === "View Direct Student's profile");
+    const avatar = nodes(row).find(node => /^View .*'s profile$/.test(node.props.accessibilityLabel));
     assert.equal(!!avatar, available);
     if (avatar) {
       assert.match(textOf(avatar), /DS/);
@@ -441,6 +452,11 @@ test('inbox avatars open a fresh membership check without opening or reading the
       assert.equal(app.pushes.length, 1);
       assert.equal(app.pushes[0].pathname, '/messages/profile/[id]');
       assert.equal(app.pushes[0].params.id, DIRECT);
+    } else if (summary.type === 'direct') {
+      const chat = nodes(row).find(node => node.props.testID === 'open-conversation');
+      assert.match(textOf(chat), summary.other_display_name ? /DS/ : /CM/);
+      openChat(row);
+      assert.equal(app.pushes[0].pathname, '/messages/[id]');
     }
   }
 });

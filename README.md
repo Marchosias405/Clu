@@ -59,6 +59,8 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 
 Install **Clu-Preview-v11.apk** over the existing local v10 build. Android should offer **Update**. If Android reports an incompatible signature, stop and record the installed version before uninstalling anything. The older tester emulator below runs a different build.
 
+For the [PR #46 follow-up checks](#follow-up-checks-after-the-client-and-backend-update), wait for a new build and the matching [Preview rollout](docs/preview-deployment.md#sfu-verification-before-promotion).
+
 Use Preview test accounts only. Record the phone model, Android version, build number and result for each check. Keep emails, verification codes, reset links and student information out of public reports.
 
 **Start with two students in the same course.** A is SFU-verified, shares their profile, has a major and posts a request. B has confirmed a personal email but has not verified an SFU address. Use a fresh B with A’s invite for the reward checks. Do the restricted-profile checks before starting a conversation or verifying B.
@@ -74,9 +76,17 @@ Use Preview test accounts only. Record the phone model, Android version, build n
 - [ ] **Request chat before verification.** As B, message A from **Requests** before making an offer. Leave an unsent draft and tap A’s avatar or name in the chat header. Expect **Request contact** without private details or social links. Return and check the draft is intact.
 - [ ] **Inbox navigation.** Reopen Clu. In **Messages**, tap A’s initials to open the contact view. Tap the rest of the row to open the conversation.
 - [ ] **Conversation safety.** Use the chat shield to block A. Neither the chat nor inbox should open A’s profile while blocked. Unblock A under **Profile → Blocked students**.
-- [ ] **SFU mailbox and rewards.** Try A’s already claimed SFU address on B. Expect an in-use message. Then verify B with a different unused SFU mailbox. Check the badge, B’s single +100 and eligible A’s single +50 in points history. Reopen both accounts and verify neither reward repeats. Repeat the invite path with a fresh social sign-up if available.
+- [ ] **SFU mailbox and rewards.** Use an unused SFU test mailbox you control to verify B. Check the badge, B’s single +100 and eligible A’s single +50 in points history. Reopen both accounts and verify neither reward repeats. Repeat the invite path with a fresh social sign-up if available.
 - [ ] **Full profiles and badges.** With both accounts verified and sharing, check the badges on **Profile** and the class list. Send a classmate message. Tap the picture in the chat and in the inbox. The full profile should open with **Block** and **Report student**. Don’t submit a report.
 - [ ] **Anonymous reviews.** As the other student, read a new review and an older one. Expect **Anonymous student · Computing Science** or the author’s current major, without a name or photo. An author without a major should show just **Anonymous student**.
+
+### Follow-up checks after the client and backend update
+
+- [ ] **Mailbox privacy.** With an unverified test login, request a code for an SFU mailbox you control that is already linked to another test account. Expect the same inbox prompt as for a fresh address. Only the correct code should show the in-use message. Confirm the login remains unverified and no points are granted.
+- [ ] **Invite isolation.** Start a social sign-up, cancel, then retry with a different invite. Only the latest invite should reach setup. Also run the [two-tab browser test](docs/social-sign-in.md).
+- [ ] **Inbox actions.** For an unverified account with an empty classmate thread, tapping the avatar should open the conversation without offering a profile. A request introduction should still open the limited contact view.
+- [ ] **Reciprocal safety.** With two sharing, verified test accounts that have never interacted, block one from the other. On the receiving account open the saved profile link. The profile should stay hidden. Check that a failed lookup can be retried, that reporting is available without submitting a report, and that a block back survives the first student unblocking.
+- [ ] **Sharing across devices.** Leave an older edit screen open on another device. Hide a previously visible profile with no active hold. Save a name edit on the other device. The profile should stay hidden. On the updated client opt into sharing, save and confirm that the four-hour deadline survives reopening the app.
 
 ### Email recovery on the phone
 

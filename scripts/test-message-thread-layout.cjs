@@ -552,6 +552,7 @@ test('unverified classmates retain history and safety but cannot compose or retr
   assert.equal(app.flatList().props.data.length, 1);
   assert.ok(controls.some(node => node.props.accessibilityLabel === 'Conversation safety options'));
   assert.equal(controls.some(node => node.type === 'TextInput' || node.props.accessibilityLabel === 'Retry saved message'), false);
+  assert.ok(controls.some(node => node.props.selectable && textOf(node).includes('support@joinclu.app')));
   controls.find(node => node.type === 'Pressable' && textOf(node).includes('Verify your SFU email')).props.onPress();
   assert.equal(app.navigation[0], '/profile/verify-sfu');
 });
@@ -592,6 +593,7 @@ test('request status never overrides blocks, deletion or a changed conversation'
 test('an unverified participant can send from a request conversation in Messages', () => {
   const app = harness([message(1)], { verification: 'unverified' });
   app.patchState({ summary: { ...app.snapshot().summary, is_request_chat: true }, draft: 'Where should we meet?' });
+  assert.doesNotMatch(textOf(app.tree()), /support@joinclu/);
   const send = nodes(app.tree()).find(node => node.props.accessibilityLabel === 'Send message');
   assert.equal(send.props.disabled, false);
   send.props.onPress();

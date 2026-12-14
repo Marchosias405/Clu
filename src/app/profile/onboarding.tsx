@@ -371,6 +371,7 @@ function ProfileForm() {
         yearOfStudy,
         avatarPath: uploadedAvatarPath ?? oldAvatarPath,
         isDiscoverable: visibility.update,
+        shareForFourHours: visibility.shareForFourHours,
       });
 
       // At this point the new avatar path is confirmed in the profile row.

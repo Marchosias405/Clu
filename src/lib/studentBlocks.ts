@@ -94,7 +94,7 @@ export type StudentBlockDependencies = {
   send(userId: string, profileId: string, blocked: boolean, expectedRevision: string): Promise<StudentBlockState>;
 };
 export type StudentBlockModelState = {
-  restored: boolean; restoreFailed: boolean; loading: boolean; busy: boolean;
+  restored: boolean; restoreFailed: boolean; loading: boolean; busy: boolean; studentUnavailable: boolean;
   data: StudentBlockState | null; pending: StudentBlockAttempt | null; error: string;
 };
 const queues = new Map<string, Promise<unknown>>();
@@ -116,7 +116,10 @@ export function createStudentBlockModel(options: StudentBlockOptions, overrides:
     load: getStudentBlockState, send: setStudentBlock, ...overrides };
   const namespace = deps.namespace.replace(/\/+$/, '');
   const key = studentBlockKey(namespace, scope);
-  let state: StudentBlockModelState = { restored: false, restoreFailed: false, loading: false, busy: false, data: null, pending: null, error: '' };
+  let state: StudentBlockModelState = {
+    restored: false, restoreFailed: false, loading: false, busy: false, studentUnavailable: false,
+    data: null, pending: null, error: '',
+  };
   let active = true;
   let disposed = false;
   let epoch = 0;
@@ -139,7 +142,7 @@ export function createStudentBlockModel(options: StudentBlockOptions, overrides:
   const refresh = async () => {
     if (disposed || !active || writing) return;
     const ticket = ++epoch;
-    update({ loading: true, error: '', data: null });
+    update({ loading: true, error: '', data: null, studentUnavailable: false });
     try {
       const raw = await inOrder(key, () => deps.storage.getItem(key));
       const pending = raw === null ? null : parse(raw);
@@ -153,8 +156,14 @@ export function createStudentBlockModel(options: StudentBlockOptions, overrides:
     try {
       const data = parseState(await deps.load(scope.userId, scope.profileId), scope.profileId);
       if (alive(ticket)) update({ data, error: state.pending ? 'A saved change is awaiting confirmation. Retry it before making another change.' : '' });
-    } catch {
-      if (alive(ticket)) update({ error: 'Unable to load this block setting. Check your connection and retry.' });
+    } catch (error) {
+      if (!alive(ticket)) return;
+      // Other 42501 errors can reflect a session problem. Only this exact
+      // denial means the peer is unavailable and a network retry won't help.
+      const studentUnavailable = codeOf(error) === '42501' && typeof error === 'object' && error !== null
+        && 'message' in error && error.message === 'Student unavailable';
+      update({ studentUnavailable, error: studentUnavailable
+        ? 'This student is unavailable.' : 'Unable to load this block setting. Check your connection and retry.' });
     } finally { if (alive(ticket)) update({ loading: false }); }
   };
   const submit = async (desired?: boolean) => {
@@ -163,7 +172,7 @@ export function createStudentBlockModel(options: StudentBlockOptions, overrides:
     if (desired === undefined && !state.pending) return;
     const ticket = ++epoch;
     writing = true;
-    update({ busy: true, error: '' });
+    update({ busy: true, error: '', studentUnavailable: false });
     let attempt: StudentBlockAttempt | null = null;
     let raw = '';
     let hadPending = !!state.pending;

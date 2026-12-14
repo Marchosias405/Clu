@@ -165,7 +165,7 @@ async function main() {
   const returning = harness('PointsBalance', { restored: true }); await returning.settle();
   assert.match(returning.content(), /Restored balance/);
   assert.doesNotMatch(returning.content(), /Welcome points/);
-  returning.press('How points work'); assert.match(returning.content(), /verify the same email again to restore your remaining points/);
+  returning.press('How points work'); assert.match(returning.content(), /sign up and verify the same sign-in email again to restore your remaining points/);
   console.log('PASS restored funds have their own activity label and recovery guidance');
   console.log('Interface usability: 5 interaction groups passed.');
 }

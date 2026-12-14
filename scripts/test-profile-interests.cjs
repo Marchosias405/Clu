@@ -39,7 +39,7 @@ function harness(file, options = {}) {
     getOwnProfileVisibility: async id => {
       assert.equal(id, profile.id);
       calls.push(['visibility', id]);
-      return { isDiscoverable: profile.isDiscoverable, hideAvailableAt: state.hideAvailableAt };
+      return { isDiscoverable: profile.isDiscoverable, revision: 'current', hideAvailableAt: state.hideAvailableAt };
     },
     getProfileSocialLinks: async () => ({}),
     replaceProfileInterests: async (id, ids) => { calls.push(['save', id, [...ids]]); if (state.failSave) throw Error('Offline. Try again.'); state.saved = all.filter(item => ids.includes(item.id)); },
@@ -227,7 +227,9 @@ async function visibilityForm(file, isDiscoverable, hideAvailableAt = null) {
     assert.equal(hidden.form.calls.some(call => call[0] === 'profile'), false);
     hidden.toggle();
     const initialReads = hidden.form.calls.filter(call => call[0] === 'visibility').length;
-    assert.equal((await hidden.submit()).isDiscoverable, true);
+    const sharing = await hidden.submit();
+    assert.equal(sharing.isDiscoverable, true);
+    assert.equal(sharing.shareForFourHours, 'current');
     if (file === 'settings') {
       assert.ok(hidden.form.calls.filter(call => call[0] === 'visibility').length > initialReads);
       assert.equal(hidden.setting().value, true);
@@ -248,6 +250,7 @@ async function visibilityForm(file, isDiscoverable, hideAvailableAt = null) {
     locked.form.changeInput('Alex Rivera', 'Alex Rivera');
     const unrelated = await locked.submit();
     assert.equal(unrelated.isDiscoverable, undefined);
+    assert.equal(unrelated.shareForFourHours, undefined);
     assert.equal(unrelated.displayName, 'Alex Rivera');
     const social = locked.form.calls.find(call => call[0] === 'social')[2];
     assert.equal(social.linkedinVisible, true);

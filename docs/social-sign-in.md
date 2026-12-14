@@ -14,6 +14,8 @@ Supabase holds the provider secrets. Clu starts the sign-in in the system browse
 
 - Start signed out. Choose an enabled provider and finish its consent screen. Confirm a new user lands in onboarding and a returning user lands in their account. On Android, the browser should return to Clu. On the web pilot, refresh after sign-in and check the account persists.
 - Cancel at the provider. Check you can still sign in by email or retry the provider.
+- In two browser tabs, start Google sign-up with different invites before completing either. Finish the first sign-up and check its onboarding code. Then finish the other with a different account and check its own code. Browser tabs share the signed-in session, so check each code before switching accounts.
+- On Android, leave the first provider flow unfinished, then start another with a different invite. The latest handoff should carry its own code into onboarding even if Clu restarts. An earlier callback must never apply the newer invite.
 - Open a referral link with a new provider account. Check the invite carries into onboarding. Verify a separate SFU mailbox in **Profile**. The inviter should receive 50 points once and the new member should receive the 100-point welcome bonus once. A social login requires the SFU mailbox check even if the provider supplies an SFU address.
 
 Instagram Login serves professional Instagram accounts (businesses and creators). Clu students with personal Instagram accounts can use email, Google or Discord. [Meta Instagram Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/)

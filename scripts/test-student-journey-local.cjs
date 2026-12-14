@@ -50,7 +50,11 @@ async function student(config, credentials, displayName) {
   await api.profiles.replaceProfileSocialLinks(id, {
     linkedinValue: null, linkedinVisible: false, instagramValue: null, instagramVisible: false,
   });
-  const profile = await api.profiles.updateProfile(id, { displayName, isDiscoverable: true });
+  const visibility = await api.profiles.getOwnProfileVisibility(id);
+  const profile = await api.profiles.updateProfile(id, {
+    displayName, isDiscoverable: true, shareForFourHours: visibility.revision,
+  });
+  assert.equal(profile.isDiscoverable, true);
   assert.ok(profile.onboardingCompletedAt);
   assert.equal((await api.points.readWallet(id)).available, 100);
   return { id, displayName, api, client };

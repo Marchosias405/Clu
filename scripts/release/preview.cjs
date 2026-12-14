@@ -92,6 +92,7 @@ async function main() {
     });
     assert.ok(response.ok && (await response.json()).external?.email === true, 'Preview email Auth check failed');
     if (command === 'smoke') {
+      await require('./preview-sfu.cjs').requireReadiness(process.env);
       const callback = await fetch(origin + '/functions/v1/email-verified', { redirect: 'error', signal: AbortSignal.timeout(20000) });
       assert.ok(callback.ok && (await callback.text()).startsWith('Clu\n'), 'Preview email callback check failed');
     }

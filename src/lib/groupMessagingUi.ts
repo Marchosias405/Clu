@@ -17,6 +17,7 @@ export type ConversationInboxPresentation = {
   preview: string;
   searchText: string;
   avatarKind: 'person' | 'group';
+  hasProfileAction: boolean;
   isReadOnly: boolean;
 };
 
@@ -89,6 +90,7 @@ export function isGroupReadOnly(summary: GroupConversationSummary): boolean {
 
 export function getConversationInboxPresentation(
   summary: ConversationSummary,
+  verified = false,
 ): ConversationInboxPresentation {
   const preview = summary.last_message_body?.trim() || 'No messages yet';
 
@@ -102,6 +104,7 @@ export function getConversationInboxPresentation(
       preview,
       searchText: `${title} ${subtitle} ${preview}`.toLocaleLowerCase(),
       avatarKind: 'person',
+      hasProfileAction: getConversationProfileTarget(summary, verified) !== null,
       isReadOnly,
     };
   }
@@ -118,6 +121,7 @@ export function getConversationInboxPresentation(
     preview,
     searchText: `${summary.group_title} ${summary.group_course_code} ${subtitle} ${preview}`.toLocaleLowerCase(),
     avatarKind: 'group',
+    hasProfileAction: false,
     isReadOnly,
   };
 }

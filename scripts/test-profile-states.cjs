@@ -217,12 +217,19 @@ function button(element, label) {
 const native = { StyleSheet: { create: styles => styles }, ActivityIndicator: 'Spinner', Pressable: 'Pressable',
   ScrollView: 'ScrollView', Text: 'Text', View: 'View' };
 
-test('SFU verification stays on the address field for a conflict and advances after a successful send', async () => {
+test('SFU verification reveals a claimed address only after proof of mailbox control', async () => {
   let reply = { response: { status: 409 }, error: Error('Conflict') };
   const api = {};
   const deps = {
     './offers': { assertOfferSession: async () => ({ access_token: 'fixture' }) },
-    './supabase': { supabase: { functions: { invoke: async () => reply } } },
+    './supabase': { supabase: {
+      functions: { invoke: async () => reply },
+      rpc: (name, args) => {
+        assert.equal(name, 'confirm_my_sfu_email');
+        const result = args.p_code === '12345ABCDE' ? { error: { code: 'PT409' } } : { data: false };
+        return { setHeader: async () => result };
+      },
+    } },
   };
   compile('lib/sfuVerification.ts').runInNewContext({ exports: api, require: name => deps[name], Error });
   const render = mount(compile('app/profile/verify-sfu.tsx'), {
@@ -233,20 +240,29 @@ test('SFU verification stays on the address field for a conflict and advances af
     '../../context/SfuVerificationContext': { useSfuVerification: () => ({ status: 'unverified' }) },
     '../../lib/sfuVerification': api,
   }, screen => { const form = screen.default(); return form.type(form.props); });
-  function address(email) {
+  async function request(email) {
     nodes(render()).find(n => n.props.accessibilityLabel === 'SFU email address').props.onChangeText(email);
+    button(render(), 'Send verification code').onPress();
+    await tick();
+    assert.match(textOf(render()), /Check your SFU inbox/);
+    assert.ok(textOf(render()).includes(email));
+    assert.doesNotMatch(textOf(render()), /already in use/);
   }
-  address('claimed@sfu.ca');
-  button(render(), 'Send verification code').onPress();
-  await tick();
-  assert.match(textOf(render()), /already in use by another Clu account/);
-  assert.doesNotMatch(textOf(render()), /Check your SFU inbox/);
+  await request('legacy@sfu.ca');
+  button(render(), 'Request a new code').onPress();
   reply = { response: { status: 202 }, data: { accepted: true } };
-  address('fresh@sfu.ca');
-  button(render(), 'Send verification code').onPress();
-  await tick();
-  assert.match(textOf(render()), /Check your SFU inbox/);
-  assert.match(textOf(render()), /sent to fresh@sfu.ca/);
+  await request('claimed@sfu.ca');
+  async function verify(code) {
+    nodes(render()).find(n => n.props.accessibilityLabel === 'Verification code').props.onChangeText(code);
+    button(render(), 'Verify email').onPress();
+    await tick();
+  }
+  await verify('0000000000');
+  assert.match(textOf(render()), /incorrect or has expired/);
+  assert.doesNotMatch(textOf(render()), /already in use/);
+  await verify('12345ABCDE');
+  assert.match(textOf(render()), /already in use by another Clu account/);
+  assert.match(textOf(render()), /support@joinclu\.app/);
 });
 
 function ownTab(profile, auth, signAvatar = async () => null, verification = 'unverified') {

@@ -3,23 +3,15 @@
 // Local-only generated identities are deleted, including their private report rows.
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { createClient } = require('@supabase/supabase-js');
-const { createStudentFixture, cleanupStudentFixtures, localClientConfig } = require('./local-student-fixtures.cjs');
+const { createStudentFixture, cleanupStudentFixtures, localClientConfig, localSql: sql } = require('./local-student-fixtures.cjs');
 
 process.chdir(path.resolve(__dirname, '..'));
 const { url, key } = localClientConfig();
 const fixtures = [];
 let checks = 0;
 function pass(label) { checks++; console.log('PASS ' + label); }
-function sql(statement) {
-  return execFileSync('psql', ['-X', '-qAt', '-w', '-h', '127.0.0.1', '-p', '54322',
-    '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    input: statement, encoding: 'utf8', timeout: 30000, windowsHide: true,
-    env: { ...process.env, PGHOSTADDR: '127.0.0.1', PGPASSWORD: 'postgres', PGCONNECT_TIMEOUT: '5' },
-  }).trim();
-}
 function fingerprint() {
   const tables = sql("select schemaname||'.'||tablename from pg_tables where schemaname='public' or (schemaname='points_private' and tablename='starter_grant_claims') or (schemaname='safety_private' and tablename='reports') order by schemaname,tablename").split(/\r?\n/).filter(Boolean);
   return tables.map(table => {

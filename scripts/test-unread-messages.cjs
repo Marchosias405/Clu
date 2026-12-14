@@ -220,6 +220,7 @@ function inboxSyncHarness(initialTotal = 0) {
     '../../context/AuthContext': { useAuth: () => ({ user: { id: A } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ unreadCount, refreshUnread, subscribeMessages }) },
     '../../context/ProfileContext': { useProfile: () => ({ profile: { isDiscoverable: true } }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: true }) },
     '../../lib/conversationInbox': { createConversationInbox: loader => { creations++; model = createConversationInbox(loader); return model; } },
     '../../lib/groupConversations': { loadGroupInvitationPage: async () => ({ items: [], hasMore: false, nextCursor: null }) },
     '../../lib/groupMessagingUi': groupUi,

@@ -68,7 +68,7 @@ select is((select count(*) from public.profile_interests where profile_id = auth
 select throws_ok($$select public.set_student_block(pg_temp.uid(2), true, 0)$$, '42501', 'Student unavailable',
   'A hidden viewer cannot block a stranger by roster ID');
 
-update public.profiles set is_discoverable = true where id = auth.uid();
+update public.profiles set is_discoverable = true, share_for_four_hours = coalesce(visibility_revision, id) where id = auth.uid();
 select results_eq(
   $$select profile_id, display_name, avatar_path, same_campus, can_view_profile from public.get_course_classmates(pg_temp.uid(201))$$,
   $$select pg_temp.uid(2), 'Visibility Tester'::text, pg_temp.uid(2)::text || '/roster.jpg', true, true$$,
@@ -110,7 +110,7 @@ insert into classmate_request values (public.save_my_request(jsonb_build_object(
   'campus_id',(select id from public.campuses where slug='burnaby'),'room_location','Library','points',10,
   'deadline_at','2099-01-01T00:00:00Z','item_size','small','details','{"pickup_location":"Cafe","dropoff_location":"Library"}'::jsonb)));
 select pg_temp.login(3);
-update public.profiles set is_discoverable = true where id = auth.uid();
+update public.profiles set is_discoverable = true, share_for_four_hours = coalesce(visibility_revision, id) where id = auth.uid();
 select results_eq(
   $$select display_name, major, year_of_study, interests, avatar_path, can_view_profile from public.get_course_classmates(pg_temp.uid(201))$$,
   $$select 'Classmate'::text, 'Physics'::text, 2::smallint, array['Badminton','Coding'], null::text, false$$,
@@ -137,7 +137,17 @@ select throws_ok($$select public.start_request_contact_conversation((select id f
   '42501', null, 'An unrelated student cannot be introduced through someone else’s request');
 select pg_temp.login(2);
 insert into classmate_dm values (public.start_direct_conversation(pg_temp.uid(3)));
+select is(public.get_my_conversation_summaries()->0->>'can_open_peer_profile', 'true',
+  'A verified, sharing classmate can open the avatar from the inbox');
 select pg_temp.login(3);
+select is(public.get_my_conversation_summaries(), jsonb_build_array(public.get_conversation_summary((select id from classmate_dm))),
+  'An empty course DM preserves the same server permissions as the thread');
+select is(public.get_my_conversation_summaries()->0->>'can_open_peer_profile', 'false',
+  'An unverified recipient has no course profile action');
+select throws_ok($$select public.get_my_conversation_summaries(51)$$, '22023', 'Invalid conversation page',
+  'The inbox page stays bounded');
+select throws_ok($$select public.get_my_conversation_summaries(1, now())$$, '22023', 'Invalid conversation page',
+  'The inbox requires both halves of a cursor');
 select throws_ok($$select public.set_student_block(pg_temp.uid(2), true, 0)$$, '42501', 'Student unavailable',
   'An empty course DM does not grant safety actions to an unverified recipient');
 select throws_ok($$select public.submit_safety_report(pg_temp.uid(404),'student',pg_temp.uid(2),'spam')$$,
@@ -163,10 +173,14 @@ select is(public.start_request_contact_conversation((select id from classmate_re
   (select id from classmate_dm), 'Opening a legitimate request permits the unverified student to contact its poster');
 select is(public.get_conversation_summary((select id from classmate_dm))->>'is_request_chat', 'true',
   'Request messaging permission persists when the pair opens Messages');
+select is(public.get_my_conversation_summaries()->0->>'is_request_chat', 'true',
+  'A request introduction makes the limited contact action available in the inbox');
 select lives_ok($$select public.send_conversation_message((select id from classmate_dm), pg_temp.uid(303), 'About your request')$$,
   'An unverified account can send in a request conversation');
 select lives_ok($$select public.set_student_block(pg_temp.uid(2), true, 0)$$,
   'An unverified account can still block a request conversation contact');
+select is(public.get_my_conversation_summaries()->0->>'interaction_blocked', 'true',
+  'The inbox reports the block even on a request chat');
 select lives_ok($$select public.submit_safety_report(pg_temp.uid(403),'student',pg_temp.uid(2),'harassment')$$,
   'An unverified account can still report its conversation contact after blocking');
 select public.set_student_block(pg_temp.uid(2), false, 1);

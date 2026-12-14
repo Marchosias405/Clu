@@ -34,7 +34,15 @@ set local role authenticated;
 select pg_temp.login(1);
 select is((select count(*) from public.profile_visibility_cooldowns), 0::bigint, 'New hidden profile starts unlocked');
 select set_config('test.visibility_started', clock_timestamp()::text, true);
+select ok(not has_column_privilege('authenticated', 'public.profiles', 'visibility_revision', 'update'),
+  'Only the server can advance the visibility revision');
 update public.profiles set display_name = 'New Student', is_discoverable = true where id = auth.uid();
+select ok((select not is_discoverable and display_name = 'New Student' from public.profiles where id = auth.uid())
+    and not exists(select from public.profile_visibility_cooldowns),
+  'A legacy save can edit the name without silently starting a public period');
+update public.profiles set is_discoverable = true, share_for_four_hours = id where id = auth.uid();
+select ok((select share_for_four_hours is null and visibility_revision is not null from public.profiles where id = auth.uid()),
+  'The acknowledgement is consumed and cannot be replayed');
 create temp table first_opt_in as select hide_available_at from public.profile_visibility_cooldowns;
 select ok((select hide_available_at between current_setting('test.visibility_started')::timestamptz + interval '4 hours'
     and clock_timestamp() + interval '4 hours' from first_opt_in),
@@ -55,7 +63,7 @@ select is((select count(*) from public.profile_visibility_cooldowns where profil
   'Even a sharing peer cannot read its cooldown');
 update public.profiles set is_discoverable = false where id = auth.uid();
 select is((select is_discoverable from public.profiles where id = auth.uid()), false, 'A legacy visible profile can hide immediately');
-update public.profiles set is_discoverable = true where id = auth.uid();
+update public.profiles set is_discoverable = true, share_for_four_hours = coalesce(visibility_revision, id) where id = auth.uid();
 select ok(exists(select from public.profile_visibility_cooldowns where profile_id = auth.uid()),
   'A hidden student can opt back in immediately');
 
@@ -66,7 +74,12 @@ set local role authenticated;
 select pg_temp.login(1);
 update public.profiles set is_discoverable = false where id = auth.uid();
 select is((select count(*) from public.profile_visibility_cooldowns), 0::bigint, 'Hiding at expiry clears the deadline');
-update public.profiles set is_discoverable = true where id = auth.uid();
+update public.profiles set major = 'Math', is_discoverable = true where id = auth.uid();
+select ok((select not is_discoverable and major = 'Math' from public.profiles where id = auth.uid()),
+  'A stale form cannot undo a hide on another device');
+select throws_ok($$update public.profiles set is_discoverable = true, share_for_four_hours = id where id = auth.uid()$$,
+  'P0001', 'Profile visibility changed. Review the setting and try again.', 'A stale opt-in cannot start another cooldown');
+update public.profiles set is_discoverable = true, share_for_four_hours = coalesce(visibility_revision, id) where id = auth.uid();
 select ok((select hide_available_at > (select hide_available_at from first_opt_in)
   from public.profile_visibility_cooldowns), 'The next opt-in starts a fresh four-hour window');
 

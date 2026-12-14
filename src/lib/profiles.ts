@@ -126,15 +126,17 @@ export async function getProfileById(
 export async function getOwnProfileVisibility(profileId: string) {
   const { data, error } = await supabase
     .from("profiles")
-    .select("is_discoverable,profile_visibility_cooldowns(hide_available_at)")
+    .select("is_discoverable,visibility_revision,profile_visibility_cooldowns(hide_available_at)")
     .eq("id", profileId)
     .single<{
       is_discoverable: boolean;
+      visibility_revision: string | null;
       profile_visibility_cooldowns: { hide_available_at: string } | null;
     }>();
   if (error) throw error;
   return {
     isDiscoverable: data.is_discoverable,
+    revision: data.visibility_revision ?? profileId,
     hideAvailableAt: data.profile_visibility_cooldowns?.hide_available_at ?? null,
   };
 }
@@ -166,6 +168,10 @@ export async function updateProfile(
   }
 
   if (input.isDiscoverable !== undefined) {
+    if (input.isDiscoverable) {
+      if (!input.shareForFourHours) throw new Error("Reload your profile before sharing.");
+      payload.share_for_four_hours = input.shareForFourHours;
+    }
     payload.is_discoverable = input.isDiscoverable;
   }
 

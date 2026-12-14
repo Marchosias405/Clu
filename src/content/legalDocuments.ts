@@ -76,7 +76,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
     sections: [
       { title: 'Using your account', paragraphs: [
         'Keep control of your account and provide accurate information. Do not impersonate students, misuse someone else’s information, or create accounts to evade restrictions or collect repeat welcome points.',
-        'You can join at any age using your own email address. Verify an @sfu.ca email to write course reviews, view classmatesâ€™ shared profiles and qualify for student bonuses.',
+        'You can join at any age using your own email address. Verify an @sfu.ca email to write course reviews, view classmates’ shared profiles and qualify for student bonuses.',
       ] },
       { title: 'Requests and points', paragraphs: [
         'Describe the help, location, timing and offered points clearly. Offer only work you can carry out safely and honestly. Follow the acceptance, completion and cancellation steps. Do not mark unfinished work complete to transfer points.',

@@ -1,6 +1,20 @@
 # Deploying main to Preview
 
-GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the three Edge Functions and checks the Auth and email callback endpoints. Open **Actions → Deploy Preview → Summary** for the install link and commit.
+Before changing recovery emails or the Expo Hosting `account` alias, follow the [password recovery rollout and rollback guide](password-recovery-rollout.md). Publish and verify the code-entry page first.
+
+GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the four Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
+
+## SFU verification before promotion
+
+1. Open [Resend domains](https://resend.com/domains). Confirm that `auth.joinclu.app` is verified for sending. In [API keys](https://resend.com/api-keys), use a sending key authorized for `verification@auth.joinclu.app`. Restrict a new key to the sending domain. A working key needs no rotation.
+2. In [Clu Preview → Edge Functions → Secrets](https://supabase.com/dashboard/project/udbijakeasbvoycjyghe/functions/secrets), set `RESEND_API_KEY` if absent. Keep it server-side. Auth SMTP, Expo variables and the Android app do not configure this worker.
+3. Use the reviewed database procedure below. Deploy the mailbox migration before the matching worker. The new profile sharing control also requires the explicit-sharing migration. Coordinate the client update with that rollout. Older clients can save other edits and hide an eligible profile, but only an updated client can turn sharing on.
+4. With the tested checkout and the three Preview public variables in a private local terminal, run `node scripts/release/preview-sfu.cjs enroll` after the functions deploy. Use a dedicated, confirmed personal-email Preview login with no SFU membership, and an unclaimed SFU mailbox you control. This sends one real email. Enter the latest code from the SFU inbox within ten minutes. The command checks the status RPC before and after the claim. This first run grants normal eligibility and points, so use test accounts without referrals. Confirm the badge and single welcome credit in Clu.
+5. For later checks run `node scripts/release/preview-sfu.cjs repeat` with a **second**, unverified test login and the **same** SFU mailbox. It verifies delivery and requires a conflict only after proof. The second login must stay unverified. Never ask a student for a password or code.
+6. Copy only the resulting `CLU_PREVIEW_SFU_CHECK` value into **Settings → Environments → preview → Environment variables** on GitHub. For a browser release set the same shell variable locally. This operator attestation expires in 24 hours and changes with the verification worker or SQL sources. Keep write access restricted to release maintainers. Invalidate it when changing provider credentials or settings and repeat the check.
+7. Both release paths probe the hosted status and confirmation RPCs and the worker configuration. A missing or stale check stops publication. If the first release stops after deploying the backend, complete the check on the deployed revision and re-run the failed job on that workflow run to reuse its APK receipt. Confirm the release SHA still matches main. If mail fails, inspect delivery in Resend and the SFU inbox before retrying. Keep the previous pilot and install link until the check passes.
+
+See [private support procedures for existing accounts and conversations](preview-recovery-cases.md).
 
 ## Browser pilot
 
@@ -17,7 +31,7 @@ Open the [Clu web pilot](https://clu--pilot.expo.app) in Safari or another brows
 
 Use the same three public Preview environment variables as Android. Run
 `npm run web:pilot` to export the site and check the compiled backend and route
-manifest. Publish it with `eas deploy --export-dir .expo/clu-web-pilot --environment preview --alias pilot`.
+manifest. Use `npm run web:publish-pilot` to export, run the hosted checks and publish to the pilot alias after the [SFU delivery check](#sfu-verification-before-promotion).
 The `pilot` alias is independent of both the Android workflow and the `account`
 alias used in password-recovery emails.
 

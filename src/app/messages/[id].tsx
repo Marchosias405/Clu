@@ -269,7 +269,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
         {!closed && (verification.status === 'loading' ? <ActivityIndicator accessibilityLabel="Checking SFU verification" color={PRIMARY} />
           : verification.status === 'error' ? <Pressable accessibilityRole="button" onPress={() => { void verification.refresh(); }}>
             <Text style={styles.link}>Retry SFU verification check</Text>
-          </Pressable> : <><Text style={styles.note}>For a request, open the chat from the request details.</Text>
+          </Pressable> : <><Text selectable style={styles.note}>For a request, open the chat from the request details. If an older request has closed, email support@joinclu.app with its title and date for a chat review.</Text>
           <Pressable accessibilityRole="button" onPress={() => router.push('/profile/verify-sfu')}>
             <Text style={styles.link}>Verify your SFU email to message classmates</Text>
           </Pressable></>)}

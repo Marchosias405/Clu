@@ -41,24 +41,30 @@ try {
   assert.equal((await wallet(newcomer)).balance, 0);
   assert.equal((await wallet(inviter)).balance, 100);
 
-  let receivedCode;
+  async function requestCode(student, destination) {
+    let receivedCode;
+    const { data: { session } } = await student.auth.getSession();
+    const reply = await handleVerificationRequest(new Request(url, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ email: destination }),
+    }), { backend: url, publicKey: key, serviceKey, mailKey: 'local-mail-fixture' }, async (target, options) => {
+      if (target === 'https://api.resend.com/emails') {
+        const message = JSON.parse(options.body);
+        assert.deepEqual(message.to, [destination]);
+        receivedCode = message.text.match(/\b[A-F0-9]{10}\b/)?.[0];
+        return Response.json({ id: 'local-mail-fixture' });
+      }
+      assert.equal(new URL(target).origin, url);
+      return fetch(target, options);
+    });
+    assert.equal(reply.status, 202);
+    assert.deepEqual(await reply.json(), { accepted: true });
+    assert.ok(receivedCode);
+    return receivedCode;
+  }
+
   const destination = tag + '-campus@sfu.ca';
-  const { data: { session } } = await newcomer.auth.getSession();
-  const reply = await handleVerificationRequest(new Request(url, {
-    method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token },
-    body: JSON.stringify({ email: destination }),
-  }), { backend: url, publicKey: key, serviceKey, mailKey: 'local-mail-fixture' }, async (target, options) => {
-    if (target === 'https://api.resend.com/emails') {
-      const message = JSON.parse(options.body);
-      assert.deepEqual(message.to, [destination]);
-      receivedCode = message.text.match(/\b[A-F0-9]{10}\b/)?.[0];
-      return Response.json({ id: 'local-mail-fixture' });
-    }
-    assert.equal(new URL(target).origin, url);
-    return fetch(target, options);
-  });
-  assert.equal(reply.status, 202, await reply.text());
-  assert.ok(receivedCode);
+  const receivedCode = await requestCode(newcomer, destination);
   const confirm = () => rpc(newcomer, 'confirm_my_sfu_email', { p_code: receivedCode });
   assert.equal(await confirm(), true);
   assert.equal(await rpc(newcomer, 'is_my_sfu_verified'), true);
@@ -67,16 +73,14 @@ try {
   assert.equal((await wallet(inviter)).balance, 150);
 
   const other = await signup(tag + '-other@example.org');
-  const otherSession = (await other.auth.getSession()).data.session;
-  const conflict = await handleVerificationRequest(new Request(url, {
-    method: 'POST', headers: { Authorization: 'Bearer ' + otherSession.access_token },
-    body: JSON.stringify({ email: destination }),
-  }), { backend: url, publicKey: key, serviceKey, mailKey: 'local-mail-fixture' }, (target, options) => {
-    assert.equal(new URL(target).origin, url, 'A claimed mailbox must never receive a second email');
-    return fetch(target, options);
-  });
-  assert.equal(conflict.status, 409);
-  assert.match((await conflict.json()).error, /already in use/);
+  const conflictCode = await requestCode(other, destination);
+  assert.equal(await rpc(other, 'confirm_my_sfu_email', { p_code: 'wrong' }), false);
+  const conflict = await other.rpc('confirm_my_sfu_email', { p_code: conflictCode });
+  assert.equal(conflict.error?.code, 'PT409');
+  assert.match(conflict.error.message, /already in use/);
+  assert.equal(await rpc(newcomer, 'is_my_sfu_verified'), true);
+  assert.equal((await wallet(newcomer)).balance, 100);
+  assert.equal((await wallet(inviter)).balance, 150);
   assert.equal(await rpc(other, 'is_my_sfu_verified'), false);
   assert.equal((await wallet(other)).balance, 0);
   console.log('Passed fresh and claimed SFU addresses, welcome grant and one-time referral payment.');

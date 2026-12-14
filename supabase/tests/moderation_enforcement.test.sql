@@ -236,6 +236,10 @@ set local role authenticated;
 select pg_temp.login(4);
 select is(public.ios_launch_count(), (select expected from landing_total),
   'A suspended account sees the same public total as a guest');
+select throws_ok($$select public.get_my_conversation_summaries()$$, 'PT403',
+  'Your Clu account is temporarily suspended.', 'Suspended users cannot load the inbox');
+select throws_ok($$select messaging_private.inbox_summaries(20, null, null)$$, 'PT403',
+  'Your Clu account is temporarily suspended.', 'A direct helper call also checks account standing');
 select throws_ok(format('select public.%I(%s)',p.proname,c.args),'PT403',
  'Your Clu account is temporarily suspended.','Suspended admin is refused: '||p.proname)
 from delegated_guard_calls c join pg_proc p on p.oid=c.routine;

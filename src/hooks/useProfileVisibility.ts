@@ -11,7 +11,7 @@ const hiddenHint = 'When off, you’re hidden from class lists. You can still se
 export function useProfileVisibility(profile: Profile | null) {
   const id = profile?.id;
   const [saved, setSaved] = useState<Visibility | null>(null);
-  const [draft, setDraft] = useState<boolean | null>(null);
+  const [draft, setDraft] = useState<{ visible: boolean; revision: string } | null>(null);
   const [checking, setChecking] = useState(true);
   const [now, setNow] = useState(Date.now);
   const request = useRef(0);
@@ -23,11 +23,9 @@ export function useProfileVisibility(profile: Profile | null) {
       const result = await getOwnProfileVisibility(id);
       if (version !== request.current) return;
       setSaved(result);
-      if (result.hideAvailableAt && Date.parse(result.hideAvailableAt) > Date.now()) {
-        setDraft(null);
-      }
+      setDraft(current => current?.revision === result.revision ? current : null);
     } catch {
-      // A save still goes through the database's visibility check when offline reads fail.
+      // Keep unrelated edits available. Sharing needs a successful visibility read.
     } finally {
       if (version === request.current) {
         setChecking(false);
@@ -56,7 +54,7 @@ export function useProfileVisibility(profile: Profile | null) {
     return () => clearTimeout(timer);
   }, [locked, until]);
 
-  const visible = locked ? true : draft ?? persisted;
+  const visible = locked ? true : draft?.visible ?? persisted;
   const hideTime = locked && new Date(Math.ceil(until / 60000) * 60000).toLocaleString(undefined, {
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   });
@@ -69,6 +67,7 @@ export function useProfileVisibility(profile: Profile | null) {
     // Use the server's write time while re-reading the trigger's exact deadline.
     const newlyVisible = !persisted && visible && updated.isDiscoverable;
     setSaved({
+      revision: updated.isDiscoverable === persisted ? saved?.revision ?? '' : '',
       isDiscoverable: updated.isDiscoverable,
       hideAvailableAt: newlyVisible
         ? new Date(Date.parse(updated.updatedAt) + 4 * 60 * 60 * 1000).toISOString()
@@ -79,11 +78,18 @@ export function useProfileVisibility(profile: Profile | null) {
   }
 
   function handleSaveError(error: unknown) {
+    if (error && typeof error === 'object' && 'message' in error
+        && error.message === 'Profile visibility changed. Review the setting and try again.') {
+      setDraft(null);
+      setSaved(null);
+      void refresh();
+      return;
+    }
     if (error && typeof error === 'object' && 'code' in error && error.code === 'P0001'
         && 'message' in error && error.message === 'Profile must remain visible for four hours after sharing.') {
       setDraft(null);
       if ('details' in error && typeof error.details === 'string' && Number.isFinite(Date.parse(error.details))) {
-        setSaved({ isDiscoverable: true, hideAvailableAt: error.details });
+        setSaved({ isDiscoverable: true, hideAvailableAt: error.details, revision: '' });
         setNow(Date.now());
       }
       void refresh();
@@ -91,8 +97,13 @@ export function useProfileVisibility(profile: Profile | null) {
   }
 
   return {
-    visible, hint, disabled: checking || locked,
-    change: setDraft,
+    visible, hint: !checking && !saved?.revision && !locked
+      ? 'Reopen this screen to refresh profile visibility.' : hint,
+    disabled: checking || locked || !saved?.revision,
+    change: (value: boolean) => {
+      if (saved?.revision && !locked) setDraft({ visible: value, revision: saved.revision });
+    },
+    shareForFourHours: visible && !persisted ? draft?.revision : undefined,
     // An unrelated edit in an older tab must not reapply its copy of the switch.
     update: visible === persisted ? undefined : visible,
     didSave, handleSaveError,

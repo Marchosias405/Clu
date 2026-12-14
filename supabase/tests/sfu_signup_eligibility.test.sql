@@ -66,7 +66,20 @@ select is(public.confirm_my_sfu_email(current_setting('test.valid_code')),false,
 reset role;
 select is(pg_temp.balance(3),100::bigint,'Verifying a secondary SFU mailbox credits the newcomer once');
 select is(pg_temp.balance(1),150::bigint,'The verified inviter is credited once');
-select is(pg_temp.send_code(4,'verification-secondary+student@sfu.ca'),'email_in_use','A plus tag on a claimed mailbox reports the conflict');
+select set_config('test.claimed_code',pg_temp.send_code(4,'verification-secondary+student@sfu.ca'),true);
+select ok(current_setting('test.claimed_code') ~ '^[0-9A-F]{10}$','A claimed mailbox with a plus tag receives a normal challenge');
+select throws_ok($$select pg_temp.send_code(4,'verification-alt@sfu.ca')$$,'P0001',null,'A claimed mailbox request counts against the caller cooldown');
+select is((select count(*) from account_private.sfu_code_requests where mailbox=account_private.sfu_mailbox_key('verification-secondary@sfu.ca')),3::bigint,
+  'The plus tag request counts toward the same mailbox limit');
+set local role authenticated;
+select pg_temp.login(4);
+select is(public.confirm_my_sfu_email('invalid'),false,'An incorrect code does not disclose a prior claim');
+select throws_ok($$select public.confirm_my_sfu_email(current_setting('test.claimed_code'))$$,
+  'PT409','This SFU email is already in use by another Clu account.','Only a valid code reveals the prior claim');
+select is(public.is_my_sfu_verified(),false,'The second account remains unverified');
+reset role;
+select is(pg_temp.balance(4),0::bigint,'The second account receives no welcome points');
+select ok(account_private.is_sfu_verified(pg_temp.uid(3)),'Proving the mailbox cannot take over the existing claim');
 select is(pg_temp.send_code(3,'verification-secondary@sfu.ca'),'already_verified','An already verified caller receives their current status');
 select pg_temp.login(2);
 select throws_ok($$select public.confirm_my_sfu_email(current_setting('test.competing_code'))$$,
@@ -109,5 +122,43 @@ select set_config('test.reclaimed',pg_temp.send_code(4,'verification-secondary+a
 select pg_temp.login(4);
 select ok(public.confirm_my_sfu_email(current_setting('test.reclaimed')),'The mailbox owner can verify a new account after deleting the old one');
 select is(pg_temp.balance(4),0::bigint,'The previously used mailbox cannot mint another welcome grant');
+-- Reproduce a legacy pair of confirmed login aliases sharing one mailbox.
+select ok(not has_function_privilege(role_name,'account_private.reconcile_sfu_login_claim(uuid,uuid)','execute'),
+  role_name||' cannot move an SFU claim') from unnest(array['anon','authenticated','service_role']) role_name;
+insert into auth.users(id,email,raw_app_meta_data,email_confirmed_at) values
+  (pg_temp.uid(7),'verification-alias@sfu.ca','{"provider":"email"}',now());
+insert into auth.users(id,email,raw_app_meta_data,email_confirmed_at) values
+  (pg_temp.uid(8),'verification-alias+keep@sfu.ca','{"provider":"email"}',now()),
+  (pg_temp.uid(9),'verification-alias+oauth@sfu.ca','{"provider":"discord"}',now()),
+  (pg_temp.uid(10),'verification-alias+pending@sfu.ca','{"provider":"email"}',null);
+insert into auth.sessions(id,user_id,created_at,updated_at) values(pg_temp.uid(108),pg_temp.uid(8),now(),now());
+insert into points_private.pending_referrals values(pg_temp.uid(8),pg_temp.uid(4));
+select set_config('test.before_repair',pg_temp.send_code(8,'verification-alias@sfu.ca'),true);
+select ok(account_private.is_sfu_verified(pg_temp.uid(7)) and not account_private.is_sfu_verified(pg_temp.uid(8)),
+  'Only one alias initially owns the claim');
+select throws_ok(format('select account_private.reconcile_sfu_login_claim(pg_temp.uid(7),pg_temp.uid(%s))',n),
+  '22023',null,'Reject an unrelated, social or unconfirmed login '||n) from unnest(array[2,9,10]) n;
+update auth.users set banned_until=now()+interval '1 day' where id=pg_temp.uid(8);
+select throws_ok($$select account_private.reconcile_sfu_login_claim(pg_temp.uid(7),pg_temp.uid(8))$$,
+  '22023',null,'Do not move a claim to an account under suspension');
+update auth.users set banned_until=null where id=pg_temp.uid(8);
+select lives_ok($$select account_private.reconcile_sfu_login_claim(pg_temp.uid(7),pg_temp.uid(8))$$,
+  'The owner can reconcile two confirmed SFU login aliases without a second mailbox');
+select ok(not account_private.is_sfu_verified(pg_temp.uid(7)) and account_private.is_sfu_verified(pg_temp.uid(8))
+  and (select not is_sfu_verified from public.profiles where id=pg_temp.uid(7))
+  and (select is_sfu_verified from public.profiles where id=pg_temp.uid(8)),
+  'Only the chosen profile keeps access and a badge');
+select ok(not exists(select from account_private.sfu_challenges where profile_id=pg_temp.uid(8))
+  and not exists(select from points_private.pending_referrals where newcomer_id=pg_temp.uid(8)),
+  'A stale challenge and unpaid referral cannot survive the repair');
+select throws_ok($$select account_private.reconcile_sfu_login_claim(pg_temp.uid(7),pg_temp.uid(8))$$,
+  '22023',null,'A stale request cannot move the claim again');
+select points_private.grant_starter_points(pg_temp.uid(7));
+select points_private.grant_starter_points(pg_temp.uid(8));
+select ok(not account_private.is_sfu_verified(pg_temp.uid(7)) and account_private.is_sfu_verified(pg_temp.uid(8)),
+  'Wallet reconciliation cannot reverse the repair');
+select ok(pg_temp.balance(7)=100 and pg_temp.balance(8)=0 and pg_temp.balance(4)=0,
+  'No points transfer, second grant or referral payment occurs');
+
 select * from finish();
 rollback;

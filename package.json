@@ -10,6 +10,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "web:pilot": "node scripts/release/web-pilot.cjs",
+    "web:publish-pilot": "npm run web:pilot && node scripts/release/preview.cjs smoke && eas deploy --export-dir .expo/clu-web-pilot --environment preview --alias pilot",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "check": "npm run lint && npm run typecheck",

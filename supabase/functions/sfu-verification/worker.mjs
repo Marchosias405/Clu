@@ -2,12 +2,15 @@ const headers = {
   'Content-Type': 'application/json',
   'Cache-Control': 'no-store',
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'POST, HEAD, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
 };
 const reply = (status, body) => Response.json(body, { status, headers });
 
 export async function handleVerificationRequest(request, config, send) {
+  const configured = config.mailKey && config.publicKey && config.serviceKey && config.backend;
+  // No account lookup, message, or provider call for release probes.
+  if (request.method === 'HEAD') return new Response(null, { status: configured ? 204 : 503, headers });
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (request.method !== 'POST') return reply(405, { error: 'Use POST.' });
   const authorization = request.headers.get('authorization') || '';
@@ -19,7 +22,7 @@ export async function handleVerificationRequest(request, config, send) {
   } catch { return reply(400, { error: 'Enter your SFU email address.' }); }
   if (!/^[a-z0-9][a-z0-9._+-]*@sfu\.ca$/.test(email) || email.length > 254)
     return reply(400, { error: 'Enter an address ending in @sfu.ca.' });
-  if (!config.mailKey || !config.publicKey || !config.serviceKey || !config.backend)
+  if (!configured)
     return reply(503, { error: 'Verification emails are temporarily unavailable.' });
   try {
     const options = { redirect: 'error', signal: AbortSignal.timeout(15000) };
@@ -46,7 +49,8 @@ export async function handleVerificationRequest(request, config, send) {
       throw Error('Could not issue code');
     }
     const code = await issued.json();
-    if (code === 'email_in_use') return reply(409, { error: 'This SFU email is already in use by another Clu account.' });
+    // Keep older issuers from exposing a claim during a rolling deployment.
+    if (code === 'email_in_use') return reply(202, { accepted: true });
     if (code === 'already_verified') return reply(200, { alreadyVerified: true });
     if (code === 'rate_limited') return reply(429, { error: 'Please wait before requesting another code.' });
     if (typeof code !== 'string' || !/^[A-F0-9]{10}$/i.test(code)) throw Error('Unexpected verification result');

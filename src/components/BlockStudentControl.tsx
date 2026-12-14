@@ -72,7 +72,8 @@ export default function BlockStudentControl({ userId, profileId, displayName, ex
   const ownBlocked = state.data?.blocked_by_me;
   // Profile RLS hides both sides of an existing block. Preserve management
   // and lost-response retries there without offering actions on a missing peer.
-  if (existingBlockOnly && !state.pending && !state.data?.interaction_blocked) return null;
+  if (existingBlockOnly && !state.pending
+    && (state.studentUnavailable || (state.data && !state.data.interaction_blocked))) return null;
   return <View style={styles.container}>
     {(state.loading || state.busy) && <View style={styles.loading}>
       <ActivityIndicator color={PRIMARY} />
@@ -113,7 +114,7 @@ export default function BlockStudentControl({ userId, profileId, displayName, ex
         <Text style={styles.buttonText}>{ownBlocked ? 'Unblock student' : 'Block student'}</Text>
       </Pressable>
     </> : null}
-    {!state.loading && !state.busy && (!state.data || state.restoreFailed) && <Pressable
+    {!state.loading && !state.busy && !state.studentUnavailable && (!state.data || state.restoreFailed) && <Pressable
       accessibilityRole="button" accessibilityLabel="Retry loading block setting" style={styles.button}
       onPress={() => { if (focused.current && foreground.current) void model.refresh(); }}>
       <Text style={styles.buttonText}>Retry loading block setting</Text>

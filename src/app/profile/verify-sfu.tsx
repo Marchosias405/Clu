@@ -66,7 +66,7 @@ function VerificationForm({ userId }: { userId: string }) {
             </> : <>
               <Text accessibilityRole="header" style={styles.title}>{enteringCode ? 'Check your SFU inbox' : 'Verify your SFU email'}</Text>
               <Text style={styles.body}>{enteringCode
-                ? `Enter the 10-character code${sentTo ? ' sent to ' + sentTo : ' from your email'}. It expires in 10 minutes.`
+                ? `Look for a 10-character code in ${sentTo || 'your SFU email'}. It expires in 10 minutes. If no code arrives, contact support@joinclu.app.`
                 : 'Verify once to qualify for 100 welcome points, message classmates, write course reviews and see full profiles when you and your classmates share them. You can keep using your current sign-in.'}</Text>
               <Text style={styles.label}>{enteringCode ? 'Verification code' : 'SFU email address'}</Text>
               {enteringCode ? <TextInput key="code" accessibilityLabel="Verification code" style={styles.input} editable={!busy}

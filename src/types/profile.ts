@@ -32,6 +32,7 @@ export type ProfileUpdateInput = {
   campusId?: string | null;
   avatarPath?: string | null;
   isDiscoverable?: boolean;
+  shareForFourHours?: string;
 };
 
 export type SocialPlatform = "linkedin" | "instagram";

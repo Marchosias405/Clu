@@ -352,6 +352,7 @@ function ProfileForm() {
         major: normalizedMajor || null,
         yearOfStudy,
         isDiscoverable: visibility.update,
+        shareForFourHours: visibility.shareForFourHours,
       });
       visibility.didSave(updated);
 
