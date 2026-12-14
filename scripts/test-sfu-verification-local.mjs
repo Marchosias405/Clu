@@ -21,7 +21,8 @@ async function signup(email, invite) {
     options: { data: invite ? { clu_referral_code: invite } : {} },
   });
   assert.ifError(error);
-  created.push(data.user.id);
+  assert.equal(data.user.email, email);
+  created.push({ id: data.user.id, email });
   assert.ok(data.session, 'Use the disposable stack with local auto-confirm enabled');
   return student;
 }
@@ -80,7 +81,17 @@ try {
   assert.equal((await wallet(other)).balance, 0);
   console.log('Passed fresh and claimed SFU addresses, welcome grant and one-time referral payment.');
 } finally {
-  for (const id of created.reverse()) {
+  for (const { id, email } of created.reverse()) {
+    // As in the app's deletion flow, revoke membership before Auth cleanup.
+    // Auth cannot update profile badges. Keep that permission out of its role.
+    assert.match(id, /^[0-9a-f-]{36}$/);
+    assert.match(email, /^membership-[0-9a-f-]{36}(-other)?@(sfu\.ca|example\.org)$/);
+    const badge = fixtures.localSql(`
+      delete from account_private.sfu_memberships m using auth.users u
+      where m.profile_id = u.id and u.id = '${id}' and u.email = '${email}';
+      select p.is_sfu_verified from public.profiles p join auth.users u on u.id = p.id
+      where u.id = '${id}' and u.email = '${email}';`);
+    assert.equal(badge, 'f', 'Fixture belongs to this run and its verification badge is cleared');
     const { error } = await admin.auth.admin.deleteUser(id);
     assert.ifError(error);
   }
