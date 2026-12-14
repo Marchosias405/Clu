@@ -1,5 +1,7 @@
 # Clu Backend Setup
 
+For Google and Discord sign-in, follow the [provider setup and phone checks](social-sign-in.md).
+
 ## Purpose
 
 This guide explains how to configure and run the Clu Supabase foundation.

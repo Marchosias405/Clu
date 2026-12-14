@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "@/components/ScreenHeader";
 import { useAuth } from "@/context/AuthContext";
+import { useSfuVerification } from "@/context/SfuVerificationContext";
 import {
   deleteCourseReview,
   getCourseReviews,
@@ -74,6 +75,7 @@ export default function CourseReviewsRoute() {
 
 function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCode: string }) {
   const router = useRouter();
+  const { isVerified, status } = useSfuVerification();
   const admin = useDirectAdmin(userId);
   const insets = useSafeAreaInsets();
   const scroll = useRef<ScrollView>(null);
@@ -194,7 +196,7 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
   };
 
   const openEditor = (review?: CourseReview) => {
-    if (!focused.current || mutationBusy.current) return;
+    if (!focused.current || mutationBusy.current || !isVerified) return;
     const term = availableTerms[0];
     if (!review && !term && !hasPastTerm) return;
     setNotice(null);
@@ -238,7 +240,7 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
   };
 
   const save = async () => {
-    if (!focused.current || mutationBusy.current || !editor) return;
+    if (!focused.current || mutationBusy.current || !editor || !isVerified) return;
     const draft = editor.draft;
     if (!draft.termId) {
       setFormError("Choose the year and semester when you took this course.");
@@ -335,7 +337,8 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
             <Text accessibilityRole="header" aria-level={1} style={styles.courseCode}>{summary.courseCode}</Text>
             {summary.title !== summary.courseCode && <Text style={styles.courseTitle}>{summary.title}</Text>}
             <Text style={styles.body}>Reviews are anonymous to other students.</Text>
-            {(availableTerms.length > 0 || hasPastTerm) && !editor && <Pressable nativeID="clu-write-review" style={styles.primaryButton} accessibilityRole="button" disabled={busy} onPress={() => openEditor()}><Text style={styles.primaryButtonText}>Write a review</Text></Pressable>}
+            {isVerified && (availableTerms.length > 0 || hasPastTerm) && !editor && <Pressable nativeID="clu-write-review" style={styles.primaryButton} accessibilityRole="button" disabled={busy} onPress={() => openEditor()}><Text style={styles.primaryButtonText}>Write a review</Text></Pressable>}
+            {!isVerified && status !== "loading" && <Pressable nativeID="clu-write-review" style={styles.primaryButton} accessibilityRole="button" onPress={() => router.push("/profile/verify-sfu")}><Text style={styles.primaryButtonText}>{status === "error" ? "Check SFU verification" : "Verify SFU email to write a review"}</Text></Pressable>}
             {!hasPastTerm && !availableTerms.length && !summary.myReviews.length && <Text style={styles.caption}>You can read reviews without adding this course.</Text>}
           </View>
 
@@ -357,9 +360,9 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
             <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>Your reviews</Text>
             {summary.myReviews.map((review) => <View key={review.id} style={styles.ownReview}>
               <View style={{ flexShrink: 1 }}><Text style={styles.ownTerm}>{review.termName}</Text><Text style={styles.caption}>Your review from {reviewDate(review.updatedAt)}</Text>
-                {review.isHidden && <Text style={styles.caption}>Hidden by moderation. Edit to publish a revision, or delete and start again.</Text>}
+                {review.isHidden && <Text style={styles.caption}>{isVerified ? "Hidden by moderation. Edit to publish a revision, or delete and start again." : "Hidden by moderation."}</Text>}
               </View>
-              <Pressable style={styles.textButton} accessibilityRole="button" accessibilityLabel={`Edit your ${review.termName} review`} disabled={busy} onPress={() => openEditor(review)}><Text style={styles.actionText}>Edit</Text></Pressable>
+              {isVerified && <Pressable style={styles.textButton} accessibilityRole="button" accessibilityLabel={`Edit your ${review.termName} review`} disabled={busy} onPress={() => openEditor(review)}><Text style={styles.actionText}>Edit</Text></Pressable>}
               <Pressable style={styles.textButton} accessibilityRole="button" accessibilityLabel={`Delete your ${review.termName} review`} disabled={busy} onPress={() => { setPendingDelete(review); setDeleteError(null); }}><Text style={styles.actionText}>Delete</Text></Pressable>
             </View>)}
           </View>}
@@ -374,13 +377,13 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
             </View>
           </View>}
 
-          {editor && <View nativeID="clu-review-editor" style={styles.card} onLayout={(event) => {
+          {isVerified && editor && <View nativeID="clu-review-editor" style={styles.card} onLayout={(event) => {
             if (!scrollToEditor.current) return;
             scrollToEditor.current = false;
             scroll.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - 12), animated: true });
           }}>
             <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{editor.reviewId ? "Edit your review" : "Write a review"}</Text>
-            <Text style={styles.body}>Your name is hidden from other students. Avoid identifying details in your review.</Text>
+            <Text style={styles.body}>Your name stays hidden. If you add a major to your profile, it appears on all your reviews. Avoid identifying details.</Text>
             {editor.isHidden && <Text style={styles.body}>Address the moderation feedback. Your revision will be public; the original stays hidden.</Text>}
             <Text style={styles.label}>Term taken</Text>
             {editor.reviewId ? <Text style={styles.ownTerm}>{editor.termName}</Text> : <>
@@ -554,7 +557,13 @@ function RatingInput({ label, hint, value, disabled, onChange }: { label: string
 
 function ReviewCard({ review, reportDisabled, onReport, onModerate }: { review: CourseReview; reportDisabled: boolean; onReport: () => void; onModerate?: () => void }) {
   return <View style={styles.card}>
-    <View style={styles.sectionHeading}><Text style={styles.ownTerm}>{review.isMine ? "Your review" : "Anonymous student"}</Text><Text style={styles.caption}>{reviewDate(review.createdAt)}</Text></View>
+    <View style={styles.sectionHeading}>
+      <Text style={[styles.ownTerm, { maxWidth: "100%" }]}>
+        {review.isMine ? "Your review" : "Anonymous student"}
+        {review.major && <Text style={styles.reviewMajor}> · {review.major}</Text>}
+      </Text>
+      <Text style={styles.caption}>{reviewDate(review.createdAt)}</Text>
+    </View>
     <Text style={styles.termLabel}>{review.termName}</Text>
     {!!review.instructor && <Text style={styles.termLabel}>Instructor: {review.instructor}</Text>}
     <View style={styles.tags}>
@@ -617,6 +626,7 @@ const styles = StyleSheet.create({
   chartEmpty: { borderRadius: 12, backgroundColor: COLORS.pale, padding: 16, gap: 8 },
   ownReview: { alignItems: "stretch", gap: 8, borderTopColor: COLORS.border, borderTopWidth: 1, paddingTop: 10 },
   ownTerm: { color: COLORS.text, fontSize: 13, fontWeight: "800", lineHeight: 20 },
+  reviewMajor: { color: COLORS.muted, fontWeight: "600" },
   primaryButton: { backgroundColor: COLORS.primary, minHeight: 48, borderRadius: 13, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center", justifyContent: "center" },
   primaryButtonText: { color: COLORS.white, fontSize: 14, fontWeight: "800", textAlign: "center" },
   secondaryButton: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white, minHeight: 48, borderRadius: 13, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center", justifyContent: "center" },

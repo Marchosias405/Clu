@@ -68,7 +68,7 @@ function mount(script, mocks, draw) {
     return modules[name];
   }
   const exports = {};
-  script.runInNewContext({ exports, require: requireModule });
+  script.runInNewContext({ exports, require: requireModule, Error });
   function render() {
     cursor = 0;
     const tree = draw(exports);
@@ -216,11 +216,46 @@ function button(element, label) {
 }
 const native = { StyleSheet: { create: styles => styles }, ActivityIndicator: 'Spinner', Pressable: 'Pressable',
   ScrollView: 'ScrollView', Text: 'Text', View: 'View' };
-function ownTab(profile, auth, signAvatar = async () => null) {
+
+test('SFU verification stays on the address field for a conflict and advances after a successful send', async () => {
+  let reply = { response: { status: 409 }, error: Error('Conflict') };
+  const api = {};
+  const deps = {
+    './offers': { assertOfferSession: async () => ({ access_token: 'fixture' }) },
+    './supabase': { supabase: { functions: { invoke: async () => reply } } },
+  };
+  compile('lib/sfuVerification.ts').runInNewContext({ exports: api, require: name => deps[name], Error });
+  const render = mount(compile('app/profile/verify-sfu.tsx'), {
+    '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-router': { useRouter: () => ({}) },
+    'react-native': { ...native, Platform: { OS: 'web' }, TextInput: 'Input', KeyboardAvoidingView: 'View' },
+    '../../components/ScreenHeader': { __esModule: true, default: 'Header' },
+    '../../context/AuthContext': { useAuth: () => ({ user: alice }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({ status: 'unverified' }) },
+    '../../lib/sfuVerification': api,
+  }, screen => { const form = screen.default(); return form.type(form.props); });
+  function address(email) {
+    nodes(render()).find(n => n.props.accessibilityLabel === 'SFU email address').props.onChangeText(email);
+  }
+  address('claimed@sfu.ca');
+  button(render(), 'Send verification code').onPress();
+  await tick();
+  assert.match(textOf(render()), /already in use by another Clu account/);
+  assert.doesNotMatch(textOf(render()), /Check your SFU inbox/);
+  reply = { response: { status: 202 }, data: { accepted: true } };
+  address('fresh@sfu.ca');
+  button(render(), 'Send verification code').onPress();
+  await tick();
+  assert.match(textOf(render()), /Check your SFU inbox/);
+  assert.match(textOf(render()), /sent to fresh@sfu.ca/);
+});
+
+function ownTab(profile, auth, signAvatar = async () => null, verification = 'unverified') {
   const navigation = [];
   const render = mount(tab, {
     '@/context/AuthContext': { useAuth: () => auth },
     '@/context/ProfileContext': { useProfile: () => ({ profile }) },
+    '@/context/SfuVerificationContext': { useSfuVerification: () => ({ status: verification }) },
+    '@/components/SfuVerificationBadge': { SfuVerificationBadge: 'SfuVerificationBadge' },
     '@/lib/avatars': { getProfileAvatarSignedUrl: signAvatar },
     '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-image': { Image: 'Image' },
     'expo-router': { useRouter: () => ({ push: route => navigation.push(route) }) },
@@ -234,6 +269,18 @@ function ownTab(profile, auth, signAvatar = async () => null) {
   }, module => module.default());
   return { render, navigation };
 }
+
+test('own profile shows a badge only for a known SFU verification result, even when private', () => {
+  for (const status of ['verified', 'unverified', 'loading', 'error']) {
+    const { render } = ownTab(alice, { user: { id: alice.id } }, undefined, status);
+    const badge = nodes(render()).find(n => n.type === 'SfuVerificationBadge');
+    if (status === 'verified' || status === 'unverified') {
+      assert.equal(badge.props.verified, status === 'verified');
+    } else {
+      assert.equal(badge, undefined);
+    }
+  }
+});
 
 test('Profile shows the student name, visibility, own interests and rating, and opens Edit Profile', () => {
   for (const profile of [alice, bo]) {
@@ -272,6 +319,7 @@ function rootProfile(profile, auth) {
     'react-native-safe-area-context': { SafeAreaProvider: 'SafeArea' },
     '@/context/AuthContext': { useAuth: () => auth, AuthProvider: 'Auth' },
     '@/context/ProfileContext': { useProfile: () => profile, ProfileProvider: 'Profile' },
+    '@/context/SfuVerificationContext': { SfuVerificationProvider: 'SfuVerificationProvider' },
     '@/context/RequestsContext': { RequestsProvider: 'Requests' },
     '@/context/NotificationsContext': { NotificationsProvider: 'Notifications' },
     '@/context/UnreadMessagesContext': { UnreadMessagesProvider: 'Unread' },

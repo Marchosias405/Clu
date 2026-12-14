@@ -21,13 +21,24 @@ select is_empty($$
                     and d.objid = p.oid and d.deptype = 'e')
 $$, 'Application RPCs callable by client roles use invoker rights');
 
+-- The public landing page needs one aggregate. Match its exact signature so
+-- another overload or another public RPC still fails this check.
 select is_empty($$
-  select p.proname from pg_proc p
+  select p.oid::regprocedure from pg_proc p
   where p.pronamespace = 'public'::regnamespace
     and has_function_privilege('anon', p.oid, 'EXECUTE')
+    and p.oid <> 'public.ios_launch_count()'::regprocedure
     and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass
                     and d.objid = p.oid and d.deptype = 'e')
-$$, 'New application RPCs must opt in to authenticated access explicitly');
+$$, 'The landing counter is the only public application RPC available to guests');
+
+select ok(exists (
+  select 1 from pg_proc p
+  where p.oid = 'public.ios_launch_count()'::regprocedure
+    and p.prokind = 'f' and not p.prosecdef and p.provolatile = 's'
+    and not p.proretset and p.prorettype = 'bigint'::regtype
+    and has_function_privilege('anon', p.oid, 'EXECUTE')
+), 'The guest counter is a stable invoker function returning a single bigint');
 
 select is_empty($$
   select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace

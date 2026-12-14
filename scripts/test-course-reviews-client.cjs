@@ -65,8 +65,13 @@ async function test(name, run) { await run(); console.log('PASS ' + name); check
     await assert.rejects(api.saveCourseReview('CMPT 276', 'a', input()), /account changed/);
   });
   await test('page lookahead preserves precise timestamp cursor and never exposes raw author fields', async () => {
-    const { api, state } = client(Array.from({ length: 21 }, (_, i) => ({ ...row(i), author_id: 'private-user', email: 'private' })));
+    const { api, state } = client(Array.from({ length: 21 }, (_, i) => ({
+      ...row(i), author_id: 'private-user', email: 'private', major: i === 1 ? ' Computing Science ' : null,
+    })));
     const page = await api.getCourseReviews('CMPT 276', 'a');
+    assert.equal(state.calls[0].name, 'list_course_reviews_with_major');
+    assert.equal(page.reviews[0].major, null);
+    assert.equal(page.reviews[1].major, 'Computing Science');
     assert.equal(page.reviews.length, 20);
     assert.deepEqual(plain(page.nextCursor), { id: 'review-19', createdAt: row(0).created_at });
     assert.ok(page.reviews.every(item => !('author_id' in item) && !('email' in item)));
@@ -74,6 +79,17 @@ async function test(name, run) { await run(); console.log('PASS ' + name); check
     assert.equal(state.calls[1].args.p_before_created_at, row(0).created_at);
     assert.equal(state.calls[1].args.p_before_id, 'review-19');
     assert.equal((await api.getCourseReviews('CMPT 276', 'a')).nextCursor, null);
+  });
+  await test('only a missing major-aware RPC retries the same page against the older server', async () => {
+    const { api, state } = client([row(1)]);
+    state.execute = () => { state.error = state.calls.length === 1 ? { code: 'PGRST202' } : null; };
+    const page = await api.getCourseReviews('CMPT 276', 'a', { id: 'review-0', createdAt: row(0).created_at });
+    assert.equal(page.reviews[0].major, null);
+    assert.deepEqual(state.calls[1], { ...state.calls[0], name: 'list_course_reviews' });
+    state.execute = null;
+    state.error = { code: '42501', message: 'Access denied' };
+    await assert.rejects(api.getCourseReviews('CMPT 276', 'a'), /Access denied/);
+    assert.equal(state.calls.length, 3);
   });
   await test('summary retains zeros, excludes identities and fills every grade in fixed order', async () => {
     const { api, state } = client({ course_code: 'CMPT 276', title: 'Engineering', review_count: 1, average_difficulty: 3,

@@ -141,6 +141,7 @@ function wiringHarness(kind) {
     '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: A } }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: true, status: 'verified' }) },
     '../../context/ProfileContext': { useProfile: () => ({ profile: { isDiscoverable: true } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ refreshUnread: async () => { refreshes++; }, subscribeMessages }) },
     '../../lib/env': { env: { supabaseUrl: 'http://localhost:54321' } },

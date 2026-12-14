@@ -74,6 +74,43 @@ export async function loadRequestContact(userId: string, requestId: string, othe
   }
 }
 
+/** One DM can span multiple requests. Look up only a currently readable
+ * context, then ask the same contact RPC used on the request detail screen.
+ * A past conversation alone is never permission to read profile fields. */
+export async function loadRequestChatContact(userId: string, otherProfileId: string): Promise<RequestContact | null> {
+  const actor = id(userId), peer = id(otherProfileId);
+  if (actor === peer) throw new MessagingError('INVALID_INPUT', 'Choose another request contact.');
+  const session = await sessionFor(actor);
+  const authorization = `Bearer ${session.access_token}`;
+  let requestId: string | undefined;
+  try {
+    // requests_read includes live posts and accepted or historical assignments.
+    const post = await supabase.from('requests').select('id').eq('owner_id', peer)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle().setHeader('Authorization', authorization);
+    if (post.error) throw post.error;
+    if (post.data) requestId = id(post.data.id);
+    else {
+      // RLS on another student's offers limits these to the viewer's own posts.
+      const offer = await supabase.from('request_offers').select('request_id').eq('offering_user_id', peer)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle().setHeader('Authorization', authorization);
+      if (offer.error) throw offer.error;
+      if (offer.data) requestId = id(offer.data.request_id);
+    }
+  } catch {
+    await sessionFor(actor);
+    throw new MessagingError('CONTACT_UNAVAILABLE', UNAVAILABLE);
+  }
+  await sessionFor(actor);
+  if (!requestId) return null;
+  try {
+    return await loadRequestContact(actor, requestId, peer);
+  } catch (error) {
+    // An expired or removed post can disappear between the two reads.
+    if (error instanceof MessagingError && error.code === '42501') return null;
+    throw error;
+  }
+}
+
 export async function startRequestContactConversation(userId: string, requestId: string, otherProfileId: string): Promise<string> {
   const data = await call(userId, requestId, otherProfileId, 'start_request_contact_conversation');
   try { return id(data); } catch { throw new MessagingError('INVALID_RESPONSE', UNAVAILABLE); }

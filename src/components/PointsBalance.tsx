@@ -78,7 +78,7 @@ export default function PointsBalance() {
     <DetailsDisclosure title="How points work">
       <Text style={styles.text}>Earn points by helping students. Accepted requests reserve the poster’s points. The helper is paid when the poster confirms completion.</Text>
       <Text style={styles.text}>Reopening or cancelling releases reserved points.</Text>
-      <Text style={styles.text}>Each verified email gets 100 welcome points once. If you delete your account, verify the same email again to restore your remaining points.</Text>
+      <Text style={styles.text}>Verify your SFU email to earn 100 welcome points once. If you delete your account, verify the same email again to restore your remaining points.</Text>
     </DetailsDisclosure>
     <ProfileActionRow label={loading ? 'Refreshing…' : 'Refresh points'} icon="refresh-outline"
       busy={loading} disabled={loading} chevron={false} onPress={() => { void refresh(); }} />

@@ -16,8 +16,8 @@ create function pg_temp.act(r integer,k text,op integer,v integer default 0,rv t
 $$;
 create temp table results(name text primary key,value jsonb);
 grant all on results to authenticated;
-insert into auth.users(id,email,email_confirmed_at)
-select pg_temp.uid(n),'enforcement-'||n||'@tests.local',now() from generate_series(1,6) n;
+insert into auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+select '{"provider":"email"}'::jsonb, pg_temp.uid(n),'enforcement-'||n||'@sfu.ca',now() from generate_series(1,6) n;
 update public.profiles set display_name='Enforcement fixture',onboarding_completed_at=now(),is_discoverable=true
 where id in (select pg_temp.uid(n) from generate_series(1,6) n);
 insert into auth.sessions(id,user_id,created_at,updated_at)
@@ -220,8 +220,22 @@ insert into delegated_guard_calls values
 grant select on delegated_guard_calls to authenticated;
 insert into safety_private.account_standing(profile_id,suspended_until) values(pg_temp.uid(4),now()+interval '1 day')
 on conflict(profile_id) do update set suspended_until=excluded.suspended_until;
+-- The public landing page shows the same aggregate regardless of session.
+create temp table landing_total as
+select count(*) as expected
+from account_private.sfu_memberships m
+join public.profiles p on p.id=m.profile_id
+join auth.users u on u.id=m.profile_id
+where p.deleted_at is null and u.deleted_at is null;
+grant select on landing_total to anon, authenticated;
+set local role anon;
+select is(public.ios_launch_count(), (select expected from landing_total),
+  'Guests can read the verified student total');
+reset role;
 set local role authenticated;
 select pg_temp.login(4);
+select is(public.ios_launch_count(), (select expected from landing_total),
+  'A suspended account sees the same public total as a guest');
 select throws_ok(format('select public.%I(%s)',p.proname,c.args),'PT403',
  'Your Clu account is temporarily suspended.','Suspended admin is refused: '||p.proname)
 from delegated_guard_calls c join pg_proc p on p.oid=c.routine;
@@ -230,6 +244,9 @@ select ok(p.prosrc like '%safety_private.check_account_access()%','Guarded RPC: 
 from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_language l on l.oid=p.prolang
 where n.nspname='public' and p.prokind='f' and p.prorettype<>'trigger'::regtype
   and has_function_privilege('authenticated',p.oid,'execute') and l.lanname in ('sql','plpgsql')
+  -- Only this guest-readable signature can omit the account check.
+  -- prelaunch_api_permissions.test.sql also checks its privileges and return type.
+  and p.oid <> 'public.ios_launch_count()'::regprocedure
   -- Recovery and read-only deletion guidance remain available during suspension.
   -- Their live-session/ownership checks are covered by moderation_appeals.test.sql
   -- and account_deletion_preflight.test.sql; this is not a general RPC exemption.

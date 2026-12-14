@@ -69,7 +69,7 @@ async function account(label, enrolled = true) {
   const client = createClient(env.EXPO_PUBLIC_SUPABASE_URL, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const email = 'group-api-' + crypto.randomUUID() + '@test.local';
+  const email = 'group-api-' + crypto.randomUUID() + '@sfu.ca';
   const password = crypto.randomBytes(24).toString('hex');
   const signup = await client.auth.signUp({ email, password });
   if (signup.error) throw signup.error;

@@ -4,6 +4,27 @@ const fs = require('node:fs');
 const { test } = require('node:test');
 const { checkPublicConfig, checkGoogleServicesFile } = require('./public-client-config.cjs');
 
+test('web routes refuse framing and keep callback URLs out of referrers', () => {
+  const { expo } = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+  const router = expo.plugins.find(entry => Array.isArray(entry) && entry[0] === 'expo-router');
+  const headers = router?.[1]?.headers;
+  assert.equal(headers?.['X-Frame-Options'], 'DENY');
+  assert.equal(headers['Referrer-Policy'], 'no-referrer');
+  assert.equal(headers['X-Content-Type-Options'], 'nosniff');
+  assert.match(headers['Content-Security-Policy'], /(?:^|;)\s*frame-ancestors 'none'\s*(?:;|$)/);
+});
+
+test('CI fixes action revisions and does not retain checkout credentials', () => {
+  const workflow = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
+  const steps = workflow.split(/^\s*- name:/m);
+  const checkout = steps.filter(step => /uses:\s*actions\/checkout@/.test(step));
+  assert.ok(checkout.length > 0);
+  for (const step of checkout) assert.match(step, /^\s*persist-credentials:\s*false\s*$/m);
+  for (const [, action] of workflow.matchAll(/^\s*(?:- )?uses:\s*(\S+)/gm)) {
+    if (!action.startsWith('./')) assert.match(action, /@[a-f0-9]{40}$/);
+  }
+});
+
 function exampleJwt(role) {
   return ['header', Buffer.from(JSON.stringify({ role })).toString('base64url'), 'fixture'].join('.');
 }
@@ -60,7 +81,7 @@ test('tracked text files contain no server keys or exported private-key material
   const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0');
   const findings = [];
   for (const file of tracked) {
-    if (!/\.(?:json|[cm]?[jt]sx?|sql|toml|ya?ml|md|ps1|py|sh|example)$/i.test(file) || !fs.existsSync(file)) continue;
+    if (!/\.(?:json|[cm]?[jt]sx?|sql|toml|ya?ml|md|ps1|py|sh|example|html?|css|svg)$/i.test(file) || !fs.existsSync(file)) continue;
     const text = fs.readFileSync(file, 'utf8');
     if (/\bsb_secret_[A-Za-z0-9_-]{25,}/.test(text) ||
         /-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----[\s\\nr]*[A-Za-z0-9+/=]{32,}/.test(text)) {

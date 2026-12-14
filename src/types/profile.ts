@@ -19,6 +19,7 @@ export type Profile = {
   campusId: string | null;
   avatarPath: string | null;
   isDiscoverable: boolean;
+  isSfuVerified: boolean | null;
   onboardingCompletedAt: string | null;
   createdAt: string;
   updatedAt: string;

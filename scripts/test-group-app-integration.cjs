@@ -290,6 +290,7 @@ function threadHarness(summary, groupsEnabled = true) {
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: USER } }) },
     '../../context/ProfileContext': { useProfile: () => ({ profile: { isDiscoverable: true } }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: true, status: 'verified' }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ refreshUnread() {}, subscribeMessages: () => () => {} }) },
     '../../lib/env': { env: { supabaseUrl: 'http://localhost:54321' } },
     '../../lib/groupMessagingUi': policy,
@@ -319,6 +320,10 @@ test('release defaults defer group messaging', () => {
   assert.equal(featureDefaults.GROUP_MESSAGING_ENABLED, false);
 });
 
+function openChat(row) {
+  nodes(row).find(node => node.props.testID === 'open-conversation').props.onPress();
+}
+
 test('deferred inbox hides group rows and all group entry points while direct messages remain available', () => {
   const app = inboxHarness('', featureDefaults.GROUP_MESSAGING_ENABLED);
   assert.equal(app.flatList.props.data.length, 1);
@@ -327,7 +332,7 @@ test('deferred inbox hides group rows and all group entry points while direct me
   assert.equal(controls.some(node => node.props.accessibilityLabel === 'Create course group'), false);
   assert.equal(controls.some(node => /Group invitations|Open past groups/.test(node.props.accessibilityLabel ?? '')), false);
   const row = app.flatList.props.renderItem({ item: app.flatList.props.data[0] });
-  row.props.onPress();
+  openChat(row);
   assert.equal(app.pushes[0].params.id, DIRECT);
   assert.equal(inboxHarness('cmpt 125', false).flatList.props.data.length, 0);
 });
@@ -342,9 +347,9 @@ test('the sidebar marks the open thread and switches only when another conversat
   const app = inboxHarness('', true, {}, DIRECT);
   const rows = app.flatList.props.data.map(item => app.flatList.props.renderItem({ item }));
   const current = rows.find(row => row.props['aria-current'] === 'page');
-  current.props.onPress();
+  openChat(current);
   assert.equal(app.pushes.length, 0);
-  rows.find(row => row !== current).props.onPress();
+  openChat(rows.find(row => row !== current));
   assert.equal(app.pushes[0].params.id, GROUP);
   assert.equal(app.pushes[0].pathname, undefined);
 });
@@ -404,7 +409,7 @@ test('production inbox renders group metadata/preview and navigates to the share
   assert.match(content, /CMPT 125\s+4 members/);
   assert.match(content, /Group preview/);
   assert.ok(nodes(row).some(node => node.type === 'Ionicons' && node.props.name === 'people'));
-  row.props.onPress();
+  openChat(row);
   assert.equal(app.pushes[0].pathname, '/messages/[id]');
   assert.equal(app.pushes[0].params.id, GROUP);
 });
@@ -418,8 +423,26 @@ test('production inbox search uses group course/title and keeps direct rows comp
   assert.match(textOf(direct), /Direct Student/);
   assert.match(textOf(direct), /Direct message/);
   assert.match(textOf(direct), /Direct hello/);
-  direct.props.onPress();
+  openChat(direct);
   assert.equal(ordinary.pushes[0].params.id, DIRECT);
+});
+
+test('inbox avatars open a fresh membership check without opening or reading the thread', () => {
+  for (const [summary, available] of [[directSummary(), true], [groupSummary(), false],
+    [directSummary({ interaction_blocked: true }), false], [directSummary({ other_profile_deleted: true }), false]]) {
+    const app = inboxHarness('', true, { items: [summary] });
+    app.focus();
+    const row = app.flatList.props.renderItem({ item: summary });
+    const avatar = nodes(row).find(node => node.props.accessibilityLabel === "View Direct Student's profile");
+    assert.equal(!!avatar, available);
+    if (avatar) {
+      assert.match(textOf(avatar), /DS/);
+      avatar.props.onPress();
+      assert.equal(app.pushes.length, 1);
+      assert.equal(app.pushes[0].pathname, '/messages/profile/[id]');
+      assert.equal(app.pushes[0].params.id, DIRECT);
+    }
+  }
 });
 
 test('production inbox exposes group creation, invitations and former history entries', () => {

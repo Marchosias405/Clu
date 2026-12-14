@@ -6,6 +6,7 @@ export const COURSE_REVIEWS_PAGE_SIZE = 20;
 
 type ReviewRow = {
   id: string; term_id: string; term_name: string; difficulty: number; workload: number;
+  major?: string | null;
   recommend: boolean; grade: CourseGrade | null; comment: string; tips: string | null;
   instructor: string | null; tags: string[]; created_at: string; updated_at: string; is_mine: boolean; is_hidden?: boolean;
 };
@@ -21,7 +22,7 @@ type SummaryRow = {
 
 function mapReview(row: ReviewRow): CourseReview {
   return {
-    id: row.id, termId: row.term_id, termName: row.term_name,
+    id: row.id, termId: row.term_id, termName: row.term_name, major: row.major?.trim() || null,
     difficulty: row.difficulty, workload: row.workload, recommend: row.recommend,
     grade: row.grade, comment: row.comment, tips: row.tips ?? "", instructor: row.instructor ?? "",
     tags: row.tags ?? [], createdAt: row.created_at, updatedAt: row.updated_at, isMine: row.is_mine,
@@ -45,12 +46,16 @@ async function reviewSession(expectedUserId: string) {
   return data.session.access_token;
 }
 
-async function reviewRpc(name: string, args: Record<string, unknown>, expectedUserId: string) {
+async function reviewRpc(name: string, args: Record<string, unknown>, expectedUserId: string): Promise<unknown> {
   // Pin the dispatch to the account that opened this screen, then reject stale responses.
   const token = await reviewSession(expectedUserId);
   const { data, error } = await supabase.rpc(name, args).setHeader("Authorization", `Bearer ${token}`);
   await reviewSession(expectedUserId);
   if (error) {
+    // Older API deployments still serve anonymous reviews without a major.
+    if (name === "list_course_reviews_with_major" && error.code === "PGRST202") {
+      return reviewRpc("list_course_reviews", args, expectedUserId);
+    }
     if (["22023", "42501", "P0001"].includes(error.code)) throw new Error(error.message);
     throw new Error("We couldn't confirm this action. Check your connection and retry; your review will not be added twice.");
   }
@@ -79,7 +84,7 @@ export async function getCourseReviewSummary(code: string, userId: string): Prom
 }
 
 export async function getCourseReviews(code: string, userId: string, cursor: ReviewCursor | null = null) {
-  const rows = await reviewRpc("list_course_reviews", {
+  const rows = await reviewRpc("list_course_reviews_with_major", {
     p_course_code: normalizeCode(code), p_before_created_at: cursor?.createdAt ?? null,
     p_before_id: cursor?.id ?? null, p_limit: COURSE_REVIEWS_PAGE_SIZE + 1,
   }, userId) as ReviewRow[];

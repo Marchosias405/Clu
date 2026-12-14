@@ -18,8 +18,9 @@ grant select, insert on chosen to authenticated;
 create function pg_temp.item(key text) returns uuid language sql as $$
   select id from chosen where name = key;
 $$;
-insert into auth.users(id, email, email_confirmed_at)
-select pg_temp.uid(i), 'historic-review-' || i || '@sfu.ca', now() from generate_series(1, 3) i;
+insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data)
+select pg_temp.uid(i), 'historic-review-' || i || case when i=3 then '@example.org' else '@sfu.ca' end,
+  now(), '{"provider":"email"}'::jsonb from generate_series(1, 3) i;
 update public.profiles set display_name='Review fixture', onboarding_completed_at=now()
   where id in (pg_temp.uid(1),pg_temp.uid(2),pg_temp.uid(3));
 insert into course_reviews_private.catalog_history(course_code,title)
@@ -42,6 +43,10 @@ insert into chosen(name,id)
 select t->>'display_name', (t->>'id')::uuid
 from jsonb_array_elements(public.get_course_review_summary('TEST X91')->'past_terms') t
 where t->>'display_name' in ('Fall 1965','Spring 2002','Spring 2003');
+select pg_temp.login(3);
+select throws_ok($$select pg_temp.save('TEST X91',pg_temp.item('Spring 2002'))$$,'42501','Verify an SFU email to write a course review.',
+  'An archived course and historical term still require a verified SFU mailbox to review');
+select pg_temp.login(1);
 select is((select count(*) from chosen),3::bigint,'A semester can predate the entire offering catalog');
 select is((select t->>'display_name' from jsonb_array_elements(
   public.get_course_review_summary('TEST X91')->'past_terms') with ordinality s(t,idx)

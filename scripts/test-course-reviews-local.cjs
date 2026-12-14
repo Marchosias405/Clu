@@ -4,35 +4,20 @@
 // are removed in finally; existing application/Auth rows are fingerprinted.
 const fs = require('node:fs');
 const path = require('node:path');
-const cp = require('node:child_process');
+const { localClientConfig, localSql: sql } = require('./local-student-fixtures.cjs');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const { createClient } = require('@supabase/supabase-js');
 const ts = require('typescript');
 const root = path.resolve(__dirname, '..');
-const env = Object.fromEntries(fs.readFileSync(path.join(root, '.env.local'), 'utf8').split(/\r?\n/)
-  .filter(line => line.includes('=') && !line.startsWith('#'))
-  .map(line => { const at = line.indexOf('='); return [line.slice(0, at), line.slice(at + 1).trim().replace(/^['"]|['"]$/g, '')]; }));
-assert.equal(env.EXPO_PUBLIC_SUPABASE_URL, 'http://127.0.0.1:54321', 'Only local Supabase is supported');
-const url = env.EXPO_PUBLIC_SUPABASE_URL;
-const key = env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-assert.ok(key, 'Local publishable key is required');
+const { url, key } = localClientConfig();
 const users = [], attemptedEmails = [];
 const courseIds = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
 const courseCode = 'REVIEW ' + crypto.randomBytes(5).toString('hex').toUpperCase();
 let checks = 0;
 const pass = label => { checks++; console.log('PASS ' + label); };
 const quote = value => "'" + value.replaceAll("'", "''") + "'";
-function sql(query) {
-  const pgEnv = { ...process.env, PGPASSWORD: 'postgres', PGCONNECT_TIMEOUT: '5', PGOPTIONS: '-c statement_timeout=20000' };
-  delete pgEnv.PGHOSTADDR; delete pgEnv.PGSERVICE; delete pgEnv.PGSERVICEFILE;
-  const out = cp.spawnSync('psql', ['-X', '-qAt', '-h', '127.0.0.1', '-p', '54322', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', query],
-    { env: pgEnv, encoding: 'utf8', timeout: 30000, windowsHide: true });
-  if (out.error) throw out.error;
-  assert.equal(out.status, 0, out.stderr);
-  return out.stdout.trim();
-}
 function fingerprint() {
   const tables = sql("select schemaname || '.' || tablename from pg_tables where schemaname in ('public','course_reviews_private','points_private','messaging_private') or (schemaname='auth' and tablename in ('users','identities')) order by schemaname,tablename")
     .split(/\r?\n/).filter(Boolean);
@@ -58,7 +43,7 @@ function service(supabase) {
 }
 async function account() {
   const supabase = client();
-  const email = 'reviews-api-' + crypto.randomUUID() + '@test.local';
+  const email = 'reviews-api-' + crypto.randomUUID() + '@sfu.ca';
   const password = crypto.randomBytes(24).toString('hex');
   attemptedEmails.push(email);
   const signup = await supabase.auth.signUp({ email, password });
@@ -129,8 +114,18 @@ function assertAnonymous(value, knownUsers) {
     assert.equal(summary.myReviews.length, 1); assert.equal(summary.myReviews[0].id, idA);
     pass('retry-safe saves and cross-semester reviews feed one authoritative summary');
     const rawSummary = await rpc(outsider, 'get_course_review_summary', { p_course_code: courseCode });
-    const rawReviews = await rpc(outsider, 'list_course_reviews', { p_course_code: courseCode });
-    assertAnonymous(rawSummary, users); assertAnonymous(rawReviews, users);
+    sql(`update public.profiles set major='Computing Science' where id=${quote(a.id)};`);
+    const rawReviews = await rpc(outsider, 'list_course_reviews_with_major', { p_course_code: courseCode });
+    assert.equal(rawReviews.find(review => review.id === idA).major, 'Computing Science');
+    assert.equal(rawReviews.find(review => review.id === idB).major, null);
+    // The term catalog uses display_name for semester labels. Check it against
+    // the catalog itself and keep rejecting display_name anywhere in a review.
+    const { past_terms: pastTerms, ...summaryFields } = rawSummary;
+    const catalog = JSON.parse(sql(`select jsonb_agg(jsonb_build_object(
+      'id', id, 'display_name', display_name, 'year', year, 'season', season
+    ) order by semester_start desc) from course_reviews_private.past_terms();`));
+    assert.deepEqual(pastTerms, catalog);
+    assertAnonymous(summaryFields, users); assertAnonymous(rawReviews, users);
     assert.deepEqual(rawSummary.my_reviews, []);
     assert.ok(rawReviews.every(review => !review.is_mine));
     assert.ok(rawReviews.every(review => typeof review.term_name === 'string'));
@@ -153,6 +148,8 @@ function assertAnonymous(value, knownUsers) {
     assert.equal(page.reviews.length, 2); assert.equal(page.nextCursor, null);
     assert.equal(page.reviews.find(review => review.id === idB).isMine, true);
     assert.equal(page.reviews.find(review => review.id === idA).isMine, false);
+    assert.equal(page.reviews.find(review => review.id === idA).major, 'Computing Science');
+    assert.equal(page.reviews.find(review => review.id === idB).major, null);
     pass('the production review client maps anonymous feed and own-review status correctly');
     await a.api.deleteCourseReview(idA, a.id);
     summary = await b.api.getCourseReviewSummary(courseCode, b.id);

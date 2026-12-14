@@ -11,10 +11,13 @@ const B = 'b0000000-0000-4000-8000-000000000002';
 const C = 'c0000000-0000-4000-8000-000000000003';
 const REQUEST = 'd0000000-0000-4000-8000-000000000004';
 const CHAT = 'e0000000-0000-4000-8000-000000000005';
-const files = { contact: 'src/components/RequestContact.tsx', offers: 'src/components/RequestOffers.tsx' };
+const files = { contact: 'src/components/RequestContact.tsx', offers: 'src/components/RequestOffers.tsx',
+  profile: 'src/app/messages/profile/[id].tsx', ui: 'src/lib/groupMessagingUi.ts' };
 const compiled = Object.fromEntries(Object.entries(files).map(([kind, file]) => [kind, ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true },
 }).outputText]));
+const ui = {};
+vm.runInNewContext(compiled.ui, { exports: ui });
 const identity = id => ({ profileId: id, displayName: 'Student ' + id[0], major: 'Computing', yearOfStudy: 2, campusDisplayName: 'Burnaby' });
 const textOf = node => node == null || typeof node === 'boolean' ? ''
   : typeof node === 'string' || typeof node === 'number' ? String(node)
@@ -73,7 +76,16 @@ function harness(kind = 'contact', options = {}) {
     react,
     'react-native': { AppState, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', TextInput: 'TextInput',
       Alert: { alert() {} }, StyleSheet: { create: value => value } },
-    'expo-router': { useFocusEffect, useRouter: () => ({ push: value => { navigation.push(value); blur(); } }) },
+    'expo-router': { useFocusEffect, useRouter: () => ({ push: value => { navigation.push(value); blur(); } }),
+      useLocalSearchParams: () => ({ id: CHAT }), Redirect: 'Redirect' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
+    '../../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
+    '../../../context/AuthContext': { useAuth: () => ({ user: { id: userId } }) },
+    '../../../context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: !!options.verified }) },
+    '../../../lib/groupMessagingUi': ui,
+    '../../../lib/messageThread': { isConversationId: id => id === CHAT },
+    '../../../lib/messages': { loadConversationSummary: (...args) => pending(opens, args) },
+    '../../../lib/requestContacts': { loadRequestChatContact: (...args) => pending(reads, args) },
     '../context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '../context/RequestsContext': { useRequests: () => ({ invalidate() {} }) },
     '../lib/requestContacts': { loadRequestContact: (...args) => pending(reads, args), startRequestContactConversation: (...args) => pending(opens, args) },
@@ -122,6 +134,54 @@ let checks = 0;
 const pass = name => { checks++; console.log('PASS ' + name); };
 async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).args[2])); await app.settle(); }
 (async () => {
+  const chat = { id: CHAT, type: 'direct', other_profile_id: B, other_display_name: 'Chat contact',
+    status: 'active', is_request_chat: true, can_open_peer_profile: false, created_at: '2026-12-10T00:00:00Z' };
+  {
+    const app = harness('profile');
+    assert.deepEqual(app.opens[0].args, [A, CHAT]);
+    assert.equal(app.reads.length, 0);
+    app.opens[0].resolve({ ...chat, other_display_name: null }); await app.settle();
+    assert.deepEqual(app.reads[0].args, [A, B]);
+    app.reads[0].resolve(identity(B)); await app.settle();
+    assert.match(app.content(), /Student b/);
+    assert.match(app.content(), /ComputingYear 2/);
+    assert.doesNotMatch(app.content(), /Burnaby|Block|Report/);
+    app.appState('background'); await app.settle();
+    assert.doesNotMatch(app.content(), /Student b|Computing/);
+    app.appState('active'); app.opens[1].resolve(chat); await app.settle();
+    app.reads[1].resolve(null); await app.settle();
+    assert.match(app.content(), /Chat contact/);
+    assert.match(app.content(), /Chat started/);
+    assert.doesNotMatch(app.content(), /Student b|Computing/);
+    pass('a fresh and reopened request chat only shows permitted fields, with a history fallback for expired posts');
+  }
+  {
+    const app = harness('profile', { verified: true });
+    app.opens[0].resolve({ ...chat, can_open_peer_profile: true }); await app.settle();
+    const target = app.nodes().find(node => node.type === 'Redirect').props.href;
+    assert.equal(target.pathname, '/students/[id]'); assert.equal(target.params.id, B);
+    assert.equal(app.reads.length, 0);
+    for (const change of [{ type: 'group' }, { is_request_chat: false }, { interaction_blocked: true },
+      { other_profile_deleted: true }, { status: 'removed' }]) {
+      const gated = harness('profile');
+      gated.opens[0].resolve({ ...chat, ...change }); await gated.settle();
+      assert.equal(gated.reads.length, 0); assert.doesNotMatch(gated.content(), /Chat contact/);
+    }
+    pass('inbox profile taps recheck current visibility and reject group, non-request, blocked and removed targets');
+  }
+  {
+    const app = harness('profile');
+    app.opens[0].resolve(chat); await app.settle();
+    app.switchAccount(C); app.reads[0].resolve(identity(B)); await app.settle();
+    assert.doesNotMatch(app.content(), /Computing|Student b/);
+    assert.deepEqual(app.opens[1].args, [C, CHAT]);
+    app.opens[1].reject(Error('private diagnostic')); await app.settle();
+    assert.doesNotMatch(app.content(), /private diagnostic/);
+    app.press('Retry'); await app.settle();
+    app.blur(); app.opens[2].resolve(chat); await app.settle();
+    assert.equal(app.reads.length, 1);
+    pass('a DM profile retry rejects stale reads across account changes and screen blur');
+  }
   {
     const app = harness('offers'); await app.settle();
     const contacts = app.nodes().filter(node => node.type === 'RequestContact');

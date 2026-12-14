@@ -17,11 +17,11 @@ const text = node => node == null || typeof node === 'boolean' ? '' : typeof nod
 const nodes = node => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props.children)];
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
 let serial = 0;
-function harness() {
+function harness({ existingBlockOnly = false } = {}) {
   let slots = [], cursor = 0, dirty = true, effects = [], focused = true, tree;
   const focus = new Set(), normal = new Set(), events = new Set(), changes = [], sends = [], storage = new Map(), server = new Map();
   const config = { offline: false, wait: null };
-  const props = { userId: id(1), profileId: id(2), displayName: 'Test student', onChanged: value => changes.push(value) };
+  const props = { userId: id(1), profileId: id(2), displayName: 'Test student', existingBlockOnly, onChanged: value => changes.push(value) };
   const equal = (a, b) => a?.length === b?.length && a.every((item, index) => Object.is(item, b[index]));
   const react = {
     createElement: (type, properties, ...children) => ({ type, props: { ...properties, children } }),
@@ -92,6 +92,13 @@ function harness() {
 }
 (async () => {
   {
+    const app = harness({ existingBlockOnly: true });
+    await app.settle();
+    assert.equal(app.content(), '');
+    assert.equal(app.sends.length, 0);
+    console.log('PASS no new block action on an unavailable student profile');
+  }
+  {
     const app = harness(); await app.settle();
     app.press('Block student'); assert.equal(app.sends.length, 0);
     assert.match(app.content(), /Existing jobs and reserved points stay unchanged/);
@@ -132,5 +139,5 @@ function harness() {
     assert.ok(app.button('Block student')); assert.equal(app.storage.size, 1);
     console.log('PASS an old account response neither changes the new screen nor consumes its saved intent');
   }
-  console.log('Block control: 5 groups passed.');
+  console.log('Block control: 6 groups passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

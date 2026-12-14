@@ -28,7 +28,7 @@ const rejectsForPoints=async(action,label)=>{let failure;try{await action();}cat
 (async()=>{
  let userId;
  try {
-  const email=`request-api-${Date.now()}@test.local`, password=require('crypto').randomBytes(24).toString('hex');
+  const email=`request-api-${Date.now()}@sfu.ca`, password=require('crypto').randomBytes(24).toString('hex');
   const signup=await client.auth.signUp({email,password});
   if(signup.error)throw signup.error;
   userId=signup.data.user.id;

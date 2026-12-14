@@ -64,6 +64,7 @@ export type CourseClassmate = {
   profileId: string;
   displayName: string;
   canViewProfile: boolean;
+  isSfuVerified: boolean | null;
   interests: string[];
 
   major: string | null;

@@ -43,7 +43,7 @@ async function rpc(user, name, args) {
 
 async function account() {
   const client = createClient(env.EXPO_PUBLIC_SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
-  const email = 'rating-api-' + crypto.randomUUID() + '@test.local', password = crypto.randomBytes(24).toString('hex');
+  const email = 'rating-api-' + crypto.randomUUID() + '@sfu.ca', password = crypto.randomBytes(24).toString('hex');
   const signup = await client.auth.signUp({ email, password });
   if (signup.error) throw signup.error;
   const id = signup.data.user.id;

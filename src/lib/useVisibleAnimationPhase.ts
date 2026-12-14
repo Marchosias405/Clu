@@ -3,15 +3,12 @@ import { useContext, useEffect, useState } from 'react';
 import { Animated, AppState, Easing, Platform } from 'react-native';
 import { useMotionAllowed } from '@/lib/motionPreference';
 
-/** Drive one visible scene or loading group; pause when its route or app is hidden. */
-export function useVisibleAnimationPhase(duration: number) {
+/** Decorative motion only plays while the user can see it and allows animation. */
+export function useVisibleMotion() {
   const allowed = useMotionAllowed();
   const navigation = useContext(NavigationContext);
   const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
-  // Animated.loop resets to the constructor value before each iteration.
-  // Start at zero so gestures can use the full cycle. Paused artwork rests at 0.5.
-  const [phase] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     const updateFocus = () => setFocused(navigation?.isFocused() ?? true);
@@ -28,8 +25,14 @@ export function useVisibleAnimationPhase(duration: number) {
     return () => { state.remove(); blur?.remove(); focus?.remove(); };
   }, []);
 
+  return allowed && focused && foreground;
+}
+
+export function useVisibleAnimationPhase(duration: number) {
+  const visible = useVisibleMotion();
+  const [phase] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    if (!allowed || !focused || !foreground) {
+    if (!visible) {
       phase.stopAnimation();
       phase.setValue(0.5);
       return;
@@ -41,7 +44,7 @@ export function useVisibleAnimationPhase(duration: number) {
     }));
     loop.start();
     return () => { loop.stop(); phase.stopAnimation(); phase.setValue(0.5); };
-  }, [allowed, duration, focused, foreground, phase]);
+  }, [visible, duration, phase]);
 
   return phase;
 }

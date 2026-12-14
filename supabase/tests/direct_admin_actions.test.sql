@@ -11,8 +11,8 @@ end $$;
 create temp table results(name text primary key,value jsonb); grant all on results to authenticated;
 create function pg_temp.result(n text) returns jsonb language sql as $$select value from results where name=n;$$;
 create function pg_temp.rid(n text) returns uuid language sql as $$select (value#>>'{}')::uuid from results where name=n;$$;
-insert into auth.users(id,email,email_confirmed_at)
-select pg_temp.uid(n),'direct-admin-'||n||'@tests.local',now() from generate_series(1,7) n;
+insert into auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+select '{"provider":"email"}'::jsonb, pg_temp.uid(n),'direct-admin-'||n||'@sfu.ca',now() from generate_series(1,7) n;
 update public.profiles set display_name='Direct fixture',onboarding_completed_at=now(),is_discoverable=true
 where id in(select pg_temp.uid(n) from generate_series(1,7)n);
 insert into auth.sessions(id,user_id,created_at,updated_at)

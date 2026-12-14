@@ -14,9 +14,10 @@ import ConversationInbox from '../../components/messaging/ConversationInbox';
 import { ConversationWorkspace, MessagingPage } from '../../components/messaging/MessagingLayout';
 import { useAuth } from '../../context/AuthContext';
 import { useProfile } from '../../context/ProfileContext';
+import { useSfuVerification } from '../../context/SfuVerificationContext';
 import { useUnreadMessages } from '../../context/UnreadMessagesContext';
 import { env } from '../../lib/env';
-import { getConversationThreadPresentation, getMessageSenderLabel } from '../../lib/groupMessagingUi';
+import { getConversationProfileTarget, getConversationThreadPresentation, getMessageSenderLabel } from '../../lib/groupMessagingUi';
 import { loadConversationSummary, loadMessagePage, loadMessageReadReceipts, markConversationRead, messagingError, sendMessage } from '../../lib/messages';
 import { compareSequences, createMessageThread, isConversationId } from '../../lib/messageThread';
 import { GROUP_MESSAGING_ENABLED } from '../../lib/messagingFeatures';
@@ -58,6 +59,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { refreshUnread, subscribeMessages } = useUnreadMessages();
+  const verification = useSfuVerification();
   const model = useMemo(() => createMessageThread(userId, conversationId, {
     namespace: env.supabaseUrl, storage: privateDrafts.forAccount(userId), randomUUID: () => globalThis.crypto.randomUUID(),
     loadSummary: loadConversationSummary, loadPage: loadMessagePage,
@@ -122,20 +124,20 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
   const name = presentation?.title ?? 'Conversation';
   const initials = name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
   const closed = !!presentation?.isReadOnly;
-  const canSend = active && state.restored && !!state.summary && !state.sending
+  const needsVerification = state.summary?.type === 'direct' && !state.summary.is_request_chat && !verification.isVerified;
+  const canSend = active && state.restored && !!state.summary && !needsVerification && !state.sending
     && (!!state.pending || (!closed && !!state.draft.trim()));
   const subtitle = presentation?.subtitle ?? 'Conversation';
   const peerId = state.summary?.type === 'direct' && !state.summary.other_profile_deleted && state.summary.id === conversationId
     && isConversationId(state.summary.other_profile_id)
     && state.summary.other_profile_id.toLowerCase() !== userId.toLowerCase()
     ? state.summary.other_profile_id : null;
-  const canOpenProfile = !!peerId && state.summary?.type === 'direct' && state.summary.can_open_peer_profile === true;
+  const profileTarget = peerId ? getConversationProfileTarget(state.summary, verification.isVerified) : null;
+  const showSafetyButton = !!peerId && profileTarget?.pathname !== '/students/[id]' && state.summary?.type === 'direct'
+    && (state.summary.is_request_chat || state.summary.blocked_by_me || compareSequences(state.summary.last_message_sequence ?? '0', '0') > 0);
   const openPeerProfile = () => {
-    const current = model.getSnapshot().summary;
-    if (!focused.current || !foreground.current || !peerId
-      || current?.type !== 'direct' || current.id !== conversationId
-      || current.other_profile_id !== peerId || current.other_profile_deleted || current.can_open_peer_profile !== true) return;
-    router.push({ pathname: '/students/[id]', params: { id: peerId } });
+    if (!focused.current || !foreground.current || !profileTarget || model.getSnapshot().summary !== state.summary) return;
+    router.push(profileTarget);
   };
   const openMessageReport = (messageId: string) => {
     if (!focused.current || !foreground.current) return;
@@ -148,7 +150,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
     <View style={styles.avatar}><Text style={styles.initials}>{initials}</Text></View>
     <View style={styles.headerTitle}><Text style={styles.headerName} numberOfLines={2}>{name}</Text>
       <Text style={styles.subtitle}>{subtitle}</Text>
-      {canOpenProfile && <Text style={styles.subtitle}>View profile</Text>}</View>
+      {profileTarget && <Text style={styles.subtitle}>View profile</Text>}</View>
   </>;
   const count = Array.from(state.pending?.body ?? state.draft.trim()).length;
   const send = () => { if (canSend) void model.send(); };
@@ -168,12 +170,12 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
         onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/messages')}>
         <Ionicons name="arrow-back" size={24} color="white" />
       </Pressable>
-      {canOpenProfile ? <Pressable accessibilityRole="button" accessibilityLabel={`View ${name}'s profile`}
+      {profileTarget ? <Pressable accessibilityRole="button" accessibilityLabel={`View ${name}'s profile`}
         accessibilityHint="Opens this student's profile" accessibilityState={{ disabled: !active }}
         disabled={!active} style={styles.headerIdentity} onPress={openPeerProfile}>
         {identity}
       </Pressable> : <View style={styles.headerIdentity}>{identity}</View>}
-      {peerId && !canOpenProfile && <Pressable accessibilityRole="button" accessibilityLabel="Conversation safety options"
+      {showSafetyButton && <Pressable accessibilityRole="button" accessibilityLabel="Conversation safety options"
         accessibilityState={{ disabled: !active, expanded: showSafety }} disabled={!active} hitSlop={10}
         style={styles.refresh} onPress={() => setShowSafety(value => !value)}>
         <Ionicons name="shield-outline" size={23} color="white" />
@@ -188,7 +190,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
       </Pressable>
     </ScreenHeader>
     <KeyboardAvoidingView nativeID="clu-chat-body" style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
-      {showSafety && peerId && !canOpenProfile &&
+      {showSafety && peerId && showSafetyButton &&
         <BlockStudentControl userId={userId} profileId={peerId} onChanged={model.invalidate} />}
       {!!(state.error || state.readError || state.receiptError || state.storageError || state.sendError || state.pending || (state.summary && closed)) &&
         <ScrollView style={styles.feedback} keyboardShouldPersistTaps="handled" nestedScrollEnabled
@@ -200,10 +202,10 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
       {!!state.storageError && <View style={styles.banner}><Text accessibilityRole="alert" style={styles.error}>{state.storageError}</Text>
         <Pressable accessibilityRole="button" disabled={state.sending || !active} onPress={() => { void model.retryStorage(); }}><Text style={styles.link}>Retry draft storage</Text></Pressable></View>}
       {!!state.sendError && <Text accessibilityRole="alert" style={styles.errorBanner}>{state.sendError}</Text>}
-      {state.pending && <View style={styles.banner}><Text style={styles.note}>{state.sending ? 'Sending…' : 'This message is not confirmed. Retry sends the same saved message once.'}</Text>
+      {state.pending && <View style={styles.banner}><Text style={styles.note}>{state.sending ? 'Sending…' : needsVerification ? 'Your saved message is unconfirmed.' : 'This message is not confirmed. Retry sends the same saved message once.'}</Text>
         {!state.sending && <Pressable accessibilityRole="button" onPress={discard}><Text style={styles.link}>Discard saved attempt</Text></Pressable>}
       </View>}
-      {state.summary && closed && <Text style={styles.note}>{presentation?.readOnlyMessage} Saved attempts can still be checked with Retry.</Text>}
+      {state.summary && closed && <Text style={styles.note}>{presentation?.readOnlyMessage}{!needsVerification && ' Saved attempts can still be checked with Retry.'}</Text>}
         </ScrollView>}
       <FlatList testID="message-history" ref={listRef} style={styles.flex} data={state.messages} inverted keyExtractor={item => item.id}
         extraData={state.readReceipts}
@@ -223,10 +225,10 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
           ? <LoadingSkeleton variant="conversation" label="Loading messages" />
           : <View style={styles.empty}>
             <Text style={styles.emptyTitle}>{state.summary ? 'No messages yet' : 'Unable to open conversation'}</Text>
-            <Text style={styles.description}>{state.summary
+            {!needsVerification && <Text style={styles.description}>{state.summary
               ? closed ? presentation?.readOnlyMessage ?? 'No messages are available in this read-only conversation.' : 'Send a message to start the conversation.'
-              : 'Refresh to load this conversation.'}</Text>
-            {!closed && state.summary?.type === 'direct' && !state.summary.other_display_name &&
+              : 'Refresh to load this conversation.'}</Text>}
+            {!needsVerification && !closed && state.summary?.type === 'direct' && !state.summary.other_display_name &&
               <Text style={styles.description}>Sending the first message shows your names to each other in this chat.</Text>}
           </View>}
         ListFooterComponent={state.hasMore ? <Pressable accessibilityRole="button" disabled={state.loadingOlder || state.loading || !active}
@@ -263,7 +265,15 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
       {newMessages && <Pressable accessibilityRole="button" style={styles.newMessages} onPress={() => {
         listRef.current?.scrollToOffset({ offset: 0, animated: true }); setNewMessages(false);
       }}><Text style={styles.link}>Jump to latest messages</Text></Pressable>}
-      <View nativeID="clu-chat-composer" style={[styles.inputBar, { paddingBottom: insets.bottom + 10 }]}>
+      {needsVerification ? <View style={[styles.banner, { paddingBottom: insets.bottom + 10 }]}>
+        {!closed && (verification.status === 'loading' ? <ActivityIndicator accessibilityLabel="Checking SFU verification" color={PRIMARY} />
+          : verification.status === 'error' ? <Pressable accessibilityRole="button" onPress={() => { void verification.refresh(); }}>
+            <Text style={styles.link}>Retry SFU verification check</Text>
+          </Pressable> : <><Text style={styles.note}>For a request, open the chat from the request details.</Text>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/profile/verify-sfu')}>
+            <Text style={styles.link}>Verify your SFU email to message classmates</Text>
+          </Pressable></>)}
+      </View> : <View nativeID="clu-chat-composer" style={[styles.inputBar, { paddingBottom: insets.bottom + 10 }]}>
         <View style={styles.inputWrap}><TextInput accessibilityLabel="Message text" value={state.pending?.body ?? state.draft}
           editable={active && state.restored && !!state.summary && !closed && !state.pending && !state.sending}
           onChangeText={model.setDraft} placeholder={state.restored ? 'Message' : 'Restoring draft…'} placeholderTextColor="#635C5C"
@@ -274,7 +284,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
           style={[styles.sendButton, !canSend && styles.sendDisabled]} onPress={send} disabled={!canSend}>
           {state.sending ? <ActivityIndicator color="white" /> : state.pending ? <Text style={styles.sendText}>Retry</Text> : <Ionicons name="arrow-up" size={22} color="white" />}
         </Pressable>
-      </View>
+      </View>}
     </KeyboardAvoidingView>
   </MessagingPage>;
 }

@@ -16,6 +16,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { ProfileProvider, useProfile } from "@/context/ProfileContext";
+import { SfuVerificationProvider } from "@/context/SfuVerificationContext";
 import { RequestsProvider } from "@/context/RequestsContext";
 import { NotificationsProvider } from "@/context/NotificationsContext";
 import { UnreadMessagesProvider } from "@/context/UnreadMessagesContext";
@@ -32,11 +33,11 @@ export default function RootLayout() {
         <LegalDocumentsProvider>
         <AuthProvider>
           <AccountDeletionProvider><AccountStandingGate>
-          <ProfileProvider>
+          <SfuVerificationProvider><ProfileProvider>
             <RequestsProvider>
               <UnreadMessagesProvider><NotificationsProvider><RootNavigator /></NotificationsProvider></UnreadMessagesProvider>
             </RequestsProvider>
-          </ProfileProvider>
+          </ProfileProvider></SfuVerificationProvider>
           </AccountStandingGate></AccountDeletionProvider>
         </AuthProvider>
         </LegalDocumentsProvider>
@@ -217,6 +218,7 @@ function RootNavigator() {
           <Stack.Screen name="notifications" />
           <Stack.Screen name="notification-preferences" />
           <Stack.Screen name="messages/[id]" />
+          <Stack.Screen name="messages/profile/[id]" />
           <Stack.Protected guard={GROUP_MESSAGING_ENABLED}>
             <Stack.Screen name="messages/groups/create" />
             <Stack.Screen name="messages/groups/invitations" />
@@ -225,6 +227,7 @@ function RootNavigator() {
             <Stack.Screen name="messages/groups/invite/[id]" />
           </Stack.Protected>
           <Stack.Screen name="profile/settings" />
+          <Stack.Screen name="profile/verify-sfu" />
           <Stack.Screen name="profile/blocked" />
           <Stack.Screen name="profile/appeals" />
         </Stack.Protected>
@@ -245,6 +248,7 @@ function RootNavigator() {
           <Stack.Screen name="(auth)/sign-up" />
           <Stack.Screen name="(auth)/forgot-password" />
           <Stack.Screen name="auth/callback" />
+          <Stack.Screen name="auth/social-callback" />
         </Stack.Protected>
 
         <Stack.Screen name="auth/reset-password" />

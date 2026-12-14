@@ -4,6 +4,8 @@ import LegalLinks from "@/components/LegalLinks";
 import { DeleteAccountButton } from "@/context/AccountDeletionProvider";
 import { useAuth } from "@/context/AuthContext";
 import { useProfile } from "@/context/ProfileContext";
+import { useSfuVerification } from "@/context/SfuVerificationContext";
+import { SfuVerificationBadge } from "@/components/SfuVerificationBadge";
 import { getProfileAvatarSignedUrl } from "@/lib/avatars";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
@@ -40,6 +42,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { signOut, user } = useAuth();
   const { profile } = useProfile();
+  const { status: sfuStatus } = useSfuVerification();
   const [avatarSignedUrl, setAvatarSignedUrl] = useState<string | null>(null);
   const [isLoadingAvatar, setIsLoadingAvatar] = useState(
     Boolean(profile?.avatarPath)
@@ -162,7 +165,13 @@ export default function ProfileScreen() {
               </View>
 
               <View style={styles.profileInfo}>
-                <Text style={styles.profileName}>{displayName}</Text>
+                <View style={styles.nameRow}>
+                  <Text style={styles.profileName}>{displayName}</Text>
+                  {(sfuStatus === 'verified' || sfuStatus === 'unverified') && (
+                    <SfuVerificationBadge verified={sfuStatus === 'verified'} />
+                  )}
+                </View>
+                {sfuStatus === 'error' && <Text style={styles.statusNote}>SFU verification status unavailable</Text>}
                 <Text style={styles.profileMajor}>{major}</Text>
 
                 <Text style={styles.visibilityText}>
@@ -183,6 +192,8 @@ export default function ProfileScreen() {
             <View style={styles.accountSection}>
               <Text accessibilityRole="header" style={styles.accountHeading}>Your account</Text>
               <View style={styles.accountActions}>
+                <ProfileActionRow label="SFU email verification" icon="school-outline"
+                  onPress={() => router.push('/profile/verify-sfu')} />
                 <ProfileActionRow label="Blocked students" icon="ban-outline"
                   onPress={() => router.push('/profile/blocked' as any)} />
                 <ProfileActionRow label="Account decisions & appeals" accessibilityLabel="Account decisions and appeals"
@@ -296,7 +307,10 @@ const styles = StyleSheet.create({
     flexBasis: 240,
   },
 
+  nameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 7, rowGap: 2 },
+  statusNote: { color: COLORS.mutedText, fontSize: 13 },
   profileName: {
+    flexShrink: 1,
     fontSize: 23,
     fontWeight: "900",
     color: COLORS.textDark,

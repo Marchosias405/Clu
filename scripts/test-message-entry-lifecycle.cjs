@@ -82,6 +82,7 @@ function harness(kind, { initialUser = A, initialRoute = B, dependencies = {} } 
     '../context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '@/context/ProfileContext': { useProfile: () => ({ profile: userId ? profile(userId) : null }) },
+    '@/context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: true, status: 'verified' }) },
     '../lib/messages': { openRequestConversation: open },
     '@/lib/messages': { startDirectConversation: open },
     '../lib/requestConversations': { loadRequestConversationAssignments: async (...args) => {
@@ -93,6 +94,7 @@ function harness(kind, { initialUser = A, initialRoute = B, dependencies = {} } 
       getCampuses: async () => [], getProfileInterests: async () => [], getProfileSocialLinks: async () => ({}) },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '@/components/ProfileRegion': { default: 'ProfileRegion', __esModule: true },
+    '@/components/SfuVerificationBadge': { SfuVerificationBadge: 'SfuVerificationBadge' },
     '../../components/RatingSummary': { default: 'RatingSummary', __esModule: true },
     '../../components/BlockStudentControl': { default: 'BlockStudentControl', __esModule: true },
     '../../constants/mockData': { mockStudents: [{ id: 'demo', name: 'Demo student', sharedInterests: [] }] },

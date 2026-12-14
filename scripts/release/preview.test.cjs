@@ -82,7 +82,7 @@ test('the isolated workdir excludes deferred versions, credentials and seeds and
   file('app.json',JSON.stringify({expo:{extra:{eas:{projectId:expoProject}},android:{package:'com.marchosias405.campusclutch'}}}));
   file('eas.json',JSON.stringify({build:{preview:{environment:'preview',distribution:'internal'}}}));
   file('app.config.js');
-  for (const fn of ['account-deletion','android-push','email-verified']) file('supabase/functions/'+fn+'/index.ts');
+  for (const fn of ['account-deletion','android-push','email-verified','sfu-verification']) file('supabase/functions/'+fn+'/index.ts');
   for (const skipped of deferred) file('supabase/migrations/'+skipped);
   file('supabase/config.toml'); file('supabase/.temp/project-ref','other'); file('supabase/seed.sql');
   const stage=path.join(dir,'stage');

@@ -19,9 +19,11 @@ import {
 } from "react-native";
 
 import CoursePage from "@/components/CoursePage";
+import { SfuVerificationBadge } from "@/components/SfuVerificationBadge";
 import ScreenHeader from "../../components/ScreenHeader";
 
 import { useAuth } from "@/context/AuthContext";
+import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { useProfile } from "@/context/ProfileContext";
 import { startDirectConversation } from "@/lib/messages";
 import { getProfileAvatarSignedUrl } from "@/lib/avatars";
@@ -98,7 +100,8 @@ function getConnectionNote(
 export default function ClassmateMatchesScreen() {
   const { user } = useAuth();
   const { profile } = useProfile();
-  const showProfiles = !!user && profile?.id === user.id && profile.isDiscoverable === true;
+  const { isVerified, status } = useSfuVerification();
+  const showProfiles = isVerified && !!user && profile?.id === user.id && profile.isDiscoverable === true;
   const params = useLocalSearchParams<{
     courseId?: string | string[];
   }>();
@@ -109,13 +112,16 @@ export default function ClassmateMatchesScreen() {
     ? params.courseId[0] ?? ""
     : params.courseId ?? "";
 
-  return <ClassmateMatchesContent key={`${user?.id}:${routeCourseId}:${showProfiles}`} viewerId={user?.id} routeCourseId={routeCourseId} showProfiles={showProfiles} />;
+  return <ClassmateMatchesContent key={`${user?.id}:${routeCourseId}:${showProfiles}`} viewerId={user?.id} routeCourseId={routeCourseId} showProfiles={showProfiles} verificationStatus={status} />;
 }
 
-function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles }: { viewerId?: string; routeCourseId: string; showProfiles: boolean }) {
+function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verificationStatus }: {
+  viewerId?: string; routeCourseId: string; showProfiles: boolean;
+  verificationStatus: ReturnType<typeof useSfuVerification>["status"];
+}) {
   const router = useRouter();
   const { profile } = useProfile();
-  const canMessage = !!viewerId && profile?.id === viewerId && !!profile?.onboardingCompletedAt;
+  const canMessage = verificationStatus === "verified" && !!viewerId && profile?.id === viewerId && !!profile?.onboardingCompletedAt;
   const focused = useRef(false);
   const foreground = useRef(AppState.currentState === "active");
   const focusEpoch = useRef(0);
@@ -270,7 +276,8 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles }: { vi
   const openStudent = (
     profileId: string
   ) => {
-    if (!focused.current || !foreground.current || isLoading || opening.current) return;
+    if (!showProfiles || !classmates.some(item => item.profileId === profileId && item.canViewProfile)
+      || !focused.current || !foreground.current || isLoading || opening.current) return;
     router.push({
       pathname: "/students/[id]",
       params: {
@@ -384,11 +391,13 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles }: { vi
             </Text>
 
             <Text style={[styles.subtitle, { marginBottom: 16 }]}>Sorted by shared interests</Text>
-            {(!showProfiles || visibleClassmates.some(item => !item.canViewProfile)) && (
+            {verificationStatus !== "loading" && (!showProfiles || visibleClassmates.some(item => !item.canViewProfile)) && (
               <View style={styles.privacyNote}>
-                <Text style={styles.privacyText}>Your profile is hidden. You can see classmates’ interests, majors and years. Sending a direct message shares your names with each other.</Text>
-                <Pressable accessibilityRole="button" onPress={() => router.push("/profile/settings")} style={styles.visibilityLink}>
-                  <Text style={styles.visibilityLinkText}>Edit profile visibility</Text>
+                <Text style={styles.privacyText}>{verificationStatus === "verified"
+                  ? "Your profile is hidden. You can see classmates’ interests, majors and years. Sending a direct message shares your names with each other."
+                  : "You can see classmates’ interests, majors and years. Verify your SFU email to message classmates. Sharing your profile after verification also lets you see full profiles of classmates who share theirs."}</Text>
+                <Pressable accessibilityRole="button" onPress={() => router.push(verificationStatus === "verified" ? "/profile/settings" : "/profile/verify-sfu")} style={styles.visibilityLink}>
+                  <Text style={styles.visibilityLinkText}>{verificationStatus === "verified" ? "Edit profile visibility" : "Check SFU verification"}</Text>
                 </Pressable>
               </View>
             )}
@@ -415,6 +424,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles }: { vi
                 {visibleClassmates.map(
                   (item) => {
                     const identified = showProfiles && item.canViewProfile;
+                    const showMessage = verificationStatus === "verified" && item.profileId.toLowerCase() !== viewerId?.toLowerCase();
                     const displayName = identified ? item.displayName : "Classmate";
                     const interests = identified ? item.sharedInterests : item.interests;
 
@@ -474,15 +484,12 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles }: { vi
                               styles.studentInfo
                             }
                           >
-                            <Text
-                              style={
-                                styles.studentName
-                              }
-                            >
-                              {
-                                displayName
-                              }
-                            </Text>
+                            <View style={styles.studentNameRow}>
+                              <Text style={styles.studentName}>{displayName}</Text>
+                              {identified && typeof item.isSfuVerified === "boolean" && (
+                                <SfuVerificationBadge verified={item.isSfuVerified} compact />
+                              )}
+                            </View>
 
                             <Text
                               style={
@@ -585,63 +592,41 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles }: { vi
                           </Text>
                         </View>
 
-                        <View
-                          style={
-                            styles.actionRow
-                          }
-                        >
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={identified ? `View ${displayName}'s profile` : "Classmate safety options"}
-                            style={
-                              styles.actionButton
-                            }
-                            disabled={isLoading || !!openingProfileId}
-                            accessibilityState={{ disabled: isLoading || !!openingProfileId }}
-                            onPress={() =>
-                              openStudent(
-                                item.profileId
-                              )
-                            }
-                          >
-                            <Text
-                              style={
-                                styles.viewProfileText
-                              }
-                            >
-                              {identified ? "View Profile" : "Safety options"}
-                            </Text>
-                          </Pressable>
-
-                          {item.profileId.toLowerCase() !== viewerId?.toLowerCase() && <>
-                          <View
-                            style={
-                              styles.actionDivider
-                            }
-                          />
-
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={identified ? `Message ${displayName}` : "Message classmate"}
-                            disabled={isLoading || !canMessage || !!openingProfileId}
-                            accessibilityState={{ disabled: isLoading || !canMessage || !!openingProfileId, busy: openingProfileId === item.profileId }}
-                            onPress={() => { void handleMessage(item.profileId); }}
-                            style={
-                              styles.actionButton
-                            }
-                          >
-                            <Text
-                              style={[
-                                styles.messageText,
-                                (isLoading || !canMessage || !!openingProfileId) && styles.messageDisabledText,
-                              ]}
-                            >
-                              {openingProfileId === item.profileId ? "Opening chat…"
-                                : messageError?.profileId === item.profileId ? "Retry Message" : "Message"}
-                            </Text>
-                          </Pressable>
-                          </>}
-                        </View>
+                        {(identified || showMessage) && (
+                          <View style={styles.actionRow}>
+                            {identified && (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`View ${displayName}'s profile`}
+                                style={styles.actionButton}
+                                disabled={isLoading || !!openingProfileId}
+                                accessibilityState={{ disabled: isLoading || !!openingProfileId }}
+                                onPress={() => openStudent(item.profileId)}
+                              >
+                                <Text style={styles.viewProfileText}>View Profile</Text>
+                              </Pressable>
+                            )}
+                            {identified && showMessage && <View style={styles.actionDivider} />}
+                            {showMessage && (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={identified ? `Message ${displayName}` : "Message classmate"}
+                                disabled={isLoading || !canMessage || !!openingProfileId}
+                                accessibilityState={{ disabled: isLoading || !canMessage || !!openingProfileId, busy: openingProfileId === item.profileId }}
+                                onPress={() => { void handleMessage(item.profileId); }}
+                                style={styles.actionButton}
+                              >
+                                <Text style={[
+                                  styles.messageText,
+                                  (isLoading || !canMessage || !!openingProfileId) && styles.messageDisabledText,
+                                ]}>
+                                  {openingProfileId === item.profileId ? "Opening chat…"
+                                    : messageError?.profileId === item.profileId ? "Retry Message" : "Message"}
+                                </Text>
+                              </Pressable>
+                            )}
+                          </View>
+                        )}
                         {messageError?.profileId === item.profileId && <Text accessibilityRole="alert" style={styles.messageError}>{messageError.text}</Text>}
                       </View>
                     );
@@ -774,7 +759,14 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
 
+  studentNameRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+  },
   studentName: {
+    flexShrink: 1,
     fontSize: 21,
     fontWeight: "900",
     color: COLORS.textDark,

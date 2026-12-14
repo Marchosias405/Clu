@@ -13,7 +13,7 @@ const handlerCode = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../
 }).outputText;
 vm.runInNewContext(handlerCode, { exports: exportsForHandler, Request, Response, URL });
 const handle = exportsForHandler.handleEmailVerified;
-async function readMailLink(email, seen) {
+async function readMailHtml(email, seen) {
   for (let attempt = 0; attempt < 30; attempt++) {
     const response = await fetch(`${mailbox}/api/v1/search?query=${encodeURIComponent('to:' + email)}`);
     assert.ok(response.ok);
@@ -22,13 +22,17 @@ async function readMailLink(email, seen) {
     if (found) {
       seen.add(found.ID);
       const detail = await (await fetch(`${mailbox}/api/v1/message/${found.ID}`)).json();
-      const link = detail.HTML.match(/href="([^"]*\/auth\/v1\/verify[^\"]*)"/)?.[1]?.replaceAll('&amp;', '&');
-      assert.ok(link, 'Default email template includes a real Auth verification link');
-      return link;
+      return detail.HTML;
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw Error('Expected fixture email in local mail sink');
+}
+async function readMailLink(email, seen) {
+  const html = await readMailHtml(email, seen);
+  const link = html.match(/href="([^"]*\/auth\/v1\/verify[^"]*)"/)?.[1]?.replaceAll('&amp;', '&');
+  assert.ok(link, 'Fixture email includes a real Auth verification link');
+  return link;
 }
 async function cleanupMail(ids) {
   if (!ids.size) return;
@@ -36,4 +40,4 @@ async function cleanupMail(ids) {
   const response = await fetch(`${mailbox}/api/v1/messages`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ IDs: [...ids] }) });
   assert.ok(response.ok);
 }
-module.exports = { handle, readMailLink, cleanupMail };
+module.exports = { handle, readMailHtml, readMailLink, cleanupMail };

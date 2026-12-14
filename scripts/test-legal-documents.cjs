@@ -30,6 +30,7 @@ function harness(screen = 'sign-up', params = {}, { privacyEmail, mailAppAvailab
     if (!mailAppAvailable) throw new Error('No mail app');
   } };
   const stubs = {
+    '@/components/SocialSignInButtons': { __esModule: true, default: () => null },
     '@/assets/images/splash-icon.png': 1,
     react, 'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' }, 'react-native': native,
     '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-status-bar': { StatusBar: 'StatusBar' },
@@ -100,9 +101,9 @@ test('signup drafts survive both documents and Android Back without an auth requ
   h.press('Privacy Policy');
   assert.ok(h.modal()); assert.equal(h.dismissals(), 1);
   assert.match(text(h.modal()), /Deleting your account/); assert.match(text(h.modal()), /Preview draft/);
-  assert.match(text(h.modal()), /verification link to your @sfu\.ca email address/);
+  assert.match(text(h.modal()), /confirm an @sfu\.ca sign-in email/);
   h.press('Read Terms'); assert.match(text(h.modal()), /Moderation and appeals/);
-  assert.match(text(h.modal()), /at any age with a verified @sfu\.ca email address/);
+  assert.match(text(h.modal()), /join at any age using your own email address/);
   assert.doesNotMatch(text(h.modal()), /only-a-local-fixture|student@example.test/);
   assert.equal(h.modal().props.animationType, 'none');
   h.back(); assert.equal(h.modal(), undefined);

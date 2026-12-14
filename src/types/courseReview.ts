@@ -30,6 +30,7 @@ export type CourseReviewInput = {
 export type CourseReview = CourseReviewInput & {
   id: string;
   termName: string;
+  major: string | null;
   createdAt: string;
   updatedAt: string;
   isMine: boolean;
