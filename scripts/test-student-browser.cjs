@@ -55,9 +55,11 @@ async function checkConversationLayout(page, peerName) {
     await composer.fill('Continue this conversation later');
     for (const width of [896, 1440]) {
       await page.setViewportSize({ width, height: 800 });
-      await inbox.getByRole('button', { name: peerName, exact: true }).waitFor();
+      // The selected row contains separate profile and conversation buttons.
       const selected = inbox.locator('[aria-current="page"]');
-      assert.equal(await selected.getAttribute('aria-label'), peerName);
+      await selected.getByRole('button', { name: peerName, exact: true }).waitFor();
+      await selected.getByRole('button', { name: "View " + peerName + "'s profile", exact: true }).waitFor();
+      assert.equal(await selected.count(), 1);
       const rail = await inbox.boundingBox(), input = await composer.boundingBox();
       assert.ok(input.x >= rail.x + rail.width && input.y + input.height <= 801);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
