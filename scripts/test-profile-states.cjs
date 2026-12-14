@@ -347,6 +347,24 @@ test('actor cooldowns and unreadable rate-limit responses keep the address step'
   }
 });
 
+test('an uncertain send points to manual entry without leaking provider text or resending', async () => {
+  let requests = 0;
+  const { render, field, press, confirmations } = sfuForm(async () => {
+    requests++;
+    const response = Response.json({ deliveryUncertain: true, error: 'private provider details' }, { status: 503 });
+    return { data: null, error: new FunctionsHttpError(response) };
+  });
+  field('SFU email address').onChangeText('student@sfu.ca');
+  await press('Send verification code');
+  assert.match(textOf(render()), /couldn’t confirm delivery.*I already have a code/);
+  assert.doesNotMatch(textOf(render()), /private provider details/);
+  await press('I already have a code');
+  field('Verification code').onChangeText('12345abcde');
+  await press('Verify email');
+  assert.deepEqual(confirmations, ['12345ABCDE']);
+  assert.equal(requests, 1);
+});
+
 test('changing an address or using an existing code clears any Inbox key', async () => {
   const requests = [];
   const { field, press, confirmations } = sfuForm(async (_name, options) => {

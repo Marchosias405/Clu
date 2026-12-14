@@ -24,14 +24,17 @@ export async function requestSfuCode(userId: string, email: string, inboxKey?: s
   const httpResponse: Response | undefined = response ?? (error instanceof FunctionsHttpError ? error.context : undefined);
   // Older workers returned a conflict before proof. Show the same inbox step.
   if (httpResponse?.status === 409) return 'accepted';
-  if (httpResponse?.status === 429) {
-    try {
-      const body = await httpResponse.json();
+  if (httpResponse?.status === 429 || httpResponse?.status === 503) {
+    // Gateways can return HTML or an already-consumed body. Trust only
+    // the worker's explicit flags, never display provider response text.
+    const body = await httpResponse.json().catch(() => null);
+    if (httpResponse.status === 429) {
       if (body?.mailboxLimited === true) return 'mailbox_limited';
-    } catch {
-      // A gateway or a previously read response may have no JSON body.
+      throw new Error('Please wait before asking for another code.');
     }
-    throw new Error('Please wait before asking for another code.');
+    if (body?.deliveryUncertain === true) {
+      throw new Error('We couldn’t confirm delivery. If a code arrives, choose “I already have a code”. Otherwise, try again shortly.');
+    }
   }
   if (!error && data?.alreadyVerified === true) return 'already_verified';
   if (error || data?.accepted !== true) throw new Error('Unable to send a code right now. Try again shortly.');

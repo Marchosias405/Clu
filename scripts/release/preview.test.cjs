@@ -97,6 +97,22 @@ test('the isolated workdir excludes deferred versions, credentials and seeds and
   assert.throws(()=>prepare(dir,stage),{code:'EEXIST'});
 });
 
+test('the actual Preview bundle retains pilot migrations missing from the previous main deployment', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-history-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepare(path.resolve(__dirname, '../..'), dir);
+  const versions = fs.readdirSync(path.join(dir, 'supabase/migrations')).map(file => file.slice(0, 14));
+  // All these versions already exist on Preview. Their absence stopped the
+  // linked dry run before any release could be built.
+  for (const version of [
+    '20261207055311', '20261207063017', '20261207063044', '20261207071758',
+    '20261207072715', '20261210093000', '20261210094651', '20261211025931',
+    '20261214052151', '20261214052152',
+  ]) {
+    assert.equal(versions.filter(v => v === version).length, 1, 'Missing or duplicate Preview migration ' + version);
+  }
+});
+
 const built = { app:{id:expoProject}, platform:'ANDROID',distribution:'INTERNAL',buildProfile:'preview',
   gitCommitHash:sha,message:'Preview CI '+sha,id:'12345678-1234-1234-1234-123456789012',
   status:'FINISHED',artifacts:{buildUrl:'https://example.invalid/preview.apk'} };

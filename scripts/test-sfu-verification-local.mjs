@@ -41,7 +41,7 @@ try {
   assert.equal((await wallet(newcomer)).balance, 0);
   assert.equal((await wallet(inviter)).balance, 100);
 
-  async function requestCode(student, destination, { inboxKey, limited = false, reject = false } = {}) {
+  async function requestCode(student, destination, { inboxKey, limited = false, reject = false, loseReceipt = false } = {}) {
     let receivedCode;
     let receivedKey;
     const { data: { session } } = await student.auth.getSession();
@@ -55,6 +55,7 @@ try {
         receivedCode = message.text.match(/\b[A-F0-9]{10}\b/)?.[0];
         receivedKey = message.text.match(/Inbox key: ([a-f0-9]{32})/)?.[1];
         if (reject) return Response.json({}, { status: 403 });
+        if (loseReceipt) throw new Error('Response lost after local inbox received the message');
         return Response.json({ id: 'local-mail-fixture' });
       }
       assert.equal(new URL(target).origin, url);
@@ -72,8 +73,13 @@ try {
       assert.equal(await rpc(student, 'confirm_my_sfu_email', { p_code: receivedCode }), false);
       return;
     }
-    assert.equal(reply.status, 202);
-    assert.deepEqual(await reply.json(), { accepted: true });
+    if (loseReceipt) {
+      assert.equal(reply.status, 503);
+      assert.equal((await reply.json()).deliveryUncertain, true);
+    } else {
+      assert.equal(reply.status, 202);
+      assert.deepEqual(await reply.json(), { accepted: true });
+    }
     assert.ok(receivedCode);
     assert.ok(receivedKey);
     return { code: receivedCode, key: receivedKey };
@@ -86,7 +92,11 @@ try {
   const rejected = await signup(tag + '-rejected@example.org');
   await requestCode(rejected, destination, { reject: true });
   // A provider error must leave a slot free for the real student.
-  const { code: receivedCode, key: inboxKey } = await requestCode(newcomer, destination);
+  // Even when the provider response never arrives, the code and key must
+  // work, and the fifth charged slot must stay occupied beyond one minute.
+  const { code: receivedCode, key: inboxKey } = await requestCode(newcomer, destination, { loseReceipt: true });
+  fixtures.localSql(`update account_private.sfu_code_requests set sent_at=now()-interval '2 minutes'
+    where mailbox=account_private.sfu_mailbox_key('${destination}');`);
   const confirm = () => rpc(newcomer, 'confirm_my_sfu_email', { p_code: receivedCode });
   assert.equal(await confirm(), true);
   assert.equal(await rpc(newcomer, 'is_my_sfu_verified'), true);
@@ -109,7 +119,7 @@ try {
   assert.equal((await wallet(inviter)).balance, 150);
   assert.equal(await rpc(other, 'is_my_sfu_verified'), false);
   assert.equal((await wallet(other)).balance, 0);
-  console.log('Passed provider rejection, inbox recovery, fresh and claimed SFU addresses, welcome grant and one-time referral payment.');
+  console.log('Passed provider rejection, lost receipt, inbox recovery, fresh and claimed SFU addresses, welcome grant and one-time referral payment.');
 } finally {
   fixtures.localSql(`delete from account_private.sfu_code_requests
     where mailbox=account_private.sfu_mailbox_key('${tag}-campus@sfu.ca');`);

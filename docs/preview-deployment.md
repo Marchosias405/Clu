@@ -16,7 +16,7 @@ GitHub Actions builds an internal Android APK for the commit that passed CI on `
 
 ### SFU delivery limits
 
-A login can request one send per minute and five per hour across addresses. Two ordinary sends per login to the same mailbox prevent one account from consuming all five shared slots. Plus tags count toward the same mailbox. A rejected send still counts against the requesting login. The updated worker releases its mailbox slot and keeps the last delivered code valid until its original expiry. Unfinished reservations expire after one minute.
+A login can request one send per minute and five per hour across addresses. Two ordinary sends per login to the same mailbox prevent one account from consuming all five shared slots. Plus tags count toward the same mailbox. A rejected send still counts against the requesting login. Clu saves the code, Inbox key fingerprint and mailbox charge together before sending. A confirmed provider rejection releases the mailbox slot and restores the previous valid code with its original expiry and attempt count. A timeout or missing receipt leaves the charge in place for the hour because the email may have arrived. If it arrives, choose **I already have a code** and enter the latest code within ten minutes.
 
 Once an ordinary limit for that mailbox is reached, Clu can ask for the **Inbox key** in the footer of a verification email received in the last hour. It permits one extra delivery per mailbox per hour. The owner still has to enter the new 10-character code on the requesting account. Never collect keys or codes in support tickets or logs. If the only messages predate the update, wait for the old one-hour window to clear. For the release check, wait for normal capacity if the fixture is throttled.
 

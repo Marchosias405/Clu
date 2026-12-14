@@ -10,30 +10,33 @@ const request = (email = ' Student@SFU.ca ', inboxKey) => new Request('https://l
   method: 'POST', headers: { Authorization: auth }, body: JSON.stringify({ email, inboxKey }),
 });
 const reservation = {
-  status: 'reserved', delivery_id: '12345678-1234-4567-8901-abcdef123456',
+  status: 'issued', delivery_id: '12345678-1234-4567-8901-abcdef123456',
   code: 'ABC0123456', inbox_key: 'fedcba9876543210fedcba9876543210',
 };
 const authUrl = config.backend + '/auth/v1/user';
 const reserveUrl = config.backend + '/rest/v1/rpc/reserve_sfu_verification';
 const resendUrl = 'https://api.resend.com/emails';
-const finishUrl = config.backend + '/rest/v1/rpc/finish_sfu_delivery';
+const rejectUrl = config.backend + '/rest/v1/rpc/reject_sfu_delivery';
 function fixture({
   user = () => Response.json({ id: 'test-user' }),
   reserve = () => Response.json(reservation),
   receipt = () => Response.json({ id: 'mail' }),
-  finish = () => Response.json(true),
+  reject = () => Response.json(true),
 } = {}) {
   const calls = [];
   const send = async (url, options) => {
     calls.push({ url, options });
-    return ({ [authUrl]: user, [reserveUrl]: reserve, [resendUrl]: receipt, [finishUrl]: finish })[url]();
+    return ({ [authUrl]: user, [reserveUrl]: reserve, [resendUrl]: receipt, [rejectUrl]: reject })[url]();
   };
   return { calls, send };
 }
-function assertFinished(calls, accepted) {
-  assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl, resendUrl, finishUrl]);
-  assert.deepEqual(JSON.parse(calls[3].options.body), {
-    p_user_id: 'test-user', p_delivery_id: reservation.delivery_id, p_accepted: accepted,
+function assertRejected(calls, sent = true) {
+  assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl, ...(sent ? [resendUrl] : []), rejectUrl]);
+  const { options } = calls.at(-1);
+  assert.equal(options.headers.Authorization, 'Bearer ' + config.serviceKey);
+  assert.equal(options.headers.apikey, config.serviceKey);
+  assert.deepEqual(JSON.parse(options.body), {
+    p_user_id: 'test-user', p_delivery_id: reservation.delivery_id,
   });
 }
 async function assertUnavailable(response) {
@@ -41,18 +44,16 @@ async function assertUnavailable(response) {
   assert.deepEqual(await response.json(), { error: 'Unable to send a verification code right now. Try again shortly.' });
 }
 
-test('a bound code and a separate Inbox key only reach the mailbox, and the delivery is confirmed', async () => {
+test('a bound code and Inbox key only reach the mailbox with no post-send write', async () => {
   const { calls, send } = fixture();
   const response = await handleVerificationRequest(request(), config, send);
   assert.equal(response.status, 202);
   assert.deepEqual(await response.json(), { accepted: true });
-  assertFinished(calls, true);
+  assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl, resendUrl]);
   assert.equal(calls[0].options.headers.Authorization, auth);
   assert.equal(calls[0].options.headers.apikey, config.publicKey);
-  for (const rpc of [calls[1], calls[3]]) {
-    assert.equal(rpc.options.headers.Authorization, 'Bearer ' + config.serviceKey);
-    assert.equal(rpc.options.headers.apikey, config.serviceKey);
-  }
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer ' + config.serviceKey);
+  assert.equal(calls[1].options.headers.apikey, config.serviceKey);
   assert.deepEqual(JSON.parse(calls[1].options.body), {
     p_user_id: 'test-user', p_session_id: 'test-session', p_email: 'student@sfu.ca', p_inbox_key: null,
   });
@@ -65,7 +66,7 @@ test('a bound code and a separate Inbox key only reach the mailbox, and the deli
   assert.match(mail.text, /1 hour/);
   assert.ok(mail.text.endsWith('\nInbox key: ' + reservation.inbox_key));
   assert.equal(calls[2].options.headers.Authorization, 'Bearer ' + config.mailKey);
-  assert.equal(new Set(calls.map(call => call.options.signal)).size, 4);
+  assert.equal(new Set(calls.map(call => call.options.signal)).size, 3);
   for (const { options } of calls) {
     assert.equal(options.redirect, 'error');
     assert.ok(options.signal instanceof AbortSignal);
@@ -78,7 +79,7 @@ test('an optional Inbox key is trimmed and normalized only for the reservation',
   assert.deepEqual(await response.json(), { accepted: true });
   assert.equal(JSON.parse(calls[1].options.body).p_inbox_key, supplied.toLowerCase());
   assert.ok(!calls[2].options.body.includes(supplied.toLowerCase()));
-  assertFinished(calls, true);
+  assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl, resendUrl]);
 });
 test('invalid Inbox keys are rejected before any external call', async () => {
   const { calls, send } = fixture();
@@ -114,7 +115,9 @@ test('failed authentication and session mismatch never reserve an email', async 
   }
 });
 test('a malformed or missing reservation never sends mail or uses a legacy issuer', async () => {
-  for (const result of [null, 'email_in_use', reservation.code, { ...reservation, delivery_id: 'bad' }]) {
+  for (const result of [
+    null, 'email_in_use', reservation.code, { ...reservation, delivery_id: 'bad' }, { ...reservation, status: 'reserved' },
+  ]) {
     const { calls, send } = fixture({ reserve: () => Response.json(result) });
     await assertUnavailable(await handleVerificationRequest(request(), config, send));
     assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl]);
@@ -122,31 +125,39 @@ test('a malformed or missing reservation never sends mail or uses a legacy issue
   for (const invalid of [{ code: 'abcd012345' }, { inbox_key: 'short' }]) {
     const { calls, send } = fixture({ reserve: () => Response.json({ ...reservation, ...invalid }) });
     await assertUnavailable(await handleVerificationRequest(request(), config, send));
-    assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl, finishUrl]);
-    assert.equal(JSON.parse(calls[2].options.body).p_accepted, false);
+    assertRejected(calls, false);
   }
 });
-test('provider failures and invalid receipts release shared mailbox capacity exactly once', async () => {
+test('definite provider rejections request a single refund for the issued delivery', async () => {
+  for (const status of [400, 401, 403, 422, 429]) {
+    const { calls, send } = fixture({ receipt: () => Response.json({}, { status }) });
+    await assertUnavailable(await handleVerificationRequest(request(), config, send));
+    assertRejected(calls);
+  }
+});
+test('ambiguous delivery leaves the code, Inbox key and mailbox charge in place', async () => {
   for (const receipt of [
-    () => Response.json({ id: 'mail' }, { status: 403 }), () => { throw Error('timeout'); },
-    () => new Response('invalid json'), () => Response.json({}), () => Response.json({ id: '  ' }),
-    () => Response.json({ id: 1 }), () => Response.json(null),
+    () => { throw Error('timeout'); }, () => new Response('invalid json'), () => Response.json({}),
+    () => Response.json({ id: '  ' }), () => Response.json({ id: 1 }), () => Response.json(null),
+    ...[408, 500, 502, 503, 504].map(status => () => Response.json({}, { status })),
   ]) {
     const { calls, send } = fixture({ receipt });
-    await assertUnavailable(await handleVerificationRequest(request(), config, send));
-    assertFinished(calls, false);
+    const response = await handleVerificationRequest(request(), config, send);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      deliveryUncertain: true,
+      error: 'We couldn’t confirm delivery. If a code arrives, choose “I already have a code”. Otherwise, try again shortly.',
+    });
+    assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl, resendUrl]);
   }
 });
-test('a missing, expired or ambiguous confirmation cannot report success or cause a second finish', async () => {
-  for (const finish of [
-    () => Response.json(false), () => Response.json('true'), () => Response.json(true, { status: 503 }),
-    () => { throw Error('connection lost'); }, () => new Response('invalid json'),
+test('a failed refund cannot report success, resend mail or retry the refund', async () => {
+  for (const reject of [
+    () => Response.json(false), () => Response.json({}, { status: 503 }), () => { throw Error('connection lost'); },
   ]) {
-    for (const accepted of [true, false]) {
-      const { calls, send } = fixture({ finish, receipt: () => Response.json(accepted ? { id: 'mail' } : {}) });
-      await assertUnavailable(await handleVerificationRequest(request(), config, send));
-      assertFinished(calls, accepted);
-    }
+    const { calls, send } = fixture({ reject, receipt: () => Response.json({}, { status: 403 }) });
+    await assertUnavailable(await handleVerificationRequest(request(), config, send));
+    assertRejected(calls);
   }
 });
 test('unrelated email addresses and incomplete mail configuration do not issue challenges', async () => {

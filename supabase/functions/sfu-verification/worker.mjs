@@ -8,13 +8,11 @@ const headers = {
 const reply = (status, body) => Response.json(body, { status, headers });
 
 const limited = () => reply(429, { error: 'Please wait before requesting another code.' });
-// Each round trip gets a fresh deadline. Even a slow reservation, email and
-// confirmation must fit within the 60-second lifetime of a reservation.
 const options = () => ({ redirect: 'error', signal: AbortSignal.timeout(15000) });
 
 async function deliver(send, mailKey, email, { code, inbox_key: inboxKey }) {
   if (typeof code !== 'string' || !/^[A-F0-9]{10}$/.test(code)
-    || typeof inboxKey !== 'string' || !/^[a-f0-9]{32}$/.test(inboxKey)) return false;
+    || typeof inboxKey !== 'string' || !/^[a-f0-9]{32}$/.test(inboxKey)) return 'rejected';
   const sent = await send('https://api.resend.com/emails', {
     ...options(), method: 'POST',
     headers: { Authorization: 'Bearer ' + mailKey, 'Content-Type': 'application/json' },
@@ -26,9 +24,11 @@ async function deliver(send, mailKey, email, { code, inbox_key: inboxKey }) {
         ' It expires in 1 hour.\nInbox key: ' + inboxKey,
     }),
   });
-  if (!sent.ok) return false;
+  // Only explicit rejections prove the provider did not accept the mail.
+  if ([400, 401, 403, 422, 429].includes(sent.status)) return 'rejected';
+  if (!sent.ok) return 'unknown';
   const receipt = await sent.json();
-  return typeof receipt?.id === 'string' && receipt.id.trim().length > 0;
+  return typeof receipt?.id === 'string' && receipt.id.trim().length > 0 ? 'accepted' : 'unknown';
 }
 
 export async function handleVerificationRequest(request, config, send) {
@@ -84,17 +84,21 @@ export async function handleVerificationRequest(request, config, send) {
     if (result?.status === 'mailbox_limited') return reply(429, {
       mailboxLimited: true, error: 'This inbox reached its hourly limit. Use a recent Inbox key or try again later.',
     });
-    if (result?.status !== 'reserved' || typeof result.delivery_id !== 'string'
+    if (result?.status !== 'issued' || typeof result.delivery_id !== 'string'
       || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(result.delivery_id))
       throw Error('Unexpected reservation');
 
-    const accepted = await deliver(send, config.mailKey, email, result).catch(() => false);
-    // Finish once. If confirmation is lost, the database may have committed
-    // the delivery already, so never follow it with a release.
-    const finished = await rpc('finish_sfu_delivery', {
-      p_user_id: user.id, p_delivery_id: result.delivery_id, p_accepted: accepted,
+    // Issuance commits the challenge and mailbox charge before sending.
+    // A lost receipt must leave both valid, just like a successful delivery.
+    const outcome = await deliver(send, config.mailKey, email, result).catch(() => 'unknown');
+    if (outcome === 'unknown') return reply(503, {
+      deliveryUncertain: true,
+      error: 'We couldn’t confirm delivery. If a code arrives, choose “I already have a code”. Otherwise, try again shortly.',
     });
-    if (!accepted || !finished.ok || await finished.json() !== true) throw Error('Delivery unconfirmed');
+    if (outcome === 'rejected') {
+      await rpc('reject_sfu_delivery', { p_user_id: user.id, p_delivery_id: result.delivery_id });
+      throw Error('Delivery rejected');
+    }
     return reply(202, { accepted: true });
   } catch { return reply(503, { error: 'Unable to send a verification code right now. Try again shortly.' }); }
 }
