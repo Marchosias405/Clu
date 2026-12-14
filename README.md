@@ -18,9 +18,9 @@ Screens show sample reviews, profiles and postings.
 ## Recent improvements
 
 - **Landing page.** [Join Clu](https://joinclu.app/) shows live progress toward the iOS launch goal of 500 students with verified SFU email addresses.
-- **Profiles and reviews.** Tap a photo or initials in a direct message to see the profile details the other student shares with you. Request chats offer a limited contact view when the full profile is private. Anonymous course reviews show the writer’s major when available.
-- **Sign-in and student access.** Create an account with any email address, or use Google (including Gmail) or Discord when enabled. Confirming an SFU sign-in email verifies student access automatically. Other users can verify a second address in **Profile → SFU email verification**. Verification unlocks writing course reviews, messaging from Courses and full classmate profiles when both students share theirs. Request posters and helpers can message each other without SFU verification.
-- **Points and referrals.** SFU verification qualifies new students for the one-time 100-point welcome grant. Open **Profile → Your points** for six months of dated transactions and a shareable invite. An SFU-verified student earns 50 points once a new student uses their invite and verifies an SFU email. Re-registering the same verified email earns no second reward.
+- **Source build.** The [app and migrations at `e9a597e`](https://github.com/Marchosias405/Clu/tree/e9a597ed49614a93003cb495e88207d75e0a6e20) predate Android Preview v10. Use the [phone checklist](#manual-phone-tests) with the separate v10 APK.
+- **Sign-up in that source build.** Production requires an `@sfu.ca` address. Other addresses work only on test projects where an operator provisioned the `campusclutch_test_email_signup` role. Preview projects also require that role. Profile has no option to verify a second email address.
+- **Points and referrals in that source build.** Confirming a sign-in email, including an eligible test address, qualifies a new account for the one-time 100-point grant. A valid invite can earn an eligible inviter with a confirmed email 50 points when the new account receives its first grant. Neither reward requires separate SFU verification in those migrations. Open **Profile → Your points** for transaction history and your invite.
 - **Web and Android.** Desktop screens use the extra width across courses, requests, conversations, profiles, notifications and moderation. Shared links survive sign-in and Back works after a refresh. Each main tab has its own animated raccoon pose, with reduced-motion support.
 - **Privacy and release checks.** Classmate discovery respects reciprocal profile visibility. Preview builds are tied to the tested commit, public build settings are checked before bundling, and private account operations enforce account access on the server.
 
@@ -50,15 +50,31 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 
 ## 🚧 Remaining before launch
 
-- **Preview rollout.** The server now checks who can block or report a classmate, and Preview includes review majors and the updated password reset page. Complete the [manual phone tests](#manual-phone-tests) on Android Preview v10. [Preview release workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) · [Release guide](docs/preview-deployment.md)
+- **Preview rollout.** Complete the [manual phone tests](#manual-phone-tests) with Android Preview v10 and its matching Preview backend. [Preview release workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) · [Release guide](docs/preview-deployment.md)
 - **Privacy and production readiness.** Retention holds and cleanup passed local tests, including preserving held evidence after account deletion. Deploy the schedules and deferred migrations, verify a hosted backup restore, configure the production sign-in providers and SFU verification mail delivery, and publish the operator name, privacy mailbox and final policies.
 - **Phases 16–17 · Store submission and operations (planned).** Finish production credentials and internal testing, submit the store listings and privacy disclosures, and set up crash monitoring, support and rollback procedures.
 
 ## Manual phone tests
 
-### Android Preview v10
+### Choose the right build
 
-Use disposable Preview accounts in the same course. Have an SFU-verified student with a visible profile and a major post a request. Sign in on the phone as a second student with a confirmed sign-in email but no SFU verification. Check privacy **before** starting a chat.
+If you built from [source at `e9a597e`](https://github.com/Marchosias405/Clu/tree/e9a597ed49614a93003cb495e88207d75e0a6e20), use these expectations with its matching migrations and reset page.
+
+| Check | Expected in the source build |
+| --- | --- |
+| Classmates and privacy | Once you finish onboarding, **Message** is enabled for other classmates even without SFU verification. With your own profile hidden, a restricted profile can still offer **Report student**. |
+| Request messages | Tap the poster’s photo or name in the chat header to open their student profile. The header is inactive when access is unavailable. There is no separate request contact view. |
+| Messages inbox | Tap the initials or the rest of a row. Both open the conversation. |
+| Reviews | The heading reads **Anonymous student** or **Your review** without a major. |
+| Password reset | Choose **Forgot password?**, open the emailed link, set a password and sign in. Open the used or expired link again. Expect a warning and no password form. The bundled page has no code entry. |
+
+### Android Preview v10 only
+
+The checkboxes below cover the separately distributed v10 APK, the updated Preview backend and the hosted Clu recovery page. A local build of the source above or the older tester emulator will give different results.
+
+In v10, students can use an email address, Google or Discord when enabled. Confirming an SFU sign-in address verifies student access. For other sign-ins, use **Profile → SFU email verification**. In v10, the 100-point welcome grant and the eligible inviter’s 50-point reward wait for the new student’s SFU verification.
+
+Use two disposable v10 accounts in the same course. Have an SFU-verified student with a visible profile and a major post a request. On the phone, sign in as a second student who has confirmed a non-SFU email. Leave that account unverified at SFU and check privacy **before** starting a chat.
 
 - [ ] **Classmate list.** Open **Courses → Classmates**. The cards say **Classmate** and show no **View Profile**, **Message**, **Block** or **Report student** actions. Check that your own **Profile** says **SFU email not verified**.
 - [ ] **Restricted profile.** Open a saved link to the test poster’s profile while signed in as the second student. The preview offers **Check SFU verification** and **Go Back**. Neither **Block** nor **Report student** should appear. Check that those actions also stay hidden when the viewer’s own profile is hidden.
@@ -68,11 +84,13 @@ Use disposable Preview accounts in the same course. Have an SFU-verified student
 - [ ] **Full profiles and badges.** Repeat with two SFU-verified students who both share their profiles. The chat header opens the full student profile. Confirm the verified badge appears on **Profile** and beside the student’s name in the class list. Check that **Block** and **Report student** are available on the full profile without submitting a report.
 - [ ] **Anonymous reviews.** Have the verified student post a review. From the other account, check a new and an older review. Each shows the writer’s current major, such as **Anonymous student · Computing Science**, without a name or photo. A writer without a major shows only **Anonymous student**.
 
-### Email and password recovery
+### Hosted Preview email and password recovery
+
+These checks use the deployed Preview email templates and [hosted reset page](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html).
 
 - [ ] **Email confirmation.** Open a fresh confirmation email on the phone. The hosted page identifies Clu and directs the student back to the app. Confirm sign-in works.
-- [ ] **SFU delivery and reset.** For a test account that signs in with an SFU address, tap **Forgot password?**. Confirm the email reaches the SFU inbox, open the Clu reset page, verify the latest code, save a new password and sign in with it.
-- [ ] **Expired or reused code.** Reopen the reset page. The code entry screen should still load. Submit the same email and used code. A visible alert should explain that the code is invalid, expired or already used and direct you to **Forgot password**. The password form stays hidden.
+- [ ] **SFU delivery and reset.** For an account that signs in with an SFU address, choose **Forgot password?**. Confirm delivery to the SFU inbox. Follow the email to the hosted page, verify the latest code, set a new password and sign in.
+- [ ] **Expired or reused code.** Return to the hosted page and enter the same email and used code. Check that the alert explains the code is invalid, expired or already used and directs you to **Forgot password**. The password fields stay hidden.
 - [ ] **Older reset links.** If you still have an expired one-time link from before Clu switched to codes, open it and tap **Continue to password reset** if prompted. Check for the same warning about the link and confirm you cannot change the password.
 
 ### Earlier checks still open
