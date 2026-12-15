@@ -14,6 +14,15 @@ const client = (apiKey = key) => createClient(url, apiKey, {
 const admin = client(serviceKey);
 const created = [];
 const tag = 'membership-' + randomUUID();
+const destination = tag + '-campus@sfu.ca';
+const recoveryMailbox = tag + '-recovery@sfu.ca';
+
+function ageMailbox(mailbox) {
+  assert.ok(mailbox === destination || mailbox === recoveryMailbox);
+  fixtures.localSql(`update account_private.sfu_code_requests set sent_at=now()-interval '2 minutes'
+    where mailbox=account_private.sfu_mailbox_key('${mailbox}');`);
+}
+
 async function signup(email, invite) {
   const student = client();
   const { data, error } = await student.auth.signUp({
@@ -41,15 +50,23 @@ try {
   assert.equal((await wallet(newcomer)).balance, 0);
   assert.equal((await wallet(inviter)).balance, 100);
 
-  async function requestCode(student, destination, { inboxKey, limited = false, reject = false, loseReceipt = false } = {}) {
+  async function requestCode(student, destination, {
+    inboxKey, limited = false, reject = false, loseReceipt = false, loseRecord = false, loseNote = false,
+  } = {}) {
     let receivedCode;
     let receivedKey;
+    let delivery;
+    let recordAttempts = 0;
     const { data: { session } } = await student.auth.getSession();
     const reply = await handleVerificationRequest(new Request(url, {
       method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token },
       body: JSON.stringify({ email: destination, inboxKey }),
     }), { backend: url, publicKey: key, serviceKey, mailKey: 'local-mail-fixture' }, async (target, options) => {
       if (target === 'https://api.resend.com/emails') {
+        assert.ok(!delivery, 'At most one provider call per worker invocation');
+        const idempotencyKey = new Headers(options.headers).get('Idempotency-Key');
+        assert.match(idempotencyKey, /^clu-sfu\/[0-9a-f-]{36}$/);
+        delivery = { idempotencyKey, body: options.body };
         const message = JSON.parse(options.body);
         assert.deepEqual(message.to, [destination]);
         receivedCode = message.text.match(/\b[A-F0-9]{10}\b/)?.[0];
@@ -59,6 +76,16 @@ try {
         return Response.json({ id: 'local-mail-fixture' });
       }
       assert.equal(new URL(target).origin, url);
+      if (loseNote && new URL(target).pathname === '/rest/v1/rpc/note_sfu_rejection') {
+        throw new Error('Lost the worker before the first database write');
+      }
+      if (loseRecord && new URL(target).pathname === '/rest/v1/rpc/record_sfu_delivery') {
+        const outcome = JSON.parse(options.body);
+        assert.equal(outcome.p_outcome, 'rejected');
+        assert.equal('clu-sfu/' + outcome.p_delivery_id, delivery.idempotencyKey);
+        recordAttempts++;
+        throw new Error('Database unavailable before the rejection commits');
+      }
       return fetch(target, options);
     });
     if (limited) {
@@ -70,8 +97,9 @@ try {
     if (reject) {
       assert.equal(reply.status, 503);
       assert.ok(receivedCode);
-      assert.equal(await rpc(student, 'confirm_my_sfu_email', { p_code: receivedCode }), false);
-      return;
+      if (loseRecord) assert.equal(recordAttempts, 3);
+      else assert.equal(await rpc(student, 'confirm_my_sfu_email', { p_code: receivedCode }), false);
+      return delivery;
     }
     if (loseReceipt) {
       assert.equal(reply.status, 503);
@@ -82,21 +110,21 @@ try {
     }
     assert.ok(receivedCode);
     assert.ok(receivedKey);
-    return { code: receivedCode, key: receivedKey };
+    return { code: receivedCode, key: receivedKey, delivery };
   }
 
-  const destination = tag + '-campus@sfu.ca';
   // Simulate four other requests against this unique disposable mailbox.
   fixtures.localSql(`insert into account_private.sfu_code_requests(actor,mailbox)
     select gen_random_uuid(), account_private.sfu_mailbox_key('${destination}') from generate_series(1,4);`);
   const rejected = await signup(tag + '-rejected@example.org');
-  await requestCode(rejected, destination, { reject: true });
+  // The short rejection receipt must free capacity for someone else
+  // even when every subsequent cleanup call fails before committing.
+  await requestCode(rejected, destination, { reject: true, loseRecord: true });
   // A provider error must leave a slot free for the real student.
   // Even when the provider response never arrives, the code and key must
   // work, and the fifth charged slot must stay occupied beyond one minute.
   const { code: receivedCode, key: inboxKey } = await requestCode(newcomer, destination, { loseReceipt: true });
-  fixtures.localSql(`update account_private.sfu_code_requests set sent_at=now()-interval '2 minutes'
-    where mailbox=account_private.sfu_mailbox_key('${destination}');`);
+  ageMailbox(destination);
   const confirm = () => rpc(newcomer, 'confirm_my_sfu_email', { p_code: receivedCode });
   assert.equal(await confirm(), true);
   assert.equal(await rpc(newcomer, 'is_my_sfu_verified'), true);
@@ -119,10 +147,31 @@ try {
   assert.equal((await wallet(inviter)).balance, 150);
   assert.equal(await rpc(other, 'is_my_sfu_verified'), false);
   assert.equal((await wallet(other)).balance, 0);
-  console.log('Passed provider rejection, lost receipt, inbox recovery, fresh and claimed SFU addresses, welcome grant and one-time referral payment.');
+
+  // No outcome at all reached the database. A second worker must reuse
+  // the same provider request instead of spending another delivery.
+  ageMailbox(destination);
+  const interrupted = await requestCode(rejected, recoveryMailbox, { reject: true, loseRecord: true, loseNote: true });
+  ageMailbox(recoveryMailbox);
+  const replay = await requestCode(rejected, recoveryMailbox);
+  assert.equal(replay.delivery.idempotencyKey, interrupted.idempotencyKey);
+  assert.ok(replay.delivery.body === interrupted.body, 'Recovery must replay the identical payload');
+
+  // Only the small rejection receipt commits. Confirmation must recover
+  // the previous code without waiting for the worker to come back.
+  ageMailbox(destination);
+  const previous = await requestCode(other, recoveryMailbox);
+  ageMailbox(recoveryMailbox);
+  await requestCode(other, recoveryMailbox, { reject: true, loseRecord: true });
+  const usePrevious = () => rpc(other, 'confirm_my_sfu_email', { p_code: previous.code });
+  assert.equal(await usePrevious(), true);
+  assert.equal(await usePrevious(), false);
+  assert.equal((await wallet(other)).balance, 100);
+  console.log('Passed interrupted rejection recovery, lost receipt, inbox recovery, fresh and claimed SFU addresses, welcome grant and one-time referral payment.');
 } finally {
   fixtures.localSql(`delete from account_private.sfu_code_requests
-    where mailbox=account_private.sfu_mailbox_key('${tag}-campus@sfu.ca');`);
+    where mailbox in (account_private.sfu_mailbox_key('${destination}'),
+                      account_private.sfu_mailbox_key('${recoveryMailbox}'));`);
   for (const { id, email } of created.reverse()) {
     // As in the app's deletion flow, revoke membership before Auth cleanup.
     // Auth cannot update profile badges. Keep that permission out of its role.

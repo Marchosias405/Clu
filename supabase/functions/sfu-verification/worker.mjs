@@ -8,20 +8,23 @@ const headers = {
 const reply = (status, body) => Response.json(body, { status, headers });
 
 const limited = () => reply(429, { error: 'Please wait before requesting another code.' });
-const options = () => ({ redirect: 'error', signal: AbortSignal.timeout(15000) });
+const options = (timeout = 15000) => ({ redirect: 'error', signal: AbortSignal.timeout(timeout) });
 
-async function deliver(send, mailKey, email, { code, inbox_key: inboxKey }) {
+async function deliver(send, mailKey, email, { delivery_id: deliveryId, code, inbox_key: inboxKey }) {
   if (typeof code !== 'string' || !/^[A-F0-9]{10}$/.test(code)
     || typeof inboxKey !== 'string' || !/^[a-f0-9]{32}$/.test(inboxKey)) return 'rejected';
   const sent = await send('https://api.resend.com/emails', {
     ...options(), method: 'POST',
-    headers: { Authorization: 'Bearer ' + mailKey, 'Content-Type': 'application/json' },
+    headers: {
+      Authorization: 'Bearer ' + mailKey, 'Content-Type': 'application/json',
+      'Idempotency-Key': 'clu-sfu/' + deliveryId,
+    },
     body: JSON.stringify({
       from: 'Clu <verification@auth.joinclu.app>', to: [email], subject: 'Verify your SFU email for Clu',
-      text: code + '\n\nEnter this code in Clu to verify your SFU email. It expires in 10 minutes.' +
+      text: code + '\n\nEnter this code in Clu to verify your SFU email. It expires 10 minutes after you first requested this code.' +
         '\nNever share your code or Inbox key. If you didn’t request this, ignore this email.' +
         '\n\nOnly use the Inbox key if Clu asks for it when you request a new code after reaching the inbox limit.' +
-        ' It expires in 1 hour.\nInbox key: ' + inboxKey,
+        ' It expires 1 hour after the original request.\nInbox key: ' + inboxKey,
     }),
   });
   // Only explicit rejections prove the provider did not accept the mail.
@@ -29,6 +32,21 @@ async function deliver(send, mailKey, email, { code, inbox_key: inboxKey }) {
   if (!sent.ok) return 'unknown';
   const receipt = await sent.json();
   return typeof receipt?.id === 'string' && receipt.id.trim().length > 0 ? 'accepted' : 'unknown';
+}
+
+async function recordDelivery(rpc, userId, deliveryId, outcome) {
+  const receipt = { p_user_id: userId, p_delivery_id: deliveryId, p_outcome: outcome };
+  // Only retry the idempotent receipt write. If all attempts fail, the
+  // reservation remains available for recovery with the same provider key.
+  for (const delay of [0, 100, 300]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    try {
+      const response = await rpc('record_sfu_delivery', receipt, 2000);
+      if (response.ok && await response.json() === true) return;
+    } catch {
+      // A lost response might mean the write already committed.
+    }
+  }
 }
 
 export async function handleVerificationRequest(request, config, send) {
@@ -65,8 +83,8 @@ export async function handleVerificationRequest(request, config, send) {
     const claims = JSON.parse(atob(payload));
     if (!user.id || claims.sub !== user.id || typeof claims.session_id !== 'string')
       return reply(401, { error: 'Sign in again to verify.' });
-    const rpc = (name, body) => send(config.backend + '/rest/v1/rpc/' + name, {
-      ...options(), method: 'POST', headers: {
+    const rpc = (name, body, timeout) => send(config.backend + '/rest/v1/rpc/' + name, {
+      ...options(timeout), method: 'POST', headers: {
         apikey: config.serviceKey, Authorization: 'Bearer ' + config.serviceKey, 'Content-Type': 'application/json',
       }, body: JSON.stringify(body),
     });
@@ -91,14 +109,22 @@ export async function handleVerificationRequest(request, config, send) {
     // Issuance commits the challenge and mailbox charge before sending.
     // A lost receipt must leave both valid, just like a successful delivery.
     const outcome = await deliver(send, config.mailKey, email, result).catch(() => 'unknown');
-    if (outcome === 'unknown') return reply(503, {
+    // A later authorization or rate-limit failure cannot prove that the
+    // original send failed. Retain the pending charge and both live codes.
+    const ambiguousReplay = result.replay === true && outcome === 'rejected';
+    if (outcome === 'rejected' && !ambiguousReplay) {
+      // A separate commit is the durable instruction to restore the prior
+      // code. The normal receipt path can also finish it if this call fails.
+      await rpc('note_sfu_rejection', {
+        p_user_id: user.id, p_delivery_id: result.delivery_id,
+      }, 2000).catch(() => {});
+    }
+    if (!ambiguousReplay) await recordDelivery(rpc, user.id, result.delivery_id, outcome);
+    if (outcome === 'unknown' || ambiguousReplay) return reply(503, {
       deliveryUncertain: true,
       error: 'We couldn’t confirm delivery. If a code arrives, choose “I already have a code”. Otherwise, try again shortly.',
     });
-    if (outcome === 'rejected') {
-      await rpc('reject_sfu_delivery', { p_user_id: user.id, p_delivery_id: result.delivery_id });
-      throw Error('Delivery rejected');
-    }
+    if (outcome === 'rejected') throw Error('Delivery rejected');
     return reply(202, { accepted: true });
   } catch { return reply(503, { error: 'Unable to send a verification code right now. Try again shortly.' }); }
 }

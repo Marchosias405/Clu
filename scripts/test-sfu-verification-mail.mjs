@@ -16,40 +16,53 @@ const reservation = {
 const authUrl = config.backend + '/auth/v1/user';
 const reserveUrl = config.backend + '/rest/v1/rpc/reserve_sfu_verification';
 const resendUrl = 'https://api.resend.com/emails';
-const rejectUrl = config.backend + '/rest/v1/rpc/reject_sfu_delivery';
+const noteUrl = config.backend + '/rest/v1/rpc/note_sfu_rejection';
+const recordUrl = config.backend + '/rest/v1/rpc/record_sfu_delivery';
 function fixture({
   user = () => Response.json({ id: 'test-user' }),
   reserve = () => Response.json(reservation),
   receipt = () => Response.json({ id: 'mail' }),
-  reject = () => Response.json(true),
+  note = () => Response.json(true),
+  record = () => Response.json(true),
 } = {}) {
   const calls = [];
   const send = async (url, options) => {
     calls.push({ url, options });
-    return ({ [authUrl]: user, [reserveUrl]: reserve, [resendUrl]: receipt, [rejectUrl]: reject })[url]();
+    return ({ [authUrl]: user, [reserveUrl]: reserve, [resendUrl]: receipt, [noteUrl]: note, [recordUrl]: record })[url]();
   };
   return { calls, send };
 }
-function assertRejected(calls, sent = true) {
-  assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl, ...(sent ? [resendUrl] : []), rejectUrl]);
-  const { options } = calls.at(-1);
-  assert.equal(options.headers.Authorization, 'Bearer ' + config.serviceKey);
-  assert.equal(options.headers.apikey, config.serviceKey);
-  assert.deepEqual(JSON.parse(options.body), {
-    p_user_id: 'test-user', p_delivery_id: reservation.delivery_id,
-  });
+function assertRecorded(calls, outcome, { sent = true, attempts = 1 } = {}) {
+  assert.deepEqual(calls.map(call => call.url), [
+    authUrl, reserveUrl, ...(sent ? [resendUrl] : []),
+    ...(outcome === 'rejected' ? [noteUrl] : []), ...Array(attempts).fill(recordUrl),
+  ]);
+  if (outcome === 'rejected') {
+    const note = calls.find(call => call.url === noteUrl).options;
+    assert.equal(note.headers.Authorization, 'Bearer ' + config.serviceKey);
+    assert.deepEqual(JSON.parse(note.body), { p_user_id: 'test-user', p_delivery_id: reservation.delivery_id });
+  }
+  if (sent) assert.equal(calls[2].options.headers['Idempotency-Key'], 'clu-sfu/' + reservation.delivery_id);
+  assert.equal(new Set(calls.map(call => call.options.signal)).size, calls.length);
+  for (const { options } of calls.slice(-attempts)) {
+    assert.equal(options.headers.Authorization, 'Bearer ' + config.serviceKey);
+    assert.equal(options.headers.apikey, config.serviceKey);
+    assert.deepEqual(JSON.parse(options.body), {
+      p_user_id: 'test-user', p_delivery_id: reservation.delivery_id, p_outcome: outcome,
+    });
+  }
 }
 async function assertUnavailable(response) {
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: 'Unable to send a verification code right now. Try again shortly.' });
 }
 
-test('a bound code and Inbox key only reach the mailbox with no post-send write', async () => {
+test('a bound code and Inbox key only reach the mailbox and stay out of the delivery receipt', async () => {
   const { calls, send } = fixture();
   const response = await handleVerificationRequest(request(), config, send);
   assert.equal(response.status, 202);
   assert.deepEqual(await response.json(), { accepted: true });
-  assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl, resendUrl]);
+  assertRecorded(calls, 'accepted');
   assert.equal(calls[0].options.headers.Authorization, auth);
   assert.equal(calls[0].options.headers.apikey, config.publicKey);
   assert.equal(calls[1].options.headers.Authorization, 'Bearer ' + config.serviceKey);
@@ -66,7 +79,6 @@ test('a bound code and Inbox key only reach the mailbox with no post-send write'
   assert.match(mail.text, /1 hour/);
   assert.ok(mail.text.endsWith('\nInbox key: ' + reservation.inbox_key));
   assert.equal(calls[2].options.headers.Authorization, 'Bearer ' + config.mailKey);
-  assert.equal(new Set(calls.map(call => call.options.signal)).size, 3);
   for (const { options } of calls) {
     assert.equal(options.redirect, 'error');
     assert.ok(options.signal instanceof AbortSignal);
@@ -79,7 +91,7 @@ test('an optional Inbox key is trimmed and normalized only for the reservation',
   assert.deepEqual(await response.json(), { accepted: true });
   assert.equal(JSON.parse(calls[1].options.body).p_inbox_key, supplied.toLowerCase());
   assert.ok(!calls[2].options.body.includes(supplied.toLowerCase()));
-  assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl, resendUrl]);
+  assertRecorded(calls, 'accepted');
 });
 test('invalid Inbox keys are rejected before any external call', async () => {
   const { calls, send } = fixture();
@@ -125,21 +137,21 @@ test('a malformed or missing reservation never sends mail or uses a legacy issue
   for (const invalid of [{ code: 'abcd012345' }, { inbox_key: 'short' }]) {
     const { calls, send } = fixture({ reserve: () => Response.json({ ...reservation, ...invalid }) });
     await assertUnavailable(await handleVerificationRequest(request(), config, send));
-    assertRejected(calls, false);
+    assertRecorded(calls, 'rejected', { sent: false });
   }
 });
 test('definite provider rejections request a single refund for the issued delivery', async () => {
   for (const status of [400, 401, 403, 422, 429]) {
     const { calls, send } = fixture({ receipt: () => Response.json({}, { status }) });
     await assertUnavailable(await handleVerificationRequest(request(), config, send));
-    assertRejected(calls);
+    assertRecorded(calls, 'rejected');
   }
 });
 test('ambiguous delivery leaves the code, Inbox key and mailbox charge in place', async () => {
   for (const receipt of [
     () => { throw Error('timeout'); }, () => new Response('invalid json'), () => Response.json({}),
     () => Response.json({ id: '  ' }), () => Response.json({ id: 1 }), () => Response.json(null),
-    ...[408, 500, 502, 503, 504].map(status => () => Response.json({}, { status })),
+    ...[408, 409, 500, 502, 503, 504].map(status => () => Response.json({}, { status })),
   ]) {
     const { calls, send } = fixture({ receipt });
     const response = await handleVerificationRequest(request(), config, send);
@@ -148,16 +160,68 @@ test('ambiguous delivery leaves the code, Inbox key and mailbox charge in place'
       deliveryUncertain: true,
       error: 'We couldn’t confirm delivery. If a code arrives, choose “I already have a code”. Otherwise, try again shortly.',
     });
+    assertRecorded(calls, 'unknown');
+  }
+});
+test('retrying a failed receipt write never repeats the provider call and stops on confirmation', async () => {
+  for (const fail of [
+    () => Response.json(false), () => Response.json('true'), () => Response.json(true, { status: 503 }),
+    () => new Response('invalid json'), () => { throw Error('connection lost after commit'); },
+  ]) {
+    let attempts = 0;
+    const { calls, send } = fixture({
+      receipt: () => Response.json({}, { status: 403 }),
+      record: () => ++attempts === 1 ? fail() : Response.json(true),
+    });
+    await assertUnavailable(await handleVerificationRequest(request(), config, send));
+    assertRecorded(calls, 'rejected', { attempts: 2 });
+  }
+});
+test('a lost receipt can be recovered with the same payload and provider key', async () => {
+  const first = fixture({
+    receipt: () => Response.json({}, { status: 429 }),
+    note: () => { throw Error('database unavailable'); },
+    record: () => { throw Error('database unavailable'); },
+  });
+  await assertUnavailable(await handleVerificationRequest(request(), config, first.send));
+  assertRecorded(first.calls, 'rejected', { attempts: 3 });
+
+  const retry = fixture({
+    reserve: () => Response.json({ ...reservation, replay: true }),
+  });
+  const response = await handleVerificationRequest(request('student@sfu.ca'), config, retry.send);
+  assert.equal(response.status, 202);
+  assertRecorded(retry.calls, 'accepted');
+  assert.equal(retry.calls[2].options.body, first.calls[2].options.body);
+  assert.deepEqual(retry.calls[2].options.headers, first.calls[2].options.headers);
+});
+test('a rejected replay cannot cancel earlier mail with a missing receipt', async () => {
+  for (const status of [400, 401, 403, 422, 429]) {
+    const { calls, send } = fixture({
+      reserve: () => Response.json({ ...reservation, replay: true }),
+      receipt: () => Response.json({}, { status }),
+    });
+    const response = await handleVerificationRequest(request(), config, send);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).deliveryUncertain, true);
     assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl, resendUrl]);
   }
 });
-test('a failed refund cannot report success, resend mail or retry the refund', async () => {
-  for (const reject of [
-    () => Response.json(false), () => Response.json({}, { status: 503 }), () => { throw Error('connection lost'); },
-  ]) {
-    const { calls, send } = fixture({ reject, receipt: () => Response.json({}, { status: 403 }) });
-    await assertUnavailable(await handleVerificationRequest(request(), config, send));
-    assertRejected(calls);
+test('exhausting receipt retries preserves the provider outcome for delivered or uncertain mail', async () => {
+  for (const outcome of ['accepted', 'unknown']) {
+    const { calls, send } = fixture({
+      receipt: () => outcome === 'accepted' ? Response.json({ id: 'mail' }) : new Response(null, { status: 504 }),
+      record: () => new Response(null, { status: 503 }),
+    });
+    const response = await handleVerificationRequest(request(), config, send);
+    assertRecorded(calls, outcome, { attempts: 3 });
+    if (outcome === 'accepted') {
+      assert.equal(response.status, 202);
+      assert.deepEqual(await response.json(), { accepted: true });
+    } else {
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).deliveryUncertain, true);
+    }
   }
 });
 test('unrelated email addresses and incomplete mail configuration do not issue challenges', async () => {
