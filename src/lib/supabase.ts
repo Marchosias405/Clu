@@ -17,6 +17,34 @@ const lock = Platform.OS === "web" && typeof navigator !== "undefined" && naviga
   ? navigatorLock : processLock;
 const deletionChannel = 'clu:deleted-account:' + storageKey;
 
+// Auth JS uses one PKCE slot per project. Only the social flow needs a slot
+// per redirect. Let it supply a short-lived buffer for the SDK's opaque value,
+// leaving persisted sessions and ordinary email callbacks on the usual keys.
+const verifierKey = storageKey + '-code-verifier';
+type SocialVerifier = { value: string | null };
+let socialVerifier: SocialVerifier | undefined;
+export async function withSocialVerifier<T>(verifier: SocialVerifier, operation: () => Promise<T>) {
+  if (socialVerifier) throw new Error('A sign-in is already in progress. Please wait.');
+  socialVerifier = verifier;
+  try { return await operation(); }
+  finally { socialVerifier = undefined; }
+}
+
+const authStorage = storage && {
+  async getItem(key: string) {
+    if (socialVerifier && key === verifierKey) return socialVerifier.value;
+    return storage.getItem(key);
+  },
+  async setItem(key: string, value: string) {
+    if (socialVerifier && key === verifierKey) socialVerifier.value = value;
+    else await storage.setItem(key, value);
+  },
+  async removeItem(key: string) {
+    if (socialVerifier && key === verifierKey) socialVerifier.value = null;
+    else await storage.removeItem(key);
+  },
+};
+
 function openDeletionChannel() {
   if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
   return new BroadcastChannel(deletionChannel);
@@ -33,7 +61,7 @@ export const supabase = createClient(
   env.supabasePublishableKey,
   {
     auth: {
-      storage,
+      storage: authStorage,
       storageKey,
       autoRefreshToken: !isServerRendering,
       persistSession: !isServerRendering,

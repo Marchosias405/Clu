@@ -3,8 +3,12 @@ import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native
 import { env } from '../lib/env';
 import { readReferralCode } from '../lib/points';
 import ReferralGlass from './ReferralGlass';
+import { useRouter } from 'expo-router';
+import { useSfuVerification } from '../context/SfuVerificationContext';
 
 export default function ReferralInvite({ userId }: { userId: string }) {
+  const router = useRouter();
+  const { isVerified, status } = useSfuVerification();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -55,12 +59,12 @@ export default function ReferralInvite({ userId }: { userId: string }) {
 
   return <ReferralGlass><View style={styles.content}>
     <Text accessibilityRole="header" style={styles.heading}>Invite a friend</Text>
-    <Text style={styles.body}>Earn 50 points when a friend signs up with your code and verifies their email.</Text>
-    {code ? <Text selectable accessibilityLabel={'Your invite code: ' + code} style={styles.code}>{code}</Text> : null}
-    <Pressable accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy, busy }}
-      style={({ pressed }) => [styles.button, (pressed || busy) && styles.pressed]}
-      onPress={code ? share : showCode}>
-      <Text style={styles.buttonText}>{busy ? 'Getting invite…' : code ? 'Share invite' : 'Get my invite code'}</Text>
+    <Text style={styles.body}>Once your SFU email is verified, earn 50 points when a friend joins with your code and verifies their own SFU email.</Text>
+    {isVerified && code ? <Text selectable accessibilityLabel={'Your invite code: ' + code} style={styles.code}>{code}</Text> : null}
+    <Pressable accessibilityRole="button" disabled={busy || status === 'loading'} accessibilityState={{ disabled: busy || status === 'loading', busy }}
+      style={({ pressed }) => [styles.button, (pressed || busy || status === 'loading') && styles.pressed]}
+      onPress={!isVerified ? () => router.push('/profile/verify-sfu') : code ? share : showCode}>
+      <Text style={styles.buttonText}>{status === 'loading' ? 'Checking verification…' : !isVerified ? 'Verify SFU email' : busy ? 'Getting invite…' : code ? 'Share invite' : 'Get my invite code'}</Text>
     </Pressable>
     {!!message && <Text accessibilityLiveRegion="polite" style={styles.body}>{message}</Text>}
   </View></ReferralGlass>;

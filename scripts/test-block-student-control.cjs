@@ -17,11 +17,11 @@ const text = node => node == null || typeof node === 'boolean' ? '' : typeof nod
 const nodes = node => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props.children)];
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
 let serial = 0;
-function harness() {
+function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
   let slots = [], cursor = 0, dirty = true, effects = [], focused = true, tree;
   const focus = new Set(), normal = new Set(), events = new Set(), changes = [], sends = [], storage = new Map(), server = new Map();
-  const config = { offline: false, wait: null };
-  const props = { userId: id(1), profileId: id(2), displayName: 'Test student', onChanged: value => changes.push(value) };
+  const config = { offline: false, wait: null, readError: null };
+  const props = { userId: id(1), profileId: id(2), displayName: 'Test student', existingBlockOnly, onChanged: value => changes.push(value) };
   const equal = (a, b) => a?.length === b?.length && a.every((item, index) => Object.is(item, b[index]));
   const react = {
     createElement: (type, properties, ...children) => ({ type, props: { ...properties, children } }),
@@ -53,6 +53,12 @@ function harness() {
     } };
     if (name === './supabase') return { supabase: { rpc: (name, args) => ({ setHeader: async (_header, userId) => {
       const key = `${userId}:${args.p_profile_id}`;
+      if (config.readError && name === 'get_student_block_state') return { data: null, error: config.readError };
+      if (retryBlockedRead && name === 'get_student_block_state') {
+        retryBlockedRead = false;
+        server.set(key, { profile_id: args.p_profile_id, blocked_by_me: true, interaction_blocked: true, revision: '1' });
+        throw Error('Connection lost');
+      }
       let data = server.get(key) ?? { profile_id: args.p_profile_id, blocked_by_me: false, interaction_blocked: false, revision: '0' };
       if (name === 'set_student_block') {
         sends.push({ userId, args });
@@ -91,6 +97,44 @@ function harness() {
     appState(value) { AppState.currentState = value; for (const handler of events) handler(value); render(); } };
 }
 (async () => {
+  {
+    const app = harness({ existingBlockOnly: true });
+    app.config.readError = { code: '42501', message: 'Student unavailable' };
+    await app.settle();
+    assert.equal(app.content(), '');
+    app.blur();
+    app.config.readError = { code: '42501', message: 'Sign in again' };
+    app.resume(); await app.settle();
+    app.button('Retry loading block setting');
+    assert.equal(app.sends.length, 0);
+    console.log('PASS only the explicit student-unavailable denial hides retries on a stale profile');
+  }
+  {
+    const app = harness({ existingBlockOnly: true, retryBlockedRead: true });
+    await app.settle();
+    assert.match(app.content(), /Unable to load this block setting/);
+    app.press('Retry loading block setting'); await app.settle();
+    assert.match(app.content(), /You blocked this student/);
+    app.button('Unblock student');
+    assert.equal(app.sends.length, 0);
+    console.log('PASS a missing profile still allows retrying the initial block lookup');
+    app.config.offline = true;
+    app.press('Unblock student'); app.press('Confirm unblock'); await app.settle();
+    app.blur();
+    app.config.readError = { code: '42501', message: 'Student unavailable' };
+    app.resume(); await app.settle();
+    app.button('Retry saved change');
+    assert.equal(app.storage.size, 1);
+    assert.equal(app.sends.length, 1);
+    console.log('PASS an unavailable peer never hides an unconfirmed saved change');
+  }
+  {
+    const app = harness({ existingBlockOnly: true });
+    await app.settle();
+    assert.equal(app.content(), '');
+    assert.equal(app.sends.length, 0);
+    console.log('PASS no new block action on an unavailable student profile');
+  }
   {
     const app = harness(); await app.settle();
     app.press('Block student'); assert.equal(app.sends.length, 0);
@@ -132,5 +176,5 @@ function harness() {
     assert.ok(app.button('Block student')); assert.equal(app.storage.size, 1);
     console.log('PASS an old account response neither changes the new screen nor consumes its saved intent');
   }
-  console.log('Block control: 5 groups passed.');
+  console.log('Block control: 8 groups passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

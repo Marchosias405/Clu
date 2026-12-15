@@ -1,8 +1,12 @@
 import type { PropsWithChildren } from "react";
+import CampusScene from "./CampusScene.web";
 import "./auth-panel.css";
 
 export function AuthPanel({ children }: PropsWithChildren) {
-  return <main className="clu-auth-panel">{children}</main>;
+  return <>
+    <CampusScene />
+    <main className="clu-auth-panel">{children}</main>
+  </>;
 }
 
 export function AuthBrand({ children }: PropsWithChildren) {

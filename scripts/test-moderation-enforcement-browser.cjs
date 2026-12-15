@@ -217,7 +217,7 @@ async function main() {
   } finally {
     await browser?.close(); if (server) await new Promise(resolve => server.close(resolve));
     if (fixtures.length) {
-      const emails = fixtures.map(({ email }) => { assert.match(email, /^journey-[0-9a-f-]{36}@test\.local$/); return `'${email}'`; }).join(',');
+      const emails = fixtures.map(({ email }) => { assert.match(email, /^journey-[0-9a-f-]{36}@sfu\.ca$/); return `'${email}'`; }).join(',');
       sql(`begin;
         create temporary table moderation_fixture_users on commit drop as select id from auth.users where email in (${emails});
         create temporary table moderation_fixture_reports on commit drop as select id from safety_private.reports

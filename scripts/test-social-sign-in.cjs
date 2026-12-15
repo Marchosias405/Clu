@@ -1,0 +1,229 @@
+/* global __dirname */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+const { AuthClient } = require('@supabase/auth-js');
+const { createHash } = require('node:crypto');
+const ts = require('typescript');
+
+const endpoint = 'https://fixture.supabase.co';
+const webOrigin = 'https://clu--pilot.expo.app';
+const invite = '0123456789ABCDEF';
+function compile(name) {
+  return ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib', name), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+}
+const compiled = compile('socialSignIn.ts'), runtime = compile('supabase.ts');
+
+function harness(os = 'web', records = new Map(), tab = new Map()) {
+  const sessionStorage = {
+    setItem(key, value) { tab.set(key, value); },
+    getItem(key) { return tab.get(key) ?? null; },
+    removeItem(key) { tab.delete(key); },
+  };
+  const storage = {
+    async getAllKeys() { return [...records.keys()]; },
+    async setItem(key, value) { records.set(key, value); },
+    async getItem(key) { return records.get(key) ?? null; },
+    async removeItem(key) { records.delete(key); },
+    async compareExchange(key, expected, value) {
+      if (records.get(key) !== expected) return false;
+      if (value === null) records.delete(key); else records.set(key, value);
+      return true;
+    },
+  };
+  const browser = [], native = [], exchanges = [], claims = [];
+  const settings = { external: { google: true, discord: false, facebook: true } };
+  // Exercise the production storage adapter and installed SDK in both directions.
+  // Only the token endpoint is simulated. For overlapping attempts it checks PKCE.
+  const expected = new Map();
+  function expectExchange(code, url, userId) {
+    expected.set(code, { challenge: new URL(url).searchParams.get('code_challenge'), userId });
+  }
+  async function tokenEndpoint(url, init) {
+    assert.equal(url, endpoint + '/auth/v1/token?grant_type=pkce');
+    const { auth_code: code, code_verifier: verifier } = JSON.parse(init.body);
+    exchanges.push(code);
+    const attempt = expected.get(code);
+    if (attempt && createHash('sha256').update(verifier).digest('base64url') !== attempt.challenge) {
+      return Response.json({ message: 'Incorrect verifier' }, { status: 400 });
+    }
+    return Response.json({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600,
+      user: { id: attempt?.userId ?? 'student', app_metadata: { provider: 'google' } } });
+  }
+  const env = { supabaseUrl: endpoint, supabasePublishableKey: 'public-fixture' };
+  const modules = {
+    'react-native': { Platform: { OS: os }, Linking: { openURL: url => native.push(url) } },
+    './credentialStorage': { credentialStorage: storage, sessionStorageForProject: () => storage,
+      webOperationStorage: os === 'web' ? storage : undefined },
+    './env': { env }, '@/lib/env': { env }, '@/lib/crypto': {}, 'react-native-url-polyfill/auto': {},
+    '@supabase/supabase-js': {
+      createClient(url, key, options) {
+        const auth = new AuthClient({ ...options.auth, url: url + '/auth/v1',
+          autoRefreshToken: false, fetch: tokenEndpoint });
+        return { auth, rpc(name, params) { claims.push([name, params.p_code]); return {}; } };
+      },
+    },
+  };
+  const window = { sessionStorage, location: { origin: webOrigin, assign: url => browser.push(url) } };
+  modules['./supabase'] = {};
+  vm.runInNewContext(runtime, { exports: modules['./supabase'], URL, window, require: key => modules[key] });
+  const { auth } = modules['./supabase'].supabase;
+  const exports = {};
+  vm.runInNewContext(compiled, {
+    exports, URL, require: key => modules[key], window,
+    fetch: async (url, options) => {
+      assert.equal(url, endpoint + '/auth/v1/settings');
+      assert.equal(options.headers.apikey, 'public-fixture');
+      return { ok: true, json: () => settings };
+    },
+  });
+  return { api: exports, browser, native, exchanges, claims, auth, settings, expectExchange };
+}
+
+test('buttons follow this backend’s enabled providers and registration settings', async () => {
+  const { api, settings } = harness();
+  const signal = new AbortController().signal;
+  assert.deepEqual([...await api.availableSocialProviders(true, signal)], ['google']);
+  settings.external.discord = true;
+  settings.disable_signup = true;
+  assert.deepEqual([...await api.availableSocialProviders(false, signal)], ['google', 'discord']);
+  assert.deepEqual([...await api.availableSocialProviders(true, signal)], []);
+  settings.external = { email: true };
+  assert.deepEqual([...await api.availableSocialProviders(false, signal)], []);
+});
+
+for (const [os, expectedCallback] of [
+  ['web', webOrigin + '/auth/social-callback'], ['android', 'clu://auth/social-callback'],
+]) {
+  test(os + ' opens the Supabase PKCE flow and requests the provider email', async () => {
+    const { api, browser, native } = harness(os);
+    await api.startSocialSignIn('discord');
+    const [target] = os === 'web' ? browser : native;
+    const url = new URL(target);
+    assert.equal(url.origin + url.pathname, endpoint + '/auth/v1/authorize');
+    assert.equal(url.searchParams.get('provider'), 'discord');
+    assert.equal(url.searchParams.get('scopes'), 'identify email');
+    assert.equal(url.searchParams.get('redirect_to'), expectedCallback);
+    assert.equal(url.searchParams.get('code_challenge_method'), 's256');
+    assert.match(url.searchParams.get('code_challenge'), /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(os === 'web' ? native.length : browser.length, 0);
+  });
+}
+
+test('a repeated callback exchanges once and restores an invite only for its account', async () => {
+  const { api, exchanges, claims } = harness();
+  await api.startSocialSignIn('google', invite.toLowerCase());
+  await Promise.all([api.finishSocialSignIn('once'), api.finishSocialSignIn('once')]);
+  assert.deepEqual(exchanges, ['once']);
+  assert.equal(await api.getSocialInvite('someone-else'), '');
+  assert.equal(await api.getSocialInvite('student'), invite);
+  await api.attachSocialInvite(invite.toLowerCase());
+  assert.deepEqual(claims, [['attach_my_oauth_referral', invite]]);
+  await api.clearSocialInvite('student');
+  assert.equal(await api.getSocialInvite('student'), '');
+});
+
+const secondInvite = 'FEDCBA9876543210';
+
+test('two tabs completing Google sign-in after reload keep their own verifiers and invites', async () => {
+  const records = new Map(), tabA = new Map(), tabB = new Map();
+  const a = harness('web', records, tabA), b = harness('web', records, tabB);
+  await a.api.startSocialSignIn('google', invite);
+  await b.api.startSocialSignIn('google', secondInvite);
+  assert.notDeepEqual(tabA, tabB);
+  for (const tab of [tabA, tabB]) {
+    assert.equal(tab.size, 1);
+    assert.match([...tab.values()][0], /^\d{13}:[A-Za-z0-9_-]{43}$/);
+  }
+  const first = harness('web', records, tabA), second = harness('web', records, tabB);
+  first.expectExchange('code-a', a.browser[0], 'alice');
+  second.expectExchange('code-b', b.browser[0], 'bob');
+  await first.api.finishSocialSignIn('code-a');
+  assert.equal(tabA.size, 0);
+  assert.equal(tabB.size, 1);
+  assert.equal(await first.api.getSocialInvite('alice'), invite);
+  await second.api.finishSocialSignIn('code-b');
+  assert.equal(await second.api.getSocialInvite('bob'), secondInvite);
+  assert.equal(await first.api.getSocialInvite('alice'), invite);
+  assert.equal([...records.keys()].some(key => key.startsWith('clu:oauth-attempt:')), false);
+});
+
+test('a second Google start after the first exchange cannot replace the first invite', async () => {
+  const records = new Map();
+  const first = harness('web', records), second = harness('web', records);
+  await first.api.startSocialSignIn('google', invite);
+  first.expectExchange('code-a', first.browser[0], 'alice');
+  const exchange = first.auth.exchangeCodeForSession.bind(first.auth);
+  first.auth.exchangeCodeForSession = async code => {
+    const result = await exchange(code);
+    await second.api.startSocialSignIn('google', secondInvite);
+    return result;
+  };
+  await first.api.finishSocialSignIn('code-a');
+  second.expectExchange('code-b', second.browser[0], 'bob');
+  await second.api.finishSocialSignIn('code-b');
+  assert.equal(await first.api.getSocialInvite('alice'), invite);
+  assert.equal(await second.api.getSocialInvite('bob'), secondInvite);
+});
+
+test('a superseded native callback cannot claim or erase the new invite after a cold start', async () => {
+  const records = new Map();
+  const start = harness('android', records);
+  await start.api.startSocialSignIn('google', invite);
+  await start.api.startSocialSignIn('google', secondInvite);
+  const callback = harness('android', records);
+  callback.expectExchange('code-a', start.native[0], 'alice');
+  callback.expectExchange('code-b', start.native[1], 'bob');
+  await assert.rejects(callback.api.finishSocialSignIn('code-a'), /expired/);
+  assert.equal(await callback.api.getSocialInvite('alice'), '');
+  await callback.api.finishSocialSignIn('code-b');
+  assert.equal(await callback.api.getSocialInvite('bob'), secondInvite);
+});
+
+test('social sign-in preserves an unrelated email verifier and prunes abandoned web attempts', async () => {
+  const verifierKey = 'sb-fixture-auth-token-code-verifier';
+  const abandonedKey = 'clu:oauth-attempt:' + endpoint + ':1000000000000:' + 'x'.repeat(43);
+  const records = new Map([[verifierKey, 'prior email flow'], [abandonedKey, 'expired']]);
+  const { api } = harness('web', records);
+  await api.startSocialSignIn('google', invite);
+  assert.ok(!records.has(abandonedKey));
+  await api.finishSocialSignIn('code');
+  assert.equal(records.get(verifierKey), 'prior email flow');
+});
+
+test('an older client can finish sign-in without applying its unbound invite', async () => {
+  const records = new Map([['sb-fixture-auth-token-code-verifier', JSON.stringify('legacy')],
+    ['clu:oauth-invite:' + endpoint, JSON.stringify({ code: invite, provider: 'google', expires: Date.now() + 60000 })]]);
+  const { api, exchanges } = harness('web', records);
+  await api.finishSocialSignIn('legacy');
+  assert.deepEqual(exchanges, ['legacy']);
+  assert.equal(await api.getSocialInvite('student'), '');
+});
+
+test('abandoned or mismatched-provider drafts never attach to another sign-in', async () => {
+  const { api } = harness();
+  await api.startSocialSignIn('discord', invite);
+  await api.finishSocialSignIn('google-result');
+  assert.equal(await api.getSocialInvite('student'), '');
+  await api.startSocialSignIn('google', invite);
+  await api.startSocialSignIn('google');
+  await api.finishSocialSignIn('new-attempt');
+  assert.equal(await api.getSocialInvite('student'), '');
+});
+
+test('invalid invites, rejected exchanges and invalid provider URLs fail without navigation', async () => {
+  const { api, browser, auth } = harness();
+  await assert.rejects(api.startSocialSignIn('google', 'wrong'), /invite code/);
+  await assert.rejects(api.attachSocialInvite('wrong'), /invite code/);
+  for (const url of ['https://another.invalid/auth/v1/authorize', endpoint + '/auth/v1/authorize?code_challenge_method=plain&code_challenge=test']) {
+    auth.signInWithOAuth = async () => ({ data: { url } });
+    await assert.rejects(api.startSocialSignIn('google'), /secure sign-in/);
+  }
+  auth.exchangeCodeForSession = async () => ({ error: true, data: {} });
+  await assert.rejects(api.finishSocialSignIn('expired'), /expired/);
+  assert.deepEqual(browser, []);
+});

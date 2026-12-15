@@ -1,6 +1,32 @@
 # Deploying main to Preview
 
-GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the three Edge Functions and checks the Auth and email callback endpoints. Open **Actions → Deploy Preview → Summary** for the install link and commit.
+Before changing recovery emails or the Expo Hosting `account` alias, follow the [password recovery rollout and rollback guide](password-recovery-rollout.md). Publish and verify the code-entry page first.
+
+GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the four Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
+
+## SFU verification before promotion
+
+1. Open [Resend domains](https://resend.com/domains). Confirm that `auth.joinclu.app` is verified for sending. In [API keys](https://resend.com/api-keys), use a sending key authorized for `verification@auth.joinclu.app`. Restrict a new key to the sending domain. A working key needs no rotation.
+2. In [Clu Preview → Edge Functions → Secrets](https://supabase.com/dashboard/project/udbijakeasbvoycjyghe/functions/secrets), set `RESEND_API_KEY` if absent. Keep it server-side. Auth SMTP, Expo variables and the Android app do not configure this worker.
+3. Use the reviewed database procedure below. Apply the reviewed migrations through `20261214091006_protect_sfu_delivery_capacity.sql` before deploying the matching `sfu-verification` worker. The worker requires the service-only RPCs `reserve_sfu_verification`, `note_sfu_rejection` and `record_sfu_delivery`. Keep these changes together during rollout. The new profile sharing control also requires the explicit-sharing migration. Coordinate the client update with that rollout. Older clients can save other edits and hide an eligible profile, but only an updated client can turn sharing on.
+4. With the tested checkout and the three Preview public variables in a private local terminal, run `node scripts/release/preview-sfu.cjs enroll` after the functions deploy. Use a dedicated, confirmed personal-email Preview login with no SFU membership, and an unclaimed SFU mailbox you control. This sends one real email. Enter the latest code from the SFU inbox within ten minutes. The command checks the status RPC before and after the claim. This first run grants normal eligibility and points, so use test accounts without referrals. Confirm the badge and single welcome credit in Clu.
+5. For later checks run `node scripts/release/preview-sfu.cjs repeat` with a **second**, unverified test login and the **same** SFU mailbox. It verifies delivery and requires a conflict only after proof. The second login must stay unverified. Never ask a student for a password or code.
+6. Copy only the resulting `CLU_PREVIEW_SFU_CHECK` value into **Settings → Environments → preview → Environment variables** on GitHub. For a browser release set the same shell variable locally. This operator attestation expires in 24 hours and changes with the verification worker or SQL sources. Keep write access restricted to release maintainers. Invalidate it when changing provider credentials or settings and repeat the check.
+7. Both release paths probe the hosted status and confirmation RPCs and the worker configuration. A missing or stale check stops publication. If the first release stops after deploying the backend, complete the check on the deployed revision and re-run the failed job on that workflow run to reuse its APK receipt. Confirm the release SHA still matches main. If mail fails, inspect delivery in Resend and the SFU inbox before retrying. Keep the previous pilot and install link until the check passes.
+
+### SFU delivery limits
+
+Clu allows one attempt per minute and five per hour per login across addresses. Each login can use two of a mailbox’s five ordinary deliveries per hour. Plus tags count toward the same mailbox. A rejected send or an interrupted delivery retry counts toward the login’s attempt limit.
+
+Clu saves the challenge and charges the mailbox before contacting Resend. Once a definite rejection is recorded, the slot is free. If cleanup stops, the next verification or send restores the last usable code with its original expiry and remaining guesses, even across multiple pending replacements. A timeout from the email provider leaves the charge in place because the email may have arrived. If it arrives, choose **I already have a code**.
+
+**If both receipt writes fail.** If Resend rejects a send and neither `note_sfu_rejection` nor any `record_sfu_delivery` retry commits, the request stays pending. Cleanup has no recorded rejection to act on. The mailbox slot can remain charged for up to an hour, and the previous unexpired code can still work while the replacement is pending.
+
+After the one-minute cooldown, retry from the same account using the exact address, including any plus tag. While more than a minute remains on the pending code, the worker reuses the same Resend idempotency key and message without spending another mailbox slot or extending the deadline. This works even if the Inbox key has since expired or another address has a newer pending request. A rejection of the retry alone cannot establish what happened to the original send.
+
+Once an ordinary limit for that mailbox is reached, Clu can ask for the **Inbox key** in the footer of a verification email received in the last hour. It permits one extra delivery per mailbox per hour. If an ordinary slot opens while the student is entering the key, Clu uses that slot even if the key has expired. The owner still has to enter the new 10-character code on the requesting account. Never collect keys or codes in support tickets or logs. If the only messages predate the update, wait for the old one-hour window to clear. For the release check, wait for normal capacity if the fixture is throttled.
+
+See [private support procedures for existing accounts and conversations](preview-recovery-cases.md).
 
 ## Browser pilot
 
@@ -17,7 +43,7 @@ Open the [Clu web pilot](https://clu--pilot.expo.app) in Safari or another brows
 
 Use the same three public Preview environment variables as Android. Run
 `npm run web:pilot` to export the site and check the compiled backend and route
-manifest. Publish it with `eas deploy --export-dir .expo/clu-web-pilot --environment preview --alias pilot`.
+manifest. Use `npm run web:publish-pilot` to export, run the hosted checks and publish to the pilot alias after the [SFU delivery check](#sfu-verification-before-promotion).
 The `pilot` alias is independent of both the Android workflow and the `account`
 alias used in password-recovery emails.
 
@@ -69,7 +95,7 @@ To verify CD with an already signed APK, update `.github/preview-apk.json` in a 
 ## What gets released
 
 - Preview is pinned to `udbijakeasbvoycjyghe`. A dry run checks the migration history in an isolated work directory before requesting an APK. The deployment skips seed data and role imports. Ten historical retention and signup-policy migrations have separate rollout checkpoints. Their exact filenames are listed in [preview.cjs](../scripts/release/preview.cjs). Review the rollout and dry run before changing that list.
-- Functions are `account-deletion`, `android-push` and `email-verified`, using the JWT settings in `supabase/config.toml`. Existing schedules, dashboard Auth configuration, worker secrets and the separately hosted password-reset page have their own rollout procedures.
+- Functions are `account-deletion`, `android-push`, `email-verified` and `sfu-verification`, using the JWT settings in `supabase/config.toml`. Existing schedules, dashboard Auth configuration, worker secrets and the separately hosted password-reset page have their own rollout procedures.
 - If the run fails partway through, fix the cause and rerun the failed jobs while that commit is still current. Migration history preserves completed migrations. The APK step resumes the build ID saved by this workflow run. A missing receipt or an expired, failed, or canceled build requires a new submission. Functions can be deployed again. The install link is published in the run summary after the checks pass.
 
-Run the offline release checks with `node --test scripts/release/preview.test.cjs`. For the provider setup, see [Expo builds on CI](https://docs.expo.dev/build/building-on-ci/) and [Supabase deployment environments](https://supabase.com/docs/guides/deployment/managing-environments).
+Run the offline release checks with `node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs`. For the provider setup, see [Expo builds on CI](https://docs.expo.dev/build/building-on-ci/) and [Supabase deployment environments](https://supabase.com/docs/guides/deployment/managing-environments).

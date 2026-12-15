@@ -94,7 +94,7 @@ async function main() {
     pass('competing owner decisions finalize once; existing app APIs expose the result, corrected standing and one private bell notice');
   } finally {
     if(fixtures.length) {
-      const emails=fixtures.map(({email})=>{assert.match(email,/^journey-[0-9a-f-]{36}@test\.local$/);return `'${email}'`;}).join(',');
+      const emails=fixtures.map(({email})=>{assert.match(email,/^journey-[0-9a-f-]{36}@sfu\.ca$/);return `'${email}'`;}).join(',');
       sql(`begin;
         create temporary table recovery_users on commit drop as select id from auth.users where email in (${emails});
         create temporary table recovery_reports on commit drop as select id from safety_private.reports where reporter_id in(select id from recovery_users) or reported_profile_id in(select id from recovery_users);

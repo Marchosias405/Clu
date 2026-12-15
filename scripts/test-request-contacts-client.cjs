@@ -26,6 +26,22 @@ function client(data = row()) {
     data, error: null, calls: [], onRpc: null, onExecute: null };
   const supabase = {
     auth: { getSession: async () => { state.sessionCalls++; return { data: { session: state.session }, error: null }; } },
+    from(table) {
+      const query = [table];
+      state.calls.push(query);
+      return {
+        select(column) { query.push(column); return this; },
+        eq(column, value) { query.push(column, value); return this; },
+        order(column, options) { query.push(column, options.ascending); return this; },
+        limit(value) { query.push(value); return this; },
+        maybeSingle() { query.push('single'); return this; },
+        async setHeader(...args) {
+          query.push(...args);
+          if (state.onRead) return state.onRead(table);
+          return { data: state[table] ?? null, error: null };
+        },
+      };
+    },
     rpc: (name, args) => {
       state.calls.push([name, plain(args)]);
       if (state.onRpc) state.onRpc(state);
@@ -60,6 +76,47 @@ function client(data = row()) {
     const { api } = client(row({ major: null, year_of_study: null, campus_display_name: null }));
     const result = await api.loadRequestContact(A, R, B);
     assert.equal(result.major, null); assert.equal(result.yearOfStudy, null); assert.equal(result.campusDisplayName, null);
+  });
+  await test('DM contact resolution bounds and authenticates each lookup, then checks one exact poster or helper context', async () => {
+    for (const poster of [true, false]) {
+      const { api, state } = client();
+      if (poster) state.requests = { id: R };
+      else state.request_offers = { request_id: R };
+      const profile = await api.loadRequestChatContact(A, B);
+      assert.equal(profile.displayName, 'Student');
+      assert.equal(profile.yearOfStudy, 2);
+      const options = ['created_at', false, 1, 'single', 'Authorization', 'Bearer original-token'];
+      assert.deepEqual(state.calls, [
+        ['requests', 'id', 'owner_id', B, ...options],
+        ...(poster ? [] : [['request_offers', 'request_id', 'offering_user_id', B, ...options]]),
+        ['get_request_contact', { p_request_id: R, p_other_profile_id: B }],
+        ['Authorization', 'Bearer original-token'],
+      ]);
+    }
+  });
+  await test('a missing or recently expired request never falls through to an unrestricted profile lookup', async () => {
+    const { api, state } = client();
+    assert.equal(await api.loadRequestChatContact(A, B), null);
+    assert.deepEqual(state.calls.map(call => call[0]), ['requests', 'request_offers']);
+    state.requests = { id: R }; state.error = { code: '42501' };
+    assert.equal(await api.loadRequestChatContact(A, B), null);
+    state.error = { code: '50000' };
+    await assert.rejects(api.loadRequestChatContact(A, B), codeIs('CONTACT_UNAVAILABLE'));
+  });
+  await test('DM contact resolution rejects self, account switches, invalid rows and lookup failures', async () => {
+    const { api, state } = client();
+    await assert.rejects(api.loadRequestChatContact(A, A), codeIs('INVALID_INPUT'));
+    assert.equal(state.calls.length, 0);
+    state.onRead = () => ({ data: { id: 'invalid' } });
+    await assert.rejects(api.loadRequestChatContact(A, B), codeIs('CONTACT_UNAVAILABLE'));
+    state.onRead = () => { throw Error('private diagnostic'); };
+    await assert.rejects(api.loadRequestChatContact(A, B), codeIs('CONTACT_UNAVAILABLE'));
+    state.onRead = () => {
+      state.session = { user: { id: C }, access_token: 'new-account-token' };
+      return { data: { id: R } };
+    };
+    await assert.rejects(api.loadRequestChatContact(A, B), codeIs('ACCOUNT_CHANGED'));
+    assert.ok(state.calls.every(call => call[0] === 'requests'));
   });
   await test('request conversation creation returns only a validated conversation UUID', async () => {
     const { api, state } = client(M.toUpperCase());

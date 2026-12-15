@@ -6,12 +6,22 @@
   // fetching, rendering account data, or allowing the user to navigate elsewhere.
   let fragment = new URLSearchParams(location.hash.slice(1));
   let token = fragment.get("access_token");
+  let recoveryHash = fragment.get("recovery_hash");
   const isRecovery = fragment.get("type") === "recovery";
-  const invalidLink = fragment.has("error") || new URLSearchParams(location.search).has("error");
+  const invalidLink = [fragment, new URLSearchParams(location.search)].some(params =>
+    params.has("error") || params.has("error_code") || params.has("error_description")
+  ) || (fragment.has("recovery_hash") && (!recoveryHash || fragment.has("access_token")))
+    || (fragment.has("access_token") && !token) || (isRecovery && !token && !recoveryHash);
   fragment = null; // Do not retain or store the recovery refresh token.
   history.replaceState(null, "", location.pathname);
   const form = document.getElementById("form");
+  const verifyForm = document.getElementById("verify-form");
+  const codeFields = document.getElementById("code-fields");
+  const email = document.getElementById("email");
+  const resetCode = document.getElementById("reset-code");
+  const startReset = document.getElementById("start-reset");
   const status = document.getElementById("status");
+  const resetAlert = document.getElementById("reset-alert");
   const error = document.getElementById("error");
   const password = document.getElementById("password");
   const confirm = document.getElementById("confirm");
@@ -21,12 +31,25 @@
   let busy = false;
   let passwordSaved = false;
   let signingOut = false;
-  function unavailable() {
+  let pageActive = true;
+  function showCodeEntry() {
     token = null;
+    recoveryHash = null;
     form.hidden = true;
     retrySignOut.hidden = true;
     password.value = confirm.value = "";
-    status.textContent = "This reset link has expired or was already used. In Clu, choose Forgot password to request a new one.";
+    resetCode.value = error.textContent = "";
+    verifyForm.hidden = codeFields.hidden = false;
+    email.disabled = resetCode.disabled = false;
+    startReset.textContent = "Verify code";
+    status.textContent = "Enter your Clu email and the code from your latest reset email. Codes expire and can only be used once.";
+  }
+  function unavailable(kind = "link") {
+    showCodeEntry();
+    resetAlert.textContent = `This reset ${kind} is invalid, expired, or already used. Choose “Forgot password” in Clu to request a new code.`;
+    resetAlert.hidden = false;
+    resetAlert.focus();
+    resetAlert.scrollIntoView({ block: "nearest" });
   }
   async function auth(path, options = {}) {
     return fetch(`${config.url}/auth/v1/${path}`, {
@@ -64,12 +87,67 @@
     }
   }
   retrySignOut.addEventListener("click", finishSignOut);
-  window.addEventListener("pagehide", () => {
-    token = null;
-    password.value = confirm.value = "";
-    form.hidden = retrySignOut.hidden = true;
+  function showPasswordForm() {
+    verifyForm.hidden = true;
+    email.value = resetCode.value = "";
+    status.textContent = "Choose a new password for your account.";
+    form.hidden = false;
+  }
+  // Email gateways may visit links automatically. Redeem only after the reader continues.
+  verifyForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!pageActive || verifyForm.hidden || startReset.disabled) return;
+    const proof = recoveryHash ? { token_hash: recoveryHash } : { email: email.value.trim().toLowerCase(), token: resetCode.value.trim() };
+    startReset.disabled = true;
+    resetAlert.hidden = true;
+    status.textContent = "Checking your password reset request…";
+    try {
+      const response = await fetch(`${config.url}/auth/v1/verify`, {
+        method: "POST", headers: { apikey: config.key, "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "recovery", ...proof }),
+        credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+        redirect: "error", signal: AbortSignal.timeout(20000),
+      });
+      if (!pageActive) return;
+      if (response.status === 429) {
+        status.textContent = "Too many attempts. Wait a minute, then continue.";
+        return;
+      }
+      if (response.status >= 500) throw new Error("Verification unavailable");
+      if (!response.ok) {
+        const reason = await response.json().catch(() => ({}));
+        if (!pageActive) return;
+        if (reason.code === "otp_expired" || reason.error_code === "otp_expired"
+            || [400, 401, 403, 422].includes(response.status)) {
+          unavailable(recoveryHash ? "link" : "code");
+          return;
+        }
+        throw new Error("Verification unavailable");
+      }
+      const session = await response.json();
+      if (!pageActive) return;
+      if (typeof session.access_token !== "string" || !session.access_token) throw new Error("Missing reset session");
+      token = session.access_token;
+      recoveryHash = null;
+      showPasswordForm();
+      password.focus();
+    } catch {
+      if (pageActive) status.textContent = "We couldn’t confirm your reset request. Check your connection and try again.";
+    } finally {
+      startReset.disabled = false;
+    }
   });
-  window.addEventListener("pageshow", event => { if (event.persisted) unavailable(); });
+  window.addEventListener("pagehide", () => {
+    pageActive = false;
+    token = null;
+    recoveryHash = null;
+    password.value = confirm.value = "";
+    email.value = resetCode.value = "";
+    form.hidden = retrySignOut.hidden = verifyForm.hidden = true;
+  });
+  window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+  // Some mail apps reuse the open reset tab; a new fragment alone does not reload the page.
+  window.addEventListener("hashchange", () => { if (location.hash) location.reload(); });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (busy || !token || passwordSaved || form.hidden) return;
@@ -111,12 +189,20 @@
       submit.textContent = "Save new password";
     }
   });
-  if (!token || !isRecovery || invalidLink || window.top !== window.self) { unavailable(); return; }
+  if (window.top !== window.self) { status.textContent = "Open the reset page in your browser."; return; }
+  if (invalidLink) { unavailable(); return; }
+  if (recoveryHash && /^[A-Za-z0-9_-]{16,256}$/.test(recoveryHash) && !token) {
+    status.textContent = "Continue when you’re ready to choose a new password.";
+    verifyForm.hidden = false;
+    return;
+  }
+  if (!token && !recoveryHash) { showCodeEntry(); return; }
+  if (!token || !isRecovery) { unavailable(); return; }
   auth("user").then(response => {
     if (!token) return;
+    if (response.status === 429 || response.status >= 500) throw new Error("Verification unavailable");
     if (!response.ok) { unavailable(); return; }
-    status.textContent = "Choose a new password for your account.";
-    form.hidden = false;
+    showPasswordForm();
   }).catch(() => {
     token = null;
     status.textContent = "Could not check your reset link. Check your connection, then open the email link again. If it was already used, request a new one in the app.";

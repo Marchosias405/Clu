@@ -112,6 +112,7 @@ test('direct inbox presentation preserves familiar labels and searchable content
     preview: 'Study plan for Friday',
     searchText: 'taylor student direct message study plan for friday',
     avatarKind: 'person',
+    hasProfileAction: false,
     isReadOnly: false,
   });
   assert.equal(production.conversationMatchesSearch(direct(), ' TAYLOR '), true);
@@ -140,6 +141,7 @@ test('group inbox presentation includes title, course, member count and group se
   assert.equal(item.title, 'CMPT 125 Study Crew');
   assert.equal(item.subtitle, 'CMPT 125\n4 members');
   assert.equal(item.avatarKind, 'group');
+  assert.equal(item.hasProfileAction, false);
   assert.equal(item.isReadOnly, false);
   assert.equal(production.conversationMatchesSearch(group(), 'study crew'), true);
   assert.equal(production.conversationMatchesSearch(group(), 'CMPT 125'), true);

@@ -29,7 +29,17 @@
       "favicon": "./src/assets/images/favicon.png"
     },
     "plugins": [
-      "expo-router",
+      [
+        "expo-router",
+        {
+          "headers": {
+            "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff"
+          }
+        }
+      ],
       "expo-secure-store",
       ["expo-notifications", { "icon": "./src/assets/images/notification-icon.png", "color": "#B50921" }],
       [

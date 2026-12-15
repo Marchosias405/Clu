@@ -28,6 +28,8 @@ export type DirectConversationSummary = ConversationSummaryBase & {
   interaction_blocked?: boolean;
   other_profile_deleted?: boolean;
   can_open_peer_profile?: boolean;
+  /** Set by the server when a request contact or assignment links this pair. */
+  is_request_chat?: boolean;
   blocked_by_me?: boolean;
 };
 

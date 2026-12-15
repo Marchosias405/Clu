@@ -1,4 +1,5 @@
 import ProfileRegion from "@/components/ProfileRegion";
+import { SfuVerificationBadge } from "@/components/SfuVerificationBadge";
 import { LoadingSkeleton } from '@/components/LoadingState';
 import { useDirectAdmin } from '../../lib/useDirectAdmin';
 import { Ionicons } from "@expo/vector-icons";
@@ -24,6 +25,7 @@ import { actionButton, actionButtonText } from "../../constants/actionStyles";
 
 import { useProfile } from "@/context/ProfileContext";
 import { useAuth } from "@/context/AuthContext";
+import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { startDirectConversation } from "@/lib/messages";
 import { getProfileAvatarSignedUrl } from "@/lib/avatars";
 import {
@@ -88,13 +90,17 @@ export default function StudentProfileScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { user } = useAuth();
   const { profile } = useProfile();
+  const { isVerified, status } = useSfuVerification();
   const routeId = typeof id === "string" ? id : "";
   const canReadProfile = !!user && (routeId.toLowerCase() === user.id.toLowerCase()
-    || (profile?.id === user.id && profile.isDiscoverable === true));
-  return <StudentProfileContent key={`${user?.id}:${routeId}:${canReadProfile}`} routeId={routeId} viewerId={user?.id} canReadProfile={canReadProfile} />;
+    || (isVerified && profile?.id === user.id && profile.isDiscoverable === true));
+  return <StudentProfileContent key={`${user?.id}:${routeId}:${canReadProfile}`} routeId={routeId} viewerId={user?.id} canReadProfile={canReadProfile} verificationStatus={status} />;
 }
 
-function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId: string; viewerId?: string; canReadProfile: boolean }) {
+function StudentProfileContent({ routeId, viewerId, canReadProfile, verificationStatus }: {
+  routeId: string; viewerId?: string; canReadProfile: boolean;
+  verificationStatus: ReturnType<typeof useSfuVerification>["status"];
+}) {
   const router = useRouter();
   const { profile: currentProfile } = useProfile();
   const admin = useDirectAdmin(viewerId ?? '');
@@ -294,15 +300,16 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
     </ScreenHeader>
   );
 
-  const renderBlockControl = () => viewerId && isUuidRoute && !isLegacyStudent
+  const renderBlockControl = () => canReadProfile && viewerId && isUuidRoute && !isLegacyStudent
     && routeId.toLowerCase() !== viewerId.toLowerCase() && !!viewerProfile?.onboardingCompletedAt ? (
       <BlockStudentControl key="student-block" userId={viewerId} profileId={routeId}
-        displayName={canReadProfile && !isLoadingRealStudent && !blockState?.interaction_blocked
+        existingBlockOnly={!realStudent || !!blockState?.interaction_blocked}
+        displayName={!blockState?.interaction_blocked
           ? realStudent?.profile.displayName ?? undefined : undefined}
         onState={updateBlockState} onChanged={() => { void loadRealStudent(); }} />
     ) : null;
 
-  const renderReportControl = () => viewerId && isUuidRoute && !isLegacyStudent
+  const renderReportControl = () => canReadProfile && viewerId && isUuidRoute && !isLegacyStudent
     && routeId.toLowerCase() !== viewerId.toLowerCase() && !!viewerProfile?.onboardingCompletedAt ? (
       <Pressable accessibilityRole="button" accessibilityLabel="Report student" style={styles.reportButton}
         onPress={() => {
@@ -311,14 +318,13 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
         }}><Text style={styles.reportButtonText}>Report student</Text></Pressable>
     ) : null;
 
-  if (isLoadingRealStudent) {
+  if (isLoadingRealStudent || (viewerId && isUuidRoute && !canReadProfile && verificationStatus === "loading")) {
     return (
       <View style={styles.safeArea}>
         {renderHeader()}
 
         <ScrollView nativeID="clu-profile-scroll-state" contentContainerStyle={styles.scrollContent}>
           <LoadingSkeleton variant="profile" label="Loading student profile" />
-          {renderBlockControl()}
         </ScrollView>
       </View>
     );
@@ -355,7 +361,6 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
               Retry
             </Text>
           </Pressable>
-          {renderBlockControl()}
         </ScrollView>
       </View>
     );
@@ -365,6 +370,8 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
     !canReadProfile || (!legacyStudent &&
     (!isUuidRoute || !realStudent || blockState?.interaction_blocked))
   ) {
+    const needsVerification = !!viewerId && isUuidRoute && !canReadProfile
+      && (verificationStatus === "unverified" || verificationStatus === "error");
     return (
       <View style={styles.safeArea}>
         {renderHeader()}
@@ -377,18 +384,22 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
           />
 
           <Text style={styles.notFoundTitle}>
-            {viewerProfile?.isDiscoverable === false && !canReadProfile ? "Your profile is hidden" : "Student not found"}
+            {needsVerification ? "Classmate preview" : viewerProfile?.isDiscoverable === false && !canReadProfile ? "Your profile is hidden" : "Student not found"}
           </Text>
 
           <Text style={styles.notFoundText}>
-            {viewerProfile?.isDiscoverable === false && !canReadProfile
+            {needsVerification ? "Verify an SFU email and share your profile to see full classmate profiles."
+              : viewerProfile?.isDiscoverable === false && !canReadProfile
               ? "You can see classmates’ interests, majors and years in your course roster."
               : "This student profile is unavailable."}
           </Text>
 
+          {needsVerification && <Pressable accessibilityRole="button" style={styles.reportButton} onPress={() => router.push("/profile/verify-sfu")}>
+            <Text style={styles.reportButtonText}>Check SFU verification</Text>
+          </Pressable>}
           <Pressable
             accessibilityRole="button"
-            style={styles.backToClassmatesButton}
+            style={[styles.backToClassmatesButton, styles.fullWidthButton]}
             onPress={handleBack}
           >
             <Text style={styles.backToClassmatesText}>
@@ -396,7 +407,7 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
             </Text>
           </Pressable>
           {renderBlockControl()}
-          {renderReportControl()}
+          {blockState?.interaction_blocked && renderReportControl()}
           {admin.allowed && viewerId && isUuidRoute && !isLegacyStudent && routeId !== viewerId && <Pressable accessibilityRole="button" style={styles.reportButton}
             onPress={() => { if (focused.current && foreground.current) admin.open('student', routeId); }}><Text style={styles.reportButtonText}>Admin actions</Text></Pressable>}
         </ScrollView>
@@ -489,6 +500,9 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile }: { routeId:
             <Text style={styles.studentName}>
               {name}
             </Text>
+            {!isMock && typeof realStudent?.profile.isSfuVerified === "boolean" && (
+              <SfuVerificationBadge verified={realStudent.profile.isSfuVerified} />
+            )}
 
             <Text style={styles.studentMeta}>
               {major}, {year}
@@ -1049,6 +1063,11 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 10,
     backgroundColor: COLORS.primary,
+  },
+
+  fullWidthButton: {
+    alignSelf: "stretch",
+    alignItems: "center",
   },
 
   backToClassmatesText: {

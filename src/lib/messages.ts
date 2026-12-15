@@ -57,6 +57,8 @@ function timestampMicros(value: string): bigint {
 function safeError(error: unknown): MessagingError {
   if (error instanceof MessagingError) return error;
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+  if (code === '42501' && error && typeof error === 'object' && 'message' in error
+    && error.message === 'Verify your SFU email to message classmates.') return new MessagingError(code, error.message);
   if (code === '42501') return new MessagingError(code, 'This conversation is unavailable to your account. Refresh or sign in again.');
   if (code === '22023') return new MessagingError(code, 'This conversation or message is unavailable or has changed. Refresh before continuing.');
   if (code === '23505') return new MessagingError(code, 'This message ID was already used. Refresh to check the original message before sending again.');
@@ -81,7 +83,7 @@ async function messagingSession(expectedUserId: string) {
   }
 }
 
-async function call(userId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
+async function call(userId: string, name: string, args: Record<string, unknown>, legacyName?: string): Promise<unknown> {
   const expectedUserId = uuid(userId, 'account');
   const session = await messagingSession(expectedUserId);
   // Capture the credential before awaiting the RPC so an account switch cannot change its actor.
@@ -96,6 +98,10 @@ async function call(userId: string, name: string, args: Record<string, unknown>)
   // Check identity on both success and failure; neither stale data nor stale errors belong to a new account.
   await messagingSession(expectedUserId);
   if (!response) throw safeError(failure);
+  if (legacyName && response.error && typeof response.error === 'object'
+    && 'code' in response.error && response.error.code === 'PGRST202') {
+    return call(userId, legacyName, args);
+  }
   if (response.error) throw safeError(response.error);
   return response.data;
 }
@@ -143,13 +149,14 @@ function summary(value: unknown, userId: string): ConversationSummary {
   if (row.type === 'direct') {
     const otherId = uuid(row.other_profile_id, 'profile');
     if (otherId === userId.toLowerCase()) throw new Error();
-    for (const field of ['interaction_blocked', 'blocked_by_me', 'other_profile_deleted', 'can_open_peer_profile']) {
+    for (const field of ['interaction_blocked', 'blocked_by_me', 'other_profile_deleted', 'can_open_peer_profile', 'is_request_chat']) {
       if (row[field] !== undefined && typeof row[field] !== 'boolean') throw new Error();
     }
     if (row.blocked_by_me === true && row.interaction_blocked !== true) throw new Error();
     return {
       ...base, type: 'direct', other_profile_id: otherId,
       other_display_name: nullableText(row.other_display_name),
+      ...(typeof row.is_request_chat === 'boolean' ? { is_request_chat: row.is_request_chat } : {}),
       ...(typeof row.can_open_peer_profile === 'boolean' ? { can_open_peer_profile: row.can_open_peer_profile } : {}),
       ...(row.other_profile_deleted !== undefined ? { other_profile_deleted: row.other_profile_deleted as boolean } : {}),
       ...(row.interaction_blocked !== undefined ? { interaction_blocked: row.interaction_blocked as boolean } : {}),
@@ -253,11 +260,12 @@ export async function loadConversationPage(userId: string, options: {
   const before = options.before
     ? { activityAt: timestamp(options.before.activityAt), id: uuid(options.before.id, 'conversation') }
     : null;
-  const data = await call(userId, 'get_my_conversations', {
+  // While the new RPC is rolling out, legacy inbox rows can still open chats.
+  const data = await call(userId, 'get_my_conversation_summaries', {
     p_limit: limit,
     p_before_activity_at: before?.activityAt ?? null,
     p_before_id: before?.id ?? null,
-  });
+  }, 'get_my_conversations');
   return conversationPage(data, userId, limit, before);
 }
 

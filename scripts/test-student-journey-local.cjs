@@ -50,7 +50,11 @@ async function student(config, credentials, displayName) {
   await api.profiles.replaceProfileSocialLinks(id, {
     linkedinValue: null, linkedinVisible: false, instagramValue: null, instagramVisible: false,
   });
-  const profile = await api.profiles.updateProfile(id, { displayName, isDiscoverable: true });
+  const visibility = await api.profiles.getOwnProfileVisibility(id);
+  const profile = await api.profiles.updateProfile(id, {
+    displayName, isDiscoverable: true, shareForFourHours: visibility.revision,
+  });
+  assert.equal(profile.isDiscoverable, true);
   assert.ok(profile.onboardingCompletedAt);
   assert.equal((await api.points.readWallet(id)).available, 100);
   return { id, displayName, api, client };
@@ -93,6 +97,8 @@ async function run() {
     const feed = await helper.api.requests.loadRequests('STUDY HELP', null, 0);
     assert.ok(feed.items.some(row => row.id === requestId && row.ownerId === poster.id));
     const details = await helper.api.requests.loadRequest(requestId);
+    assert.equal((await helper.api.requestContacts.loadRequestChatContact(helper.id, poster.id)).displayName, poster.displayName);
+    assert.equal(await poster.api.requestContacts.loadRequestChatContact(poster.id, helper.id), null);
     const offer = await helper.api.offers.submitOffer(helper.id, details.id, 'I can help.', details.offerRound, details.points);
     const offered = await poster.api.offers.loadOfferPage(poster.id, requestId);
     assert.ok(offered.items.some(row => row.id === offer && row.offering_user_id === helper.id && row.status === 'pending'));
@@ -105,6 +111,7 @@ async function run() {
     console.log('PASS the helper finds the request, offers help and receives the assignment');
 
     const conversation = await helper.api.requestContacts.startRequestContactConversation(helper.id, requestId, poster.id);
+    assert.equal((await poster.api.requestContacts.loadRequestChatContact(poster.id, helper.id)).displayName, helper.displayName);
     assert.equal(await poster.api.messages.startDirectConversation(poster.id, helper.id), conversation);
     const sent = await helper.api.messages.sendMessage(helper.id, {
       conversationId: conversation, clientMessageId: randomUUID(), body: 'See you at the library',
@@ -125,6 +132,7 @@ async function run() {
 
     await poster.api.points.completeRequest(poster.id, requestId, details.offerRound);
     assert.equal((await helper.api.requests.loadRequest(requestId)).status, 'completed');
+    assert.equal((await helper.api.requestContacts.loadRequestChatContact(helper.id, poster.id)).displayName, poster.displayName);
     assert.equal((await poster.api.points.readWallet(poster.id)).available, 90);
     assert.equal((await helper.api.points.readWallet(helper.id)).available, 110);
     const completed = (await helper.api.notifications.loadNotificationPage(helper.id)).items

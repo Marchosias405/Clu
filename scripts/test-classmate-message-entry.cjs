@@ -77,6 +77,7 @@ function harness(initial = {}) {
   const AppState = { currentState: 'active', addEventListener: (_event, listener) => { events.add(listener); return { remove: () => events.delete(listener) }; } };
   const modules = {
     '@/components/CoursePage': { default: 'View', __esModule: true },
+    '@/components/SfuVerificationBadge': { SfuVerificationBadge: 'SfuVerificationBadge' },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     react,
     'react-native': { AppState, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text',
@@ -85,6 +86,7 @@ function harness(initial = {}) {
       useLocalSearchParams: () => ({ courseId: routeId }) },
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
+    '@/context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: state.isVerified !== false, status: state.isVerified === false ? 'unverified' : 'verified' }) },
     '@/context/ProfileContext': { useProfile: () => ({ profile: userId ? { id: state.profileId ?? userId, isDiscoverable: state.isDiscoverable,
       onboardingCompletedAt: state.completedProfile ? '2026-01-01T00:00:00Z' : null } : null }) },
     '@/lib/messages': { startDirectConversation: (...args) => { const operation = deferred(); opens.push({ args, ...operation }); return operation.promise; } },
@@ -133,20 +135,39 @@ function harness(initial = {}) {
 let checks = 0;
 const pass = name => { checks++; console.log('PASS ' + name); };
 (async () => {
-  for (const [isDiscoverable, canViewProfile] of [[false, true], [true, false]]) {
-    const app = harness({ isDiscoverable, rows: [classmate(B, { canViewProfile, avatarPath: 'private/face.jpg' })] });
+  {
+    const app = harness({ rows: [classmate(B, { isSfuVerified: true }), classmate(C, { isSfuVerified: false }), classmate(A)] });
+    await app.settle();
+    const badges = app.allNodes().filter(node => node.type === 'SfuVerificationBadge');
+    assert.deepEqual(badges.map(node => node.props.verified), [true, false]);
+    assert.ok(badges.every(node => node.props.compact));
+    app.press('View Profile');
+    assert.equal(app.navigation[0].pathname, '/students/[id]');
+    pass('Identified classmates display their own verification status and unknown status has no badge');
+  }
+  for (const [isDiscoverable, canViewProfile, isVerified] of [[false, true, true], [true, false, true], [true, true, false]]) {
+    const app = harness({ isDiscoverable, isVerified, rows: [classmate(B, { canViewProfile, isSfuVerified: true, avatarPath: 'private/face.jpg' })] });
     await app.settle();
     for (const field of ['Computing', '2nd year', 'Music', 'Astronomy']) assert.ok(app.content().includes(field), field);
     assert.doesNotMatch(app.content(), /Student b|View Profile|Burnaby/);
     assert.equal(app.allNodes().some(node => node.props.accessibilityLabel?.includes('Student b')), false);
     assert.equal(app.calls.some(call => call[0] === 'avatar'), false);
     assert.equal(app.allNodes().some(node => node.type === 'Image'), false);
-    assert.equal(app.button('Message').props.accessibilityLabel, 'Message classmate');
-    assert.ok(app.button('Safety options'));
-    app.press('Message');
-    assert.deepEqual(app.opens[0].args, [A, B]);
+    assert.equal(app.allNodes().some(node => node.type === 'SfuVerificationBadge'), false);
+    assert.doesNotMatch(app.content(), /Safety options|Block student|Report student/i);
+    assert.equal(app.allNodes().some(node => /safety options/i.test(node.props.accessibilityLabel)), false);
+    if (isVerified) {
+      assert.equal(app.button('Message').props.accessibilityLabel, 'Message classmate');
+      app.press('Message');
+      assert.deepEqual(app.opens[0].args, [A, B]);
+    } else {
+      assert.equal(app.allNodes().some(node => node.props.accessibilityLabel === 'Message classmate'), false);
+      app.press('Check SFU verification');
+      assert.equal(app.navigation[0], '/profile/verify-sfu');
+      assert.equal(app.opens.length, 0);
+    }
   }
-  pass('The viewer setting and roster permission independently mask identity and preserve anonymous messaging');
+  pass('A hidden verified classmate can send, and an unverified classmate gets a verification action');
   {
     const app = harness(); app.render();
     assert.equal(app.allNodes().find(node => node.type === 'LoadingSkeleton')?.props.variant, 'people');

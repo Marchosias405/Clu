@@ -14,7 +14,6 @@ function componentSource(name) {
 const source = componentSource('LoadingState');
 const mascotSource = componentSource('CluRaccoonTransition');
 const tabSource = componentSource('TabRaccoon');
-const tabArtSource = componentSource('TabRaccoonArt');
 const phaseSource = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/useVisibleAnimationPhase.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
@@ -48,6 +47,7 @@ function harness(component = 'LoadingSkeleton', props = { variant: 'courses', la
     react: React, 'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' },
     '@expo/vector-icons': { Ionicons: 'Icon' }, '@react-navigation/native': { NavigationContext: 'NavigationContext' },
     '../assets/images/clu-raccoon.png': 'raccoon-image',
+    'expo-image': { Image: 'ExpoImage' },
     '@/lib/motionPreference': { useMotionAllowed: () => allowed },
     'react-native': { AppState: appState, Platform: { OS: options.platform ?? 'android' }, useWindowDimensions: () => ({ width: options.width ?? 390, height: 844 }), Easing: { linear: 'linear' }, StyleSheet: { create: value => value }, Image: 'Image', Text: 'Text', View: 'View',
       Animated: { Value, View: 'AnimatedView', Image: 'AnimatedImage', timing(value, config) { configs.push(config); return { value, config }; },
@@ -58,14 +58,13 @@ function harness(component = 'LoadingSkeleton', props = { variant: 'courses', la
   function evaluate(code) {
     const exports = {};
     vm.runInNewContext(code, { exports, require(name) {
-      if (name.startsWith('../assets/images/tab-raccoons/') && name.endsWith('.png')) return name;
+      if (name.startsWith('../assets/images/tab-raccoons/') && name.endsWith('.webp')) return name;
       assert.ok(name in modules, name); return modules[name];
     } });
     return exports;
   }
   modules['@/components/CluRaccoonTransition'] = evaluate(mascotSource);
   modules['@/lib/useVisibleAnimationPhase'] = evaluate(phaseSource);
-  modules['./TabRaccoonArt'] = evaluate(tabArtSource);
   const exports = component === 'TabRaccoon' ? evaluate(tabSource) : evaluate(source);
   function expand(node) {
     if (!node || typeof node !== 'object') return node;
@@ -103,36 +102,41 @@ test('a skeleton group uses one native nonblocking loop, regardless of row count
 test('each tab keeps its decorative pose when the route loses focus or motion is reduced', () => {
   for (const scene of ['home', 'courses', 'requests', 'messages', 'profile']) {
     const h = harness('TabRaccoon', { scene });
-    const piece = () => h.nodes().find(n => n.type === 'AnimatedImage').props;
-    assert.equal(piece().source, `../assets/images/tab-raccoons/${scene}-moving.png`);
-    assert.equal(h.values[0].initial, 0, 'each loop must restart before the gesture begins');
+    const pose = () => h.nodes().find(n => n.type === 'ExpoImage').props.source;
+    const asset = part => `../assets/images/tab-raccoons/${scene}-${part}.webp`;
+    assert.equal(pose(), asset('loop'));
     assert.equal(h.tree().props['aria-hidden'], true);
     assert.equal(h.tree().props.pointerEvents, 'none');
     assert.equal(h.tree().props.style.position, 'absolute');
     assert.ok(h.tree().props.style.opacity > 0 && h.tree().props.style.opacity < 0.25);
     assert.ok(h.tree().props.style.width > 0 && h.tree().props.style.width <= 390);
-    assert.equal(h.activeLoops(), 1);
-    h.focus(false); assert.equal(h.activeLoops(), 0);
-    h.focus(true); assert.equal(h.activeLoops(), 1);
-    h.reduce(true); assert.equal(h.activeLoops(), 0);
-    assert.equal(piece().source, `../assets/images/tab-raccoons/${scene}-moving.png`); assert.equal(h.values[0].value, 0.5);
+    assert.equal(h.configs.length, 0, 'no JS or native transform loop is needed');
+    h.focus(false); assert.equal(pose(), asset('rest'));
+    h.focus(true); assert.equal(pose(), asset('loop'));
+    h.state('background'); assert.equal(pose(), asset('rest'));
+    h.state('active'); assert.equal(pose(), asset('loop'));
+    h.nativeEvent('blur'); assert.equal(pose(), asset('rest'));
+    h.nativeEvent('focus'); assert.equal(pose(), asset('loop'));
+    h.reduce(true); assert.equal(pose(), asset('rest'));
+    h.focus(false); h.focus(true); assert.equal(pose(), asset('rest'));
     h.close(); assert.equal(h.listeners(), 0);
   }
 });
-test('mascot pieces rotate around their artwork joints on Android and web at different sizes', () => {
-  const joints = { home: [124, 89], courses: [118, 21], requests: [94, 108], messages: [81, 105], profile: [105, 109] };
-  for (const [scene, joint] of Object.entries(joints)) {
-    for (const width of [320, 390]) {
-      for (const platform of ['android', 'web']) {
-        const h = harness('TabRaccoon', { scene }, { width, platform });
-        const size = h.tree().props.style.width;
-        const moving = h.nodes().find(n => n.type === 'AnimatedImage');
-        const { transformOrigin } = Object.assign({}, ...moving.props.style);
-        const expected = joint.map(coordinate => coordinate * size / 160);
-        assert.ok(Array.isArray(transformOrigin), `${scene} uses numeric layout points`);
-        assert.deepEqual(Array.from(transformOrigin), [...expected, 0], `${platform} ${scene} at ${size}`);
-        h.close();
-      }
+test('web and Android display one joined illustration at the responsive canvas size', () => {
+  for (const scene of ['home', 'courses', 'requests', 'messages', 'profile']) {
+    for (const [platform, width] of [['android', 390], ['web', 320], ['web', 1440]]) {
+      const h = harness('TabRaccoon', { scene }, { width, platform, allowed: false });
+      const images = h.nodes().filter(n => n.type === 'ExpoImage');
+      assert.equal(images.length, 1);
+      const size = h.tree().props.style.width;
+      assert.equal(images[0].props.style.width, size);
+      assert.equal(images[0].props.style.height, size);
+      assert.equal(images[0].props.source, images[0].props.placeholder);
+      const read = () => fs.readFileSync(path.resolve(__dirname, '../src/components', h.nodes().find(n => n.type === 'ExpoImage').props.source));
+      assert.equal(read().includes('ANIM'), false, 'reduced motion uses an actual still');
+      h.reduce(false);
+      assert.ok(read().includes('ANMF'), 'visible tab ships with encoded animation frames');
+      h.close();
     }
   }
 });

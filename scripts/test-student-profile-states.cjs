@@ -6,7 +6,7 @@ const VIEWER = 'a0000000-0000-4000-8000-000000000001';
 const STUDENT = 'b0000000-0000-4000-8000-000000000002';
 const OTHER = 'c0000000-0000-4000-8000-000000000003';
 const student = { id: STUDENT, displayName: 'Sam Lee', major: 'Computing', yearOfStudy: 2,
-  onboardingCompletedAt: '2026-09-01', avatarPath: null };
+  onboardingCompletedAt: '2026-09-01', avatarPath: null, isSfuVerified: true };
 
 function deferred() {
   let resolve;
@@ -14,10 +14,11 @@ function deferred() {
   return { promise, resolve };
 }
 
-function screen({ initialUser, initialRoute, privateViewer = false, read = async () => student, interests = async () => [],
+function screen({ initialUser, initialRoute, privateViewer = false, isVerified = true, read = async () => student, interests = async () => [],
   social = async () => ({}), avatar = async () => null } = {}) {
   const reads = [], detailReads = [];
   const app = harness('student', { initialUser, initialRoute, dependencies: {
+    '@/context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified, status: isVerified ? 'verified' : 'unverified' }) },
     ...(privateViewer && { '@/context/ProfileContext': { useProfile: () => ({
       profile: { id: VIEWER, isDiscoverable: false, onboardingCompletedAt: '2026-09-01' },
     }) } }),
@@ -42,6 +43,7 @@ test('a real student displays profile, signed avatar, active and shared interest
     avatar: async () => 'https://example.invalid/signed',
   });
   assert.equal(app.elements().find(node => node.type === 'LoadingSkeleton')?.props.label, 'Loading student profile');
+  assert.equal(app.elements().some(node => node.type === 'BlockStudentControl'), false);
   assert.deepEqual(app.detailReads, []);
   lookup.resolve({ ...student, avatarPath: 'student/avatar.jpg' });
   await app.settle();
@@ -51,6 +53,15 @@ test('a real student displays profile, signed avatar, active and shared interest
   assert.doesNotMatch(app.content(), /Retired|Robotics \(In common\)|LinkedIn/);
   assert.equal(app.images()[0].props.source.uri, 'https://example.invalid/signed');
   assert.equal(app.elements().find(node => node.type === 'RatingSummary').props.profileId, STUDENT);
+  assert.equal(app.elements().find(node => node.type === 'SfuVerificationBadge').props.verified, true);
+  assert.equal(app.elements().find(node => node.type === 'BlockStudentControl').props.existingBlockOnly, false);
+  assert.ok(app.button('Report student'));
+});
+
+test('an unverified classmate displays their own status even when viewed by a verified student', async () => {
+  const app = screen({ read: async () => ({ ...student, isSfuVerified: false }) });
+  await app.settle();
+  assert.equal(app.elements().find(node => node.type === 'SfuVerificationBadge').props.verified, false);
 });
 
 test('missing optional fields and a failed avatar URL keep a usable profile with initials', async () => {
@@ -63,7 +74,7 @@ test('missing optional fields and a failed avatar URL keep a usable profile with
   assert.equal(app.button('Message').props.disabled, false);
 });
 
-test('a hidden viewer can report or block from a student link without reading any profile details', async () => {
+test('a hidden viewer cannot see profile actions from a student link', async () => {
   const app = screen({ privateViewer: true });
   await app.settle();
   assert.deepEqual(app.reads, []);
@@ -72,8 +83,12 @@ test('a hidden viewer can report or block from a student link without reading an
   assert.doesNotMatch(app.content(), /Sam Lee|Computing|Social Profiles/);
   assert.equal(app.images().length, 0);
   assert.equal(app.elements().some(node => node.type === 'RatingSummary'), false);
-  assert.equal(app.elements().find(node => node.type === 'BlockStudentControl').props.displayName, undefined);
-  assert.ok(app.button('Report student'));
+  assert.equal(app.elements().some(node => node.type === 'SfuVerificationBadge'), false);
+  assert.equal(app.elements().some(node => node.type === 'BlockStudentControl'), false);
+  assert.doesNotMatch(app.content(), /Report student/i);
+  const backStyle = Object.assign({}, ...[app.button('Go Back').props.style].flat());
+  assert.equal(backStyle.alignSelf, 'stretch');
+  assert.equal(backStyle.alignItems, 'center');
 });
 
 test('invalid routes, signed-out visits and inaccessible profiles cannot fetch private details or offer a chat', async () => {
@@ -81,10 +96,25 @@ test('invalid routes, signed-out visits and inaccessible profiles cannot fetch p
     const app = screen({ ...options, read: async () => null });
     await app.settle();
     assert.match(app.content(), /Student not found/);
-    assert.doesNotMatch(app.content(), /Message|Social Profiles/);
+    assert.doesNotMatch(app.content(), /Message|Social Profiles|Report student/);
+    assert.equal(app.elements().some(node => node.type === 'BlockStudentControl' && !node.props.existingBlockOnly), false);
     assert.deepEqual(app.reads, expectedReads);
     assert.deepEqual(app.detailReads, []);
   }
+});
+
+test('an unverified viewer sees verification without safety actions on a shared profile link', async () => {
+  const app = screen({ isVerified: false });
+  await app.settle();
+  assert.deepEqual(app.reads, []);
+  assert.deepEqual(app.detailReads, []);
+  assert.match(app.content(), /Classmate preview/);
+  assert.doesNotMatch(app.content(), /Sam Lee|Computing|Social Profiles/);
+  assert.equal(app.images().length, 0);
+  assert.equal(app.elements().some(node => node.type === 'BlockStudentControl'), false);
+  assert.doesNotMatch(app.content(), /Report student/i);
+  app.press('Check SFU verification');
+  assert.deepEqual(app.navigation, ['/profile/verify-sfu']);
 });
 
 test('failed profile and detail reads show safe feedback, and Retry returns the profile', async () => {
@@ -97,7 +127,8 @@ test('failed profile and detail reads show safe feedback, and Retry returns the 
       social: async () => { failIfOffline('social'); return {}; } });
     await app.settle();
     assert.match(app.content(), /Unable to load profile/);
-    assert.doesNotMatch(app.content(), /private backend error|Sam Lee|Message/);
+    assert.doesNotMatch(app.content(), /private backend error|Sam Lee|Message|Report student/);
+    assert.equal(app.elements().some(node => node.type === 'BlockStudentControl'), false);
     online = true;
     app.press('Retry');
     assert.equal(app.elements().find(node => node.type === 'LoadingSkeleton')?.props.label, 'Loading student profile');
@@ -169,6 +200,7 @@ test('blocking hides profile data and prevents an earlier Message handler while 
   const control = app.elements().find(node => node.type === 'BlockStudentControl');
   assert.equal(control.props.profileId, STUDENT);
   assert.equal(control.props.userId, VIEWER);
+  assert.equal(control.props.existingBlockOnly, true);
   assert.ok(app.button('Report student'));
   previousMessage();
   await app.settle();

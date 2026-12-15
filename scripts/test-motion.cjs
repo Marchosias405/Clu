@@ -6,6 +6,40 @@ const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
 const ts = require('typescript');
+const { movement, readPose } = require('./art/render-tab-raccoons.cjs');
+
+test('the wave and tassel move independently of the painted cheek and stay attached through the loop', () => {
+  for (const { scene, cheek, joint, tip } of [
+    { scene: 'home', cheek: [253, 128], joint: [247, 183], tip: [268, 143] },
+    { scene: 'courses', cheek: [255, 115], joint: [241, 51], tip: [270, 122] },
+  ]) {
+    const [body, accessory] = readPose(scene);
+    const alpha = ([x, y]) => (320 * y + x) * 4 + 3;
+    assert.ok(body[alpha(cheek)] > 240);
+    assert.equal(accessory[alpha(cheek)], 0, scene + ' cheek belongs to the face');
+    assert.ok(accessory[alpha(tip)] > 240);
+
+    let longestGesture = 0;
+    for (let i = 0; i <= 100; i++) {
+      const idle = movement(scene, i / 100), gesture = movement(scene, i / 100, true);
+      assert.deepEqual(gesture(...joint), idle(...joint), scene + ' attachment stays pinned');
+      // The eyes and cheek lie on the same rigid part of the head.
+      const leftEye = [125, 115];
+      const [a, b] = idle(...leftEye), [c, d] = idle(...cheek);
+      const span = [cheek[0] - leftEye[0], cheek[1] - leftEye[1]];
+      const drift = Math.abs(Math.hypot(span[0] + c - a, span[1] + d - b) - Math.hypot(...span));
+      assert.ok(drift < .2, scene + ' cheek stretches relative to the eyes');
+      const [tx, ty] = gesture(...tip), [bx, by] = idle(...tip);
+      longestGesture = Math.max(longestGesture, Math.hypot(tx - bx, ty - by));
+      if (scene === 'courses') {
+        const [jx, jy] = gesture(...joint);
+        const x = tip[0] - joint[0], y = tip[1] - joint[1];
+        assert.ok(Math.abs(Math.hypot(x + tx - jx, y + ty - jy) - Math.hypot(x, y)) < .2, 'tassel length');
+      }
+    }
+    assert.ok(longestGesture > 4, scene + ' gesture remains visible');
+  }
+});
 function load(file, modules) {
   const exports = {};
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), {
@@ -14,6 +48,52 @@ function load(file, modules) {
   vm.runInNewContext(code, { exports, require(name) { assert.ok(name in modules, name); return modules[name]; } });
   return exports;
 }
+
+test('Clu hides, peeks at the form, looks at the viewer and walks away before repeating', () => {
+  const { walkingPose, walkingDistance, greetingPose, STAGE } = load('src/components/campusRaccoon.ts', {});
+  assert.equal(greetingPose.walking, 0);
+  assert.equal(greetingPose.cover, 1);
+  assert.ok(greetingPose.peek > 0);
+  for (const [width, height] of [[480, 256], [798, 351], [1636, 508]]) {
+    const distance = walkingDistance(width, height);
+    const clearance = width * STAGE / height - distance - STAGE / 2 - 100;
+    assert.ok(clearance > 0 && clearance < 25, 'the cheek stays close to the card');
+    const poses = Array.from({ length: 650 }, (_, i) => walkingPose(i / 24, distance));
+    assert.ok(poses.every(p => p.progress >= 0 && p.progress <= 1));
+    assert.ok(poses.every(p => !p.cover || (p.progress === 1 && !p.walking)));
+    const approach = poses.findIndex(p => p.walking && p.direction > 0);
+    const look = poses.findIndex(p => p.progress === 1 && p.turn === 1 && p.tilt < -0.15);
+    const hide = poses.findIndex(p => p.cover === 1 && !p.eyes && !p.peek);
+    const peek = poses.findIndex(p => p.cover === 1 && !p.eyes && p.peek > 0.8 && p.gaze === 1);
+    const caught = poses.findIndex(p => p.caught && p.cover === 1 && p.eyes === 1 && !p.gaze && !p.turn);
+    const leave = poses.findIndex(p => p.walking && p.direction < 0);
+    const home = poses.findIndex(p => p.progress === 0);
+    assert.ok(0 <= approach && approach < look && look < hide && hide < peek);
+    assert.ok(peek < caught && caught < leave && leave < home);
+    assert.ok(poses.slice(home).some(p => p.walking && p.direction > 0), 'walk repeats');
+  }
+});
+
+test('Clu eases into each stop and turn across refresh rates and the loop boundary', () => {
+  const { walkingPose } = load('src/components/campusRaccoon.ts', {});
+  const distance = 520;
+  for (const hz of [60, 120]) {
+    let previous = walkingPose(0, distance);
+    let velocity;
+    for (let i = 1; i <= 16 * hz; i++) {
+      const pose = walkingPose(i / hz, distance);
+      const nextVelocity = (pose.progress - previous.progress) * distance * hz;
+      // At most one full tail turn in half a second, even at its fastest.
+      assert.ok(Math.abs(pose.direction - previous.direction) * hz <= 4);
+      if (velocity !== undefined) {
+        assert.ok(Math.abs(nextVelocity - velocity) * hz < 700, 'walk speed changed abruptly');
+      }
+      previous = pose;
+      velocity = nextVelocity;
+    }
+  }
+});
+
 function preference() {
   let store, nativeListener, reads = 0, removals = 0, subscriptions = 0;
   const queries = [];

@@ -44,8 +44,8 @@ create function pg_temp.baseline() returns void language sql as $$
   update hint_counts h set n=pg_temp.hints(h.channel,h.i);
 $$;
 
-insert into auth.users(id,email,email_confirmed_at)
-select pg_temp.uid(i), 'policy-check-' || i || '@sfu.ca', now() from generate_series(1,3) i;
+insert into auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+select '{"provider":"email"}'::jsonb, pg_temp.uid(i), 'policy-check-' || i || '@sfu.ca', now() from generate_series(1,3) i;
 insert into auth.sessions(id,user_id,created_at)
 select pg_temp.uid(100 + i), pg_temp.uid(i), now() from generate_series(1,3) i;
 update public.profiles set display_name='Policy tester', onboarding_completed_at=now(), is_discoverable=true

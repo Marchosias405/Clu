@@ -11,7 +11,10 @@ input { width: 100%; font: inherit; font-size: 18px; padding: 16px; border: 1px 
 input:focus-visible, button:focus-visible { outline: 3px solid #9b1c31; outline-offset: 3px; }
 .hint, #help { color: #635c5c; }
 .hint { font-size: 14px; margin-top: 8px; }
+#code-fields { margin-bottom: 24px; }
 #error { color: #8f1428; font-weight: 600; }
+#reset-alert { padding: 16px; background: #fdecee; border-inline-start: 4px solid #9b1c31; border-radius: 8px; color: #8f1428; font-weight: 600; }
+#reset-alert:focus-visible { outline: 2px solid #9b1c31; outline-offset: 3px; }
 button { width: 100%; min-height: 54px; padding: 16px; border: 0; border-radius: 16px; font: inherit; font-weight: 700; color: white; background: #9b1c31; cursor: pointer; }
 button:disabled { opacity: .65; cursor: wait; }
 [hidden] { display: none !important; }

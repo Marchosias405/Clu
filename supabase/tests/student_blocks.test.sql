@@ -26,8 +26,8 @@ CREATE FUNCTION pg_temp.fixture(name text) RETURNS uuid LANGUAGE sql AS $$ SELEC
 CREATE FUNCTION pg_temp.block(peer integer,desired boolean,revision bigint) RETURNS jsonb LANGUAGE sql AS $$
   SELECT public.set_student_block(pg_temp.uid(peer),desired,revision);
 $$;
-INSERT INTO auth.users(id,email,email_confirmed_at)
-SELECT pg_temp.uid(i),'student-block-'||i||'@test.local',now() FROM generate_series(1,12)i;
+INSERT INTO auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+SELECT '{"provider":"email"}'::jsonb, pg_temp.uid(i),'student-block-'||i||'@sfu.ca',now() FROM generate_series(1,12)i;
 UPDATE public.profiles SET display_name='Block Tester',is_discoverable=true,onboarding_completed_at=now()
 WHERE id IN (SELECT pg_temp.uid(i) FROM generate_series(1,12)i);
 UPDATE public.profiles SET is_discoverable=false WHERE id=pg_temp.uid(4);
@@ -244,5 +244,20 @@ SELECT is((SELECT count(*) FROM public.get_my_blocked_students(1,0)),1::bigint,'
 SELECT is((SELECT count(*) FROM public.get_my_blocked_students(1,1)),1::bigint,'Second owned block page bounded');
 SELECT isnt((SELECT profile_id FROM public.get_my_blocked_students(1,0)),(SELECT profile_id FROM public.get_my_blocked_students(1,1)),'Stable pagination does not duplicate peers');
 RESET ROLE;
+-- No conversation, request or offer links these students.
+RESET ROLE;
+INSERT INTO auth.sessions(id,user_id,created_at)
+SELECT pg_temp.uid(i+100),pg_temp.uid(i),now() FROM generate_series(11,12)i;
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.login(11);
+SELECT pg_temp.block(12,true,0);
+SELECT pg_temp.login(12);
+SELECT is((SELECT count(*) FROM public.profiles WHERE id=pg_temp.uid(11)),0::bigint,'Incoming block still hides profile');
+SELECT is(public.get_student_block_state(pg_temp.uid(11))->>'interaction_blocked','true','Incoming block permits a safety lookup');
+SELECT lives_ok($$SELECT public.submit_safety_report(pg_temp.uid(403),'student',pg_temp.uid(11),'harassment','Reporting a blocked peer.')$$,'Incoming block permits reporting without a DM');
+SELECT lives_ok($$SELECT pg_temp.block(11,true,0)$$,'Recipient can independently block the peer');
+SELECT pg_temp.login(11);
+SELECT pg_temp.block(12,false,1);
+SELECT is((SELECT count(*) FROM public.profiles WHERE id=pg_temp.uid(12)),0::bigint,'Reciprocal block survives the initial unblock');
 SELECT * FROM finish();
 ROLLBACK;

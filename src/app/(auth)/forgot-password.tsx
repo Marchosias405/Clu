@@ -1,7 +1,7 @@
 import { AuthBrand, AuthPanel } from "@/components/AuthPanel";
 import { MotionPressable as Pressable } from '@/components/motion';
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -31,6 +31,7 @@ const COLORS = {
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
+  const fromLegacyLink = usePathname() === "/auth/reset-password";
   const insets = useSafeAreaInsets();
   const { requestPasswordReset, user, isPasswordRecovery, signOut } = useAuth();
 
@@ -38,7 +39,9 @@ export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    fromLegacyLink ? "This reset link is no longer valid. Enter your email to request a new one." : null
+  );
 
   const handleResetRequest = async () => {
     if (pending.current) return;
@@ -61,7 +64,7 @@ export default function ForgotPasswordScreen() {
           : "Could not send the reset link. Check your connection and try again.");
         return;
       }
-      setMessage("If an account exists, we sent a reset link. Open it on any device to choose a new password. Then return here to sign in.");
+      setMessage("If an account exists, we sent a reset email. Open it on any device to choose a new password. Use the latest code if prompted. Codes expire and only work once.");
     } catch {
       setErrorMessage("Could not send the reset link. Check your connection and try again.");
     } finally {

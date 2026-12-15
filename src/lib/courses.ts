@@ -61,6 +61,7 @@ type CourseClassmateRow = {
   profile_id: string;
   display_name: string;
   can_view_profile: boolean;
+  is_sfu_verified: boolean | null;
   interests: string[] | null;
   major: string | null;
   year_of_study: number | null;
@@ -159,6 +160,7 @@ function mapClassmate(
   return {
     profileId: row.profile_id,
     canViewProfile,
+    isSfuVerified: canViewProfile ? row.is_sfu_verified ?? null : null,
     displayName: canViewProfile ? row.display_name : "Classmate",
     interests: row.interests ?? [],
     major: row.major,

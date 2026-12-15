@@ -136,7 +136,7 @@ function test(name, run) {
   console.log('PASS ' + name);
 }
 
-function inboxHarness(search = '', groupsEnabled = true, initialState = {}, selectedId) {
+function inboxHarness(search = '', groupsEnabled = true, initialState = {}, selectedId, isVerified = true) {
   const pushes = [];
   const focusEffects = [];
   let invitationLoads = 0;
@@ -193,6 +193,7 @@ function inboxHarness(search = '', groupsEnabled = true, initialState = {}, sele
     '../../context/AuthContext': { useAuth: () => ({ user: { id: USER } }) },
     '../../context/ProfileContext': { useProfile: () => ({ profile: { isDiscoverable: true } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ unreadCount: 3, refreshUnread() {}, subscribeMessages: () => () => {} }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified }) },
     '../../lib/conversationInbox': { createConversationInbox: () => model },
     '../../lib/groupConversations': { loadGroupInvitationPage: async () => { invitationLoads++; return { items: [], hasMore: false, nextCursor: null }; } },
     '../../lib/groupMessagingUi': policy,
@@ -290,6 +291,7 @@ function threadHarness(summary, groupsEnabled = true) {
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: USER } }) },
     '../../context/ProfileContext': { useProfile: () => ({ profile: { isDiscoverable: true } }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: true, status: 'verified' }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ refreshUnread() {}, subscribeMessages: () => () => {} }) },
     '../../lib/env': { env: { supabaseUrl: 'http://localhost:54321' } },
     '../../lib/groupMessagingUi': policy,
@@ -319,6 +321,10 @@ test('release defaults defer group messaging', () => {
   assert.equal(featureDefaults.GROUP_MESSAGING_ENABLED, false);
 });
 
+function openChat(row) {
+  nodes(row).find(node => node.props.testID === 'open-conversation').props.onPress();
+}
+
 test('deferred inbox hides group rows and all group entry points while direct messages remain available', () => {
   const app = inboxHarness('', featureDefaults.GROUP_MESSAGING_ENABLED);
   assert.equal(app.flatList.props.data.length, 1);
@@ -327,7 +333,7 @@ test('deferred inbox hides group rows and all group entry points while direct me
   assert.equal(controls.some(node => node.props.accessibilityLabel === 'Create course group'), false);
   assert.equal(controls.some(node => /Group invitations|Open past groups/.test(node.props.accessibilityLabel ?? '')), false);
   const row = app.flatList.props.renderItem({ item: app.flatList.props.data[0] });
-  row.props.onPress();
+  openChat(row);
   assert.equal(app.pushes[0].params.id, DIRECT);
   assert.equal(inboxHarness('cmpt 125', false).flatList.props.data.length, 0);
 });
@@ -342,9 +348,9 @@ test('the sidebar marks the open thread and switches only when another conversat
   const app = inboxHarness('', true, {}, DIRECT);
   const rows = app.flatList.props.data.map(item => app.flatList.props.renderItem({ item }));
   const current = rows.find(row => row.props['aria-current'] === 'page');
-  current.props.onPress();
+  openChat(current);
   assert.equal(app.pushes.length, 0);
-  rows.find(row => row !== current).props.onPress();
+  openChat(rows.find(row => row !== current));
   assert.equal(app.pushes[0].params.id, GROUP);
   assert.equal(app.pushes[0].pathname, undefined);
 });
@@ -404,7 +410,7 @@ test('production inbox renders group metadata/preview and navigates to the share
   assert.match(content, /CMPT 125\s+4 members/);
   assert.match(content, /Group preview/);
   assert.ok(nodes(row).some(node => node.type === 'Ionicons' && node.props.name === 'people'));
-  row.props.onPress();
+  openChat(row);
   assert.equal(app.pushes[0].pathname, '/messages/[id]');
   assert.equal(app.pushes[0].params.id, GROUP);
 });
@@ -418,8 +424,41 @@ test('production inbox search uses group course/title and keeps direct rows comp
   assert.match(textOf(direct), /Direct Student/);
   assert.match(textOf(direct), /Direct message/);
   assert.match(textOf(direct), /Direct hello/);
-  direct.props.onPress();
+  openChat(direct);
   assert.equal(ordinary.pushes[0].params.id, DIRECT);
+});
+
+test('inbox avatars open a fresh membership check without opening or reading the thread', () => {
+  for (const [summary, verified, available] of [
+    [directSummary({ can_open_peer_profile: true }), true, true],
+    [directSummary({ is_request_chat: true }), false, true],
+    [directSummary({ can_open_peer_profile: true }), false, false],
+    [directSummary({ can_open_peer_profile: false, is_request_chat: false, other_display_name: null,
+      last_message_body: null, last_message_sequence: '0' }), false, false],
+    [directSummary(), true, false],
+    [groupSummary(), true, false],
+    [directSummary({ is_request_chat: true, interaction_blocked: true }), false, false],
+    [directSummary({ can_open_peer_profile: true, other_profile_deleted: true }), true, false],
+    [directSummary({ is_request_chat: true, status: 'removed' }), true, false],
+  ]) {
+    const app = inboxHarness('', true, { items: [summary] }, undefined, verified);
+    app.focus();
+    const row = app.flatList.props.renderItem({ item: summary });
+    const avatar = nodes(row).find(node => /^View .*'s profile$/.test(node.props.accessibilityLabel));
+    assert.equal(!!avatar, available);
+    if (avatar) {
+      assert.match(textOf(avatar), /DS/);
+      avatar.props.onPress();
+      assert.equal(app.pushes.length, 1);
+      assert.equal(app.pushes[0].pathname, '/messages/profile/[id]');
+      assert.equal(app.pushes[0].params.id, DIRECT);
+    } else if (summary.type === 'direct') {
+      const chat = nodes(row).find(node => node.props.testID === 'open-conversation');
+      assert.match(textOf(chat), summary.other_display_name ? /DS/ : /CM/);
+      openChat(row);
+      assert.equal(app.pushes[0].pathname, '/messages/[id]');
+    }
+  }
 });
 
 test('production inbox exposes group creation, invitations and former history entries', () => {

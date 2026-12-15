@@ -18,6 +18,12 @@ for (const name of ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_PUBLISHABL
   assert.ok(bundle.includes(JSON.stringify(process.env[name])), 'Export must contain the Preview value for ' + name);
 }
 const routes = JSON.parse(fs.readFileSync(path.join(output, 'server/_expo/routes.json'), 'utf8'));
+// Check the exported manifest as well as the source config. Every sign-in and
+// callback route must have these protections even after an Expo upgrade.
+assert.match(routes.headers?.['Content-Security-Policy'] ?? '', /(?:^|;)\s*frame-ancestors 'none'\s*(?:;|$)/);
+assert.equal(routes.headers['X-Frame-Options'], 'DENY');
+assert.equal(routes.headers['Referrer-Policy'], 'no-referrer');
+assert.equal(routes.headers['X-Content-Type-Options'], 'nosniff');
 for (const section of ['requests', 'students', 'messages']) {
   assert.ok(routes.htmlRoutes.some(route => route.page === '/' + section + '/[id]'), 'Missing shared route for ' + section);
 }

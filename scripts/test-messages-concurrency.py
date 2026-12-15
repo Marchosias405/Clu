@@ -16,8 +16,11 @@ PSQL = shutil.which('psql')
 if not PSQL:
     raise SystemExit('Install PostgreSQL client tools (psql) first.')
 ENV = dict(os.environ, PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+DB_PORT = os.environ.get('CAMPUSCLUTCH_TEST_DB_PORT', '54322')
+if not DB_PORT.isdigit() or not 1024 <= int(DB_PORT) <= 65535:
+    raise SystemExit('Invalid local test database port.')
 ARGS = [PSQL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
-        '-p', '54322', '-U', 'postgres', '-d', 'postgres']
+        '-p', DB_PORT, '-U', 'postgres', '-d', 'postgres']
 users = [str(uuid.uuid4()) for _ in range(4)]
 
 
@@ -105,7 +108,7 @@ def race(lock_query, calls):
 
 try:
     for user in users:
-        sql(f"insert into auth.users(id,email,email_confirmed_at) values('{user}','{user}@messaging-race.local',now()); "
+        sql(f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values('{user}','messaging-race-{user}@sfu.ca',now(),jsonb_build_object('provider','email')); "
             f"update public.profiles set display_name='Messaging Race Tester',major='Testing',year_of_study=2,"
             f"is_discoverable=true,campus_id=(select id from public.campuses where slug='burnaby') where id='{user}';")
 
@@ -236,6 +239,6 @@ finally:
         f"delete from public.requests where owner_id in ({user_list});")
     for user in users:
         sql(f"delete from points_private.starter_grant_claims where email_fingerprint="
-            f"points_private.email_fingerprint('{user}@messaging-race.local')")
+            f"points_private.email_fingerprint('messaging-race-{user}@sfu.ca')")
         sql(f"delete from auth.users where id='{user}'")
     print('Temporary messaging concurrency fixtures removed.', flush=True)

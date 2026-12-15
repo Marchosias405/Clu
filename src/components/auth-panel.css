@@ -105,3 +105,138 @@
     column-gap: 0.75rem;
   }
 }
+
+.clu-campus {
+  display: none;
+}
+
+@media (min-width: 64rem) {
+  :is(#clu-auth-page-sign-in, #clu-auth-page-sign-up) {
+    --card-width: 31.5rem;
+    --card-inset: clamp(2.5rem, 24vw - 13rem, 20vw);
+    background-color: #fff7e7;
+    /* ScrollView's translateZ would anchor the fixed campus to the form. */
+    transform: none;
+  }
+
+  :is(#clu-auth-page-sign-in, #clu-auth-page-sign-up) > div {
+    padding-inline: 0;
+    padding-block: clamp(0.5rem, 50vh - 23.5rem, 2rem) !important;
+  }
+
+  :is(#clu-auth-page-sign-in, #clu-auth-page-sign-up) .clu-auth-panel {
+    position: relative;
+    align-self: flex-end;
+    width: var(--card-width);
+    margin-inline-end: var(--card-inset);
+    background: #fff;
+    border-color: #5b453a;
+    border-radius: 1.625rem;
+    box-shadow: 0 12px 0 -4px #5034291a, 0 12px 38px #4b2c201a;
+  }
+
+  :is(#clu-auth-page-sign-in, #clu-auth-page-sign-up) .clu-campus {
+    display: block;
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    background-color: #fff7e7;
+  }
+}
+
+/* Leave the desktop form scrollable at short heights and with validation
+   messages, while keeping each input and button at least 44px tall. */
+@media (min-width: 64rem) and (max-height: 66rem) {
+  :is(#clu-auth-page-sign-in, #clu-auth-page-sign-up) .clu-auth-panel {
+    padding: 1.25rem 2rem 0.625rem;
+
+    & .clu-auth-brand { margin-bottom: 0.625rem; }
+    & [role="heading"] { font-size: 1.75rem; }
+    & [role="heading"] + div {
+      margin-block: 0.25rem 0.75rem;
+      font-size: 0.875rem;
+      line-height: 1.4;
+    }
+    & :is(input, button) {
+      min-height: 2.75rem;
+      padding-block: 0.5rem;
+    }
+    & div:has(> input + button) { min-height: 2.75rem; }
+    & > div:has(> button + button) { margin-block: 0; }
+    & > button, & #clu-sign-up-links button { margin-top: 0.25rem; }
+  }
+
+  #clu-auth-page-sign-up .clu-auth-panel > div:has(+ input, + div > input) {
+    margin-block: 0.625rem 0.25rem;
+  }
+}
+
+.clu-landscape {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: #493b36;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.clu-landscape svg {
+  position: absolute;
+}
+
+.clu-sun {
+  left: 17%;
+  top: 20%;
+  width: min(13vw, 21vh);
+  transform: translate(-50%, -50%);
+  stroke-width: 3.2;
+}
+
+.clu-campus-track {
+  position: absolute;
+  left: 0;
+  bottom: 4%;
+  width: calc(100% - var(--card-width) - var(--card-inset));
+  height: min(25vw, 39vh, 34rem);
+}
+
+.clu-campus-track canvas {
+  display: block;
+  height: 100%;
+  width: auto;
+  aspect-ratio: 1;
+}
+
+.clu-campus-toggle {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 1.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 1px solid #fff8e6a3;
+  color: #fffaf0;
+  background-color: #351c19b8;
+  box-shadow: 0 2px 6px #38181422;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.clu-campus-toggle:hover {
+  background-color: #58182b;
+}
+
+.clu-campus-toggle:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clu-campus-toggle {
+    display: none;
+  }
+}

@@ -26,7 +26,9 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - id: preview_scope
         name: Check the full push for Preview changes
@@ -58,7 +60,7 @@ jobs:
         run: echo "$REASON" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
           cache: npm
@@ -70,6 +72,9 @@ jobs:
       - name: Run quality checks
         run: npm run check
 
+      - name: Verify Expo and React Native build dependencies
+        run: node --test scripts/test-build-dependencies.cjs
+
       - name: Test Preview deployment safeguards
         run: node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs
 
@@ -77,7 +82,7 @@ jobs:
         run: node --test scripts/test-public-client-security.cjs
 
       - name: Check Edge worker authentication and allowed origins
-        run: node --test scripts/test-edge-request-boundaries.mjs
+        run: node --test scripts/test-edge-request-boundaries.mjs scripts/test-sfu-verification-mail.mjs
 
       - name: Check server, browser and native auth initialization
         run: npm run test:auth-runtime
@@ -158,10 +163,12 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
           cache: npm
@@ -172,9 +179,6 @@ jobs:
 
       - name: Start local Auth, REST and Realtime with migrations and seed data
         run: ./node_modules/.bin/supabase start --exclude studio,meta,imgproxy,analytics,vector,edge-runtime
-
-      - name: Allow fixture email addresses in the local database
-        run: npm run db:local-test-emails
 
       - name: Run database tests
         run: ./node_modules/.bin/supabase test db --local
@@ -192,6 +196,11 @@ jobs:
 
       - name: Test the two-student workflow against local services
         run: npm run test:student-journey-local
+
+      - name: Test SFU mailbox verification and one-time rewards with local Auth
+        run: |
+          export CAMPUSCLUTCH_LOCAL_SERVICE_KEY=$(./node_modules/.bin/supabase status -o json | jq -er '.SERVICE_ROLE_KEY')
+          node scripts/test-sfu-verification-local.mjs
 
       - name: Test authenticated reporting retries and quota concurrency
         run: npm run test:safety-reports-local
@@ -250,11 +259,16 @@ jobs:
           start = text.index('[auth.email]')
           end = text.index('[auth.sms]', start)
           section = text[start:end].replace('enable_confirmations = false', 'enable_confirmations = true')
-          config.write_text(text[:start] + section + text[end:])
+          # Exercise the real Preview email and keep a legacy link for older-client tests.
+          templates = Path('supabase/templates')
+          recovery = (templates / 'preview-recovery.html').read_text()
+          (templates / 'recovery-test.html').write_text(recovery + '<a href="{{ .ConfirmationURL }}">Legacy reset link</a>')
+          config.write_text(text[:start] + section + text[end:] + '\n[auth.email.template.recovery]\n'
+                            'subject = "Your Clu password reset code"\n'
+                            'content_path = "./supabase/templates/recovery-test.html"\n')
           PY
           ./node_modules/.bin/supabase stop
           ./node_modules/.bin/supabase start --exclude studio,meta,imgproxy,analytics,vector,edge-runtime
-          npm run db:local-test-emails
           key=$(./node_modules/.bin/supabase status -o json | jq -er '.PUBLISHABLE_KEY // .ANON_KEY')
           echo "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$key" >> "$GITHUB_ENV"
 

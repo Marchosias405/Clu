@@ -26,6 +26,7 @@ function harness(params = {}, appEnvironment = 'preview') {
   };
   const mocks = {
     '@/components/AuthPanel': { AuthPanel: 'Fragment', AuthBrand: 'Fragment' },
+    '@/components/SocialSignInButtons': { __esModule: true, default: 'SocialSignInButtons' },
     '@/assets/images/splash-icon.png': 1,
     '@/lib/env': { env: { appEnvironment } },
     '@/components/motion': require('./motion-test-mock.cjs'),
@@ -58,7 +59,7 @@ function harness(params = {}, appEnvironment = 'preview') {
   function fill(placeholder, value) { find(n => n.type === 'TextInput' && n.props.placeholder === placeholder).props.onChangeText(value); render(); }
   async function settle() { for (let i = 0; i < 4; ++i) { await new Promise(setImmediate); render(); } }
   function enterSignup(address = ' Student@Example.com ') {
-    fill(appEnvironment === 'production' ? 'computingID@sfu.ca' : 'student@example.com', address);
+    fill('student@example.com', address);
     fill('At least 8 characters', 'test-fixture-password');
     fill('Enter your password again', 'test-fixture-password');
   }
@@ -81,20 +82,20 @@ function harness(params = {}, appEnvironment = 'preview') {
   assert.equal(referred.calls[0][3], '123456ABCDEFABCD');
   pass('a referral link prefills signup and a manually entered invite is validated and normalized');
   const production = harness({}, 'production');
-  assert.ok(production.text().includes('SFU email address'));
-  for (const address of ['student@example.com', 'a@notsfu.ca', 'a@alumni.sfu.ca', 'a@sfu.ca.example.com', 'a@@sfu.ca']) {
+  assert.ok(production.text().includes('Join with any email'));
+  for (const address of ['student', 'a@@sfu.ca']) {
     production.enterSignup(address);
     production.press('Create Account');
     await production.settle();
-    assert.match(production.text(), /Use your SFU email address/);
+    assert.match(production.text(), /Enter a valid email address/);
     assert.equal(production.calls.length, 0);
   }
-  production.enterSignup(' First_Last@SFU.CA ');
+  production.enterSignup(' First_Last@GMAIL.COM ');
   production.press('Create Account');
   await production.settle();
-  assert.equal(production.calls[0][1], 'first_last@sfu.ca');
+  assert.equal(production.calls[0][1], 'first_last@gmail.com');
   assert.match(production.text(), /check your inbox/i);
-  pass('Production signup checks the exact SFU domain and continues to email verification');
+  pass('Production signup accepts personal emails and requires a valid address and email verification');
   const legacy = harness({ verify: '1', email: 'legacy@example.com' }, 'production');
   legacy.press('Resend Verification Email');
   await legacy.settle();

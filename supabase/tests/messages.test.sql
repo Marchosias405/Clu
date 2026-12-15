@@ -5,9 +5,9 @@ SELECT no_plan();
 
 -- Authentication fixtures and every message, assignment and injected failure
 -- are rolled back. Public workflows establish all ordinary authorization.
-INSERT INTO auth.users(id,email,email_confirmed_at)
-SELECT ('a010a010-a010-4010-8010-'||lpad(i::text,12,'0'))::uuid,
- 'messages-'||i||'@test.local',now() FROM generate_series(1,10) i;
+INSERT INTO auth.users(raw_app_meta_data,id,email,email_confirmed_at)
+SELECT '{"provider":"email"}'::jsonb, ('a010a010-a010-4010-8010-'||lpad(i::text,12,'0'))::uuid,
+ 'messages-'||i||'@sfu.ca',now() FROM generate_series(1,10) i;
 CREATE FUNCTION pg_temp.uid(i integer) RETURNS uuid LANGUAGE sql AS $$
  SELECT ('a010a010-a010-4010-8010-'||lpad(i::text,12,'0'))::uuid;
 $$;
@@ -77,7 +77,7 @@ SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'other_profil
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'other_display_name','Message Tester 2','Summary exposes counterpart display name');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'can_open_peer_profile','true','Two discoverable peers can open each other’s profiles');
 SELECT is((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(public.get_conversation_summary(pg_temp.fixture('ab'))) k),
- ARRAY['blocked_by_me','can_open_peer_profile','created_at','id','interaction_blocked','last_activity_at','last_message_at','last_message_body','last_message_sequence','last_read_sequence','other_display_name','other_profile_deleted','other_profile_id','status','type','unread_count']::text[],
+ ARRAY['blocked_by_me','can_open_peer_profile','created_at','id','interaction_blocked','is_request_chat','last_activity_at','last_message_at','last_message_body','last_message_sequence','last_read_sequence','other_display_name','other_profile_deleted','other_profile_id','status','type','unread_count']::text[],
  'Summary exposes the approved fields without peer read cursor, email or account metadata');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'type','direct','New conversation is direct');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'status','active','New conversation is active');
@@ -99,9 +99,13 @@ SELECT throws_ok($$SELECT public.get_conversation_summary(pg_temp.fixture('ab'))
 SELECT throws_ok($$SELECT public.get_conversation_messages(pg_temp.fixture('ab'))$$,'42501',NULL,'Knowing conversation ID does not authorize history');
 SELECT throws_ok($$SELECT public.send_conversation_message(pg_temp.fixture('ab'),pg_temp.client_id(1),'Intrusion')$$,'42501',NULL,'Outsider cannot send to a known conversation');
 SELECT throws_ok($$SELECT public.mark_conversation_read(pg_temp.fixture('ab'),0)$$,'42501',NULL,'Outsider cannot modify a read cursor');
+SELECT pg_temp.login(1);
+SELECT lives_ok($$SELECT public.set_student_block(pg_temp.uid(3), true, 0)$$,
+ 'A verified student can block a visible classmate before hiding their own profile');
 
 -- Membership, not current discoverability, controls an existing relationship.
 RESET ROLE;
+UPDATE public.profile_visibility_cooldowns SET hide_available_at=clock_timestamp() WHERE profile_id IN (pg_temp.uid(1),pg_temp.uid(2));
 UPDATE public.profiles SET is_discoverable=false WHERE id IN (pg_temp.uid(1),pg_temp.uid(2));
 SELECT is((SELECT count(*) FROM public.conversations WHERE id=pg_temp.fixture('ab')),1::bigint,'Reversed/repeated creation leaves one parent');
 SELECT is((SELECT count(*) FROM public.conversation_members WHERE conversation_id=pg_temp.fixture('ab')),2::bigint,'Direct conversation has exactly two members');
@@ -111,13 +115,16 @@ SELECT pg_temp.login(1);
 SELECT is(public.start_direct_conversation(pg_temp.uid(2)),pg_temp.fixture('ab'),'Existing direct relationship remains accessible after target becomes private');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ab'))->>'other_display_name',NULL,'An empty pre-existing DM conceals a newly private counterpart');
 SELECT throws_ok($$SELECT public.start_direct_conversation(pg_temp.uid(5))$$,'42501',NULL,'A private viewer cannot start a new generic DM with an unrelated student by ID');
-SELECT public.set_student_block(pg_temp.uid(3), true, 0);
 SELECT throws_ok($$SELECT public.start_direct_conversation(pg_temp.uid(3))$$,'42501',NULL,'A shared course cannot grant contact through a block');
 SELECT public.set_student_block(pg_temp.uid(3), false, 1);
+SELECT throws_ok($$SELECT public.set_student_block(pg_temp.uid(3), true, 2)$$,'42501',NULL,
+ 'A private viewer can remove an existing block but cannot re-block an anonymous classmate by ID');
 INSERT INTO fixtures VALUES('ac',public.start_direct_conversation(pg_temp.uid(3)));
 SELECT ok(pg_temp.fixture('ac') IS NOT NULL,'A private viewer can start a DM across campuses for the same course and term');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ac'))->>'other_display_name',NULL,'A private student opening a new DM does not reveal a discoverable peer');
 SELECT is((SELECT other_display_name FROM public.get_my_conversations() WHERE id=pg_temp.fixture('ac')),NULL,'The inbox applies the same masking to an empty thread');
+SELECT throws_ok($$SELECT public.set_student_block(pg_temp.uid(3), true, 2)$$,'42501',NULL,
+ 'Opening an empty DM cannot bypass classmate safety restrictions');
 SELECT pg_temp.login(3);
 SELECT is(public.get_conversation_summary(pg_temp.fixture('ac'))->>'other_display_name',NULL,'Opening a DM does not introduce its private sender to the recipient');
 SELECT pg_temp.login(1);
@@ -282,6 +289,7 @@ SELECT pg_temp.login(5);
 SELECT throws_ok($$SELECT public.open_request_conversation(pg_temp.fixture('request'),1)$$,'42501',NULL,'Poster cannot create a participant relationship before acceptance');
 SELECT public.decide_request_offer_for_round(pg_temp.fixture('old-offer'),'accepted',1,10);
 RESET ROLE;
+UPDATE public.profile_visibility_cooldowns SET hide_available_at=clock_timestamp() WHERE profile_id IN (pg_temp.uid(5),pg_temp.uid(6));
 UPDATE public.profiles SET is_discoverable=false WHERE id IN (pg_temp.uid(5),pg_temp.uid(6));
 INSERT INTO snapshots VALUES('assignment-before-message',jsonb_build_object(
  'request',(SELECT to_jsonb(r) FROM public.requests r WHERE id=pg_temp.fixture('request')),
@@ -291,6 +299,7 @@ INSERT INTO snapshots VALUES('assignment-before-message',jsonb_build_object(
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.login(5);
 INSERT INTO fixtures VALUES('request-round1',public.open_request_conversation(pg_temp.fixture('request'),1));
+SELECT is(public.get_conversation_summary(pg_temp.fixture('request-round1'))->>'is_request_chat','true','The accepted assignment opens a request chat');
 SELECT pg_temp.login(4);
 SELECT is(public.open_request_conversation(pg_temp.fixture('request'),1),pg_temp.fixture('request-round1'),'Both assignment participants reuse one authorized request conversation');
 SELECT is(public.get_conversation_summary(pg_temp.fixture('request-round1'))->>'other_profile_id',pg_temp.uid(5)::text,'Accepted assignment permits private counterpart summary');

@@ -1,3 +1,4 @@
+/* global __dirname */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Buffer } = require('node:buffer');
@@ -82,7 +83,7 @@ test('the isolated workdir excludes deferred versions, credentials and seeds and
   file('app.json',JSON.stringify({expo:{extra:{eas:{projectId:expoProject}},android:{package:'com.marchosias405.campusclutch'}}}));
   file('eas.json',JSON.stringify({build:{preview:{environment:'preview',distribution:'internal'}}}));
   file('app.config.js');
-  for (const fn of ['account-deletion','android-push','email-verified']) file('supabase/functions/'+fn+'/index.ts');
+  for (const fn of ['account-deletion','android-push','email-verified','sfu-verification']) file('supabase/functions/'+fn+'/index.ts');
   for (const skipped of deferred) file('supabase/migrations/'+skipped);
   file('supabase/config.toml'); file('supabase/.temp/project-ref','other'); file('supabase/seed.sql');
   const stage=path.join(dir,'stage');
@@ -94,6 +95,22 @@ test('the isolated workdir excludes deferred versions, credentials and seeds and
   assert.deepEqual(fs.readdirSync(path.join(stage,'supabase')).sort(),['config.toml','migrations']);
   assert.deepEqual(fs.readdirSync(path.join(stage,'supabase/migrations')).sort(),[migration,'20261125000000_next.sql']);
   assert.throws(()=>prepare(dir,stage),{code:'EEXIST'});
+});
+
+test('the actual Preview bundle retains pilot migrations missing from the previous main deployment', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-history-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepare(path.resolve(__dirname, '../..'), dir);
+  const versions = fs.readdirSync(path.join(dir, 'supabase/migrations')).map(file => file.slice(0, 14));
+  // All these versions already exist on Preview. Their absence stopped the
+  // linked dry run before any release could be built.
+  for (const version of [
+    '20261207055311', '20261207063017', '20261207063044', '20261207071758',
+    '20261207072715', '20261210093000', '20261210094651', '20261211025931',
+    '20261214052151', '20261214052152',
+  ]) {
+    assert.equal(versions.filter(v => v === version).length, 1, 'Missing or duplicate Preview migration ' + version);
+  }
 });
 
 const built = { app:{id:expoProject}, platform:'ANDROID',distribution:'INTERNAL',buildProfile:'preview',
@@ -135,4 +152,68 @@ test('terminal receipts can be replaced and mismatched builds fail closed', asyn
     await assert.rejects(waitForApk(receipt, expoFixture([{ ...built, ...changes }]).eas));
   }
   await assert.rejects(waitForApk(receipt, expoFixture([{ ...built, status:'ERRORED' }]).eas));
+});
+
+const { requireReadiness, backendDigest, verifyDelivery } = require('./preview-sfu.cjs');
+
+test('Android and web promotion both check the hosted Preview gates', async () => {
+  const now = Date.now();
+  const env = { EXPO_PUBLIC_APP_ENV: 'preview', EXPO_PUBLIC_SUPABASE_URL: 'https://' + project + '.supabase.co',
+    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', CLU_PREVIEW_SFU_CHECK: now + '.' + backendDigest() };
+  const send = (bad = '') => async (url, options) => {
+    assert.equal(options.redirect, 'error');
+    assert.ok(url.startsWith(env.EXPO_PUBLIC_SUPABASE_URL + '/'));
+    if (options.method === 'HEAD') return new Response(null, { status: bad === 'worker' ? 503 : 204 });
+    if (url.endsWith('/' + bad)) return Response.json({ code: 'PGRST202' }, { status: 404 });
+    return Response.json({ code: '42501' }, { status: 401 });
+  };
+  await requireReadiness(env, send(), () => now);
+  for (const bad of ['worker', 'is_my_sfu_verified', 'confirm_my_sfu_email']) {
+    await assert.rejects(requireReadiness(env, send(bad), () => now), /worker|RPC/);
+  }
+  for (const stamp of [undefined, now + '.' + '0'.repeat(64), (now + 1) + '.' + backendDigest(),
+    (now - 86400000) + '.' + backendDigest()]) {
+    await assert.rejects(requireReadiness({ ...env, CLU_PREVIEW_SFU_CHECK: stamp }, send(), () => now), /delivery check/);
+  }
+  const publish = require('../../package.json').scripts['web:publish-pilot'];
+  assert.match(publish, /web:pilot && node scripts\/release\/preview\.cjs smoke && eas deploy .*--alias pilot$/);
+  const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/deploy-preview.yml'), 'utf8');
+  assert.match(workflow, /functions deploy[^]*CLU_PREVIEW_SFU_CHECK[^]*preview\.cjs smoke[^]*Install the Android APK/);
+});
+
+test('promotion rejects an SFU receipt that turns 24 hours old during the hosted checks', async () => {
+  const issuedAt = Date.now();
+  const receipt = issuedAt + '.' + backendDigest();
+  let now = issuedAt + 24 * 60 * 60 * 1000 - 1;
+  const send = async (_url, options) => {
+    if (options.method === 'HEAD') {
+      now += 1;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ code: '42501' }, { status: 401 });
+  };
+  await assert.rejects(requireReadiness({ ...env, CLU_PREVIEW_SFU_CHECK: receipt }, send, () => now), /delivery check/);
+});
+
+test('a Preview receipt requires delivered proof and the expected before/after eligibility', async () => {
+  async function run({ repeat = false, delivered = true, conflict = false, after = true }) {
+    const statuses = [false, after];
+    const client = {
+      functions: { invoke: async () => ({ data: { accepted: true } }) },
+      rpc: async (rpc, args) => {
+        if (rpc === 'is_my_sfu_verified') return { data: statuses.shift() };
+        assert.equal(rpc, 'confirm_my_sfu_email');
+        assert.equal(args.p_code, 'AABBCCDDEE');
+        return conflict ? { error: { code: 'PT409' } } : { data: true };
+      },
+    };
+    await verifyDelivery(client, 'fixture@sfu.ca', async () => delivered ? 'AABBCCDDEE' : '', repeat);
+    assert.equal(statuses.length, 0);
+  }
+  await run({});
+  await run({ repeat: true, conflict: true, after: false });
+  await assert.rejects(run({ delivered: false }), /code/);
+  await assert.rejects(run({ after: false }), /eligibility/);
+  await assert.rejects(run({ conflict: true }), /result/);
+  await assert.rejects(run({ repeat: true }), /result/);
 });

@@ -7,6 +7,7 @@ import { AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextIn
 import ScreenHeader from '../../components/ScreenHeader';
 import { useAuth } from '../../context/AuthContext';
 import { useProfile } from '../../context/ProfileContext';
+import { useSfuVerification } from '../../context/SfuVerificationContext';
 import { useUnreadMessages } from '../../context/UnreadMessagesContext';
 import { createConversationInbox } from '../../lib/conversationInbox';
 import { loadGroupInvitationPage } from '../../lib/groupConversations';
@@ -22,10 +23,12 @@ type InboxProps = { selectedId?: string };
 export default function ConversationInbox({ selectedId }: InboxProps = {}) {
   const { user } = useAuth();
   const { profile } = useProfile();
-  return user ? <AccountInbox key={`${user.id}:${profile?.isDiscoverable}`} userId={user.id} selectedId={selectedId} /> : null;
+  const { isVerified } = useSfuVerification();
+  return user ? <AccountInbox key={`${user.id}:${profile?.isDiscoverable}:${isVerified}`}
+    userId={user.id} verified={isVerified} selectedId={selectedId} /> : null;
 }
 
-function AccountInbox({ userId, selectedId }: InboxProps & { userId: string }) {
+function AccountInbox({ userId, verified, selectedId }: InboxProps & { userId: string; verified: boolean }) {
   const router = useRouter();
   const { unreadCount, refreshUnread, subscribeMessages } = useUnreadMessages();
   const model = useMemo(() => createConversationInbox(async before => {
@@ -160,28 +163,37 @@ function AccountInbox({ userId, selectedId }: InboxProps & { userId: string }) {
         {!available.length && <Pressable accessibilityRole="button" style={styles.button} onPress={findClassmates}><Text style={styles.filterText}>Find classmates</Text></Pressable>}
       </View> : null}
       renderItem={({ item }) => {
-        const presentation = getConversationInboxPresentation(item);
+        const presentation = getConversationInboxPresentation(item, verified);
         const group = item.type === 'group' ? item : null;
         const name = presentation.title;
         const initials = name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
         const unread = item.unread_count > 0;
-        return <Pressable testID="conversation-row" accessibilityRole="button"
-          aria-current={item.id === selectedId ? 'page' : undefined}
-          accessibilityLabel={`${name}${unread ? `, ${item.unread_count} unread messages` : ''}`}
-          style={styles.row} onPress={() => openConversation(item.id)}>
-          <View style={styles.avatar}>{group
-            ? <Ionicons name="people" size={23} color={COLORS.primary} />
-            : <Text style={styles.initials}>{initials}</Text>}</View>
-          <View style={styles.body}>
-            <View testID="conversation-row-heading" style={styles.topRow}>
-              <Text style={[styles.name, unread && styles.bold]}>{name}</Text>
-              <Text style={styles.time}>{new Date(item.last_activity_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
+        // The profile route checks current membership and permissions again on tap.
+        const canInspect = presentation.hasProfileAction;
+        const avatar = <View style={styles.avatar}>{group
+          ? <Ionicons name="people" size={23} color={COLORS.primary} />
+          : <Text style={styles.initials}>{initials}</Text>}</View>;
+        return <View testID="conversation-row" aria-current={item.id === selectedId ? 'page' : undefined} style={styles.row}>
+          {canInspect && <Pressable accessibilityRole="button" accessibilityLabel={`View ${name}'s profile`} onPress={() => {
+            if (focused.current && foreground.current && model.getSnapshot().items.includes(item)) {
+              router.push({ pathname: '/messages/profile/[id]', params: { id: item.id } });
+            }
+          }}>{avatar}</Pressable>}
+          <Pressable accessibilityRole="button" testID="open-conversation"
+            accessibilityLabel={`${name}${unread ? `, ${item.unread_count} unread messages` : ''}`}
+            style={styles.openChat} onPress={() => openConversation(item.id)}>
+            {!canInspect && avatar}
+            <View style={styles.body}>
+              <View testID="conversation-row-heading" style={styles.topRow}>
+                <Text style={[styles.name, unread && styles.bold]}>{name}</Text>
+                <Text style={styles.time}>{new Date(item.last_activity_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
+              </View>
+              <Text style={group ? styles.groupMeta : styles.muted}>{presentation.subtitle}</Text>
+              <Text style={[styles.preview, unread && styles.bold]} numberOfLines={2}>{presentation.preview}</Text>
             </View>
-            <Text style={group ? styles.groupMeta : styles.muted}>{presentation.subtitle}</Text>
-            <Text style={[styles.preview, unread && styles.bold]} numberOfLines={2}>{presentation.preview}</Text>
-          </View>
-          {unread && <View style={styles.unread}><Text style={styles.unreadText}>{item.unread_count > 99 ? '99+' : item.unread_count}</Text></View>}
-        </Pressable>;
+            {unread && <View style={styles.unread}><Text style={styles.unreadText}>{item.unread_count > 99 ? '99+' : item.unread_count}</Text></View>}
+          </Pressable>
+        </View>;
       }}
       ListFooterComponent={state.cursor ? <View style={styles.footer}>
         {(!!query || unreadOnly) && <Text style={styles.muted}>Load more to include older conversations in this view.</Text>}
@@ -207,7 +219,8 @@ const styles = StyleSheet.create({
   refresh: { minHeight: 48, paddingHorizontal: 10, justifyContent: 'center', marginLeft: 'auto' }, disabled: { opacity: 0.5 },
   notice: { gap: 12, marginBottom: 16 }, error: { color: COLORS.primary, lineHeight: 22 }, muted: { color: COLORS.muted, fontSize: 14, lineHeight: 21 },
   button: { minHeight: 48, borderWidth: 1, borderColor: COLORS.primary, borderRadius: 12, padding: 12, alignItems: 'center', justifyContent: 'center' }, loading: { marginVertical: 20 },
-  row: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 16, borderBottomWidth: 1, borderColor: COLORS.border },
+  row: { flexDirection: 'row', gap: 12, alignItems: 'center', borderBottomWidth: 1, borderColor: COLORS.border },
+  openChat: { flex: 1, minWidth: 0, flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 16 },
   avatar: { width: 50, height: 50, borderRadius: 25, backgroundColor: COLORS.pink, alignItems: 'center', justifyContent: 'center' }, initials: { color: COLORS.primary, fontWeight: '800', fontSize: 17 },
   body: { flex: 1 }, topRow: { gap: 4, marginBottom: 6, alignItems: 'flex-start' }, name: { flex: 1, color: COLORS.text, fontSize: 16, fontWeight: '600' },
   bold: { fontWeight: '800' }, time: { color: COLORS.muted, fontSize: 12 }, groupMeta: { color: COLORS.primary, fontSize: 12, fontWeight: '700', marginBottom: 3 }, preview: { color: COLORS.muted, fontSize: 14, lineHeight: 20 },

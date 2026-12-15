@@ -17,6 +17,7 @@ export type ConversationInboxPresentation = {
   preview: string;
   searchText: string;
   avatarKind: 'person' | 'group';
+  hasProfileAction: boolean;
   isReadOnly: boolean;
 };
 
@@ -63,6 +64,20 @@ function displayName(value: string | null | undefined): string {
   return value?.trim() || 'Clu member';
 }
 
+/** A request introduction allows a contact view, never an override of profile privacy. */
+export function getConversationProfileTarget(summary: ConversationSummary | null, verified: boolean) {
+  if (summary?.type !== 'direct' || summary.status === 'removed' || summary.other_profile_deleted
+    || summary.interaction_blocked || summary.blocked_by_me) return null;
+  if (verified && summary.can_open_peer_profile === true) {
+    return { pathname: '/students/[id]', params: { id: summary.other_profile_id } } as const;
+  }
+  // Only pass the conversation ID. The contact screen resolves the peer from
+  // a fresh membership-checked summary, including when opened by a deep link.
+  return summary.is_request_chat === true
+    ? { pathname: '/messages/profile/[id]', params: { id: summary.id } } as const
+    : null;
+}
+
 function memberWord(count: number): string {
   return count === 1 ? 'member' : 'members';
 }
@@ -75,6 +90,7 @@ export function isGroupReadOnly(summary: GroupConversationSummary): boolean {
 
 export function getConversationInboxPresentation(
   summary: ConversationSummary,
+  verified = false,
 ): ConversationInboxPresentation {
   const preview = summary.last_message_body?.trim() || 'No messages yet';
 
@@ -88,6 +104,7 @@ export function getConversationInboxPresentation(
       preview,
       searchText: `${title} ${subtitle} ${preview}`.toLocaleLowerCase(),
       avatarKind: 'person',
+      hasProfileAction: getConversationProfileTarget(summary, verified) !== null,
       isReadOnly,
     };
   }
@@ -104,6 +121,7 @@ export function getConversationInboxPresentation(
     preview,
     searchText: `${summary.group_title} ${summary.group_course_code} ${subtitle} ${preview}`.toLocaleLowerCase(),
     avatarKind: 'group',
+    hasProfileAction: false,
     isReadOnly,
   };
 }
@@ -132,7 +150,7 @@ export function getConversationThreadPresentation(
       visibleMemberCount: null,
       readOnlyMessage: blocked
         ? summary.blocked_by_me
-          ? 'You blocked this student. Open their profile to manage the block. Existing requests can still be finished or cancelled from Requests.'
+          ? 'You blocked this student. Go to Profile → Blocked students to manage the block. You can still finish or cancel existing work from Requests.'
           : 'Messaging is unavailable between these accounts. You can still read this conversation and finish or cancel existing work from Requests.'
         : isReadOnly
         ? 'This conversation is closed to new messages.'

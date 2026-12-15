@@ -37,7 +37,7 @@ function fingerprint() {
 }
 async function account(completed = true) {
   const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-  const email = 'direct-realtime-' + crypto.randomUUID() + '@test.local';
+  const email = 'direct-realtime-' + crypto.randomUUID() + '@sfu.ca';
   const password = crypto.randomBytes(24).toString('hex');
   const signup = await client.auth.signUp({ email, password });
   if (signup.error) throw signup.error;

@@ -55,9 +55,11 @@ async function checkConversationLayout(page, peerName) {
     await composer.fill('Continue this conversation later');
     for (const width of [896, 1440]) {
       await page.setViewportSize({ width, height: 800 });
-      await inbox.getByRole('button', { name: peerName, exact: true }).waitFor();
+      // The selected row contains separate profile and conversation buttons.
       const selected = inbox.locator('[aria-current="page"]');
-      assert.equal(await selected.getAttribute('aria-label'), peerName);
+      await selected.getByRole('button', { name: peerName, exact: true }).waitFor();
+      await selected.getByRole('button', { name: "View " + peerName + "'s profile", exact: true }).waitFor();
+      assert.equal(await selected.count(), 1);
       const rail = await inbox.boundingBox(), input = await composer.boundingBox();
       assert.ok(input.x >= rail.x + rail.width && input.y + input.height <= 801);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -221,14 +223,20 @@ async function checkStudentScreens(page, origin, code) {
   assert.ok(await sharing.isDisabled());
   await instagram.fill('clu_fixture');
   const sharingLabel = page.getByText('Show my Instagram', { exact: true });
+  const portrait = sharing.locator('..').locator('img');
+  const hiddenImage = await portrait.evaluate(async img => { await img.decode(); return img.currentSrc; });
   await sharingLabel.scrollIntoViewIfNeeded();
   const labelBox = await sharingLabel.boundingBox();
   assert.ok(labelBox);
   await page.mouse.click(labelBox.x + 5, labelBox.y + labelBox.height / 2);
   assert.ok(await sharing.isChecked(), 'Clicking the visible label toggles profile sharing');
+  const sharedImage = await portrait.evaluate(async img => { await img.decode(); return img.currentSrc; });
+  assert.notEqual(sharedImage, hiddenImage, 'Sharing switches to the smiling portrait');
   await instagram.fill('');
   assert.ok(await sharing.isDisabled());
   assert.equal(await sharing.isChecked(), false);
+  const clearedImage = await portrait.evaluate(async img => { await img.decode(); return img.currentSrc; });
+  assert.equal(clearedImage, hiddenImage, 'Clearing the link restores the masked portrait');
   await targetFits(page, page.getByRole('button', { name: 'Save Changes', exact: true }), 'Save profile');
   await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
   await page.getByText('Profile updated.', { exact: true }).waitFor();

@@ -88,6 +88,7 @@ function harness(initialMessages = [message(1)], options = {}) {
       other_profile_id: B,
       other_display_name: 'Student B',
       can_open_peer_profile: true,
+      last_message_sequence: String(initialMessages.length),
     },
     messages: initialMessages,
     draft: '',
@@ -222,6 +223,10 @@ function harness(initialMessages = [message(1)], options = {}) {
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../components/BlockStudentControl': { default: 'BlockStudentControl', __esModule: true },
     '../../context/AuthContext': { useAuth: () => ({ user: { id: A } }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({
+      status: options.verification ?? 'verified', isVerified: (options.verification ?? 'verified') === 'verified',
+      refresh() {},
+    }) },
     '../../context/ProfileContext': { useProfile: () => ({ profile: { isDiscoverable: true } }) },
     '../../context/UnreadMessagesContext': { useUnreadMessages: () => ({ refreshUnread, subscribeMessages: () => () => {} }) },
     '../../lib/env': { env: { supabaseUrl: 'http://localhost:54321' } },
@@ -520,11 +525,16 @@ test('a deleted student keeps readable history without a profile link', () => {
   assert.equal(profileButton(app), undefined);
 });
 
-test('private chats explain first-contact identity and keep safety options available', () => {
+test('empty private course chats explain identity and only expose safety after contact or a prior block', () => {
   const app = harness([]);
   app.patchState({ summary: { ...app.snapshot().summary, other_display_name: null, can_open_peer_profile: false } });
   assert.equal(profileButton(app), undefined);
   assert.match(textOf(app.flatList().props.ListEmptyComponent), /first message shows your names to each other/);
+  assert.ok(!nodes(app.tree()).some(node => node.props.accessibilityLabel === 'Conversation safety options'));
+  app.patchState({ summary: { ...app.snapshot().summary, blocked_by_me: true, interaction_blocked: true } });
+  assert.ok(nodes(app.tree()).some(node => node.props.accessibilityLabel === 'Conversation safety options'));
+  assert.match(textOf(app.tree()), /Profile → Blocked students/);
+  app.patchState({ summary: { ...app.snapshot().summary, blocked_by_me: false, interaction_blocked: false, last_message_sequence: '1' } });
   const safety = nodes(app.tree()).find(node => node.props.accessibilityLabel === 'Conversation safety options');
   assert.ok(safety);
   safety.props.onPress();
@@ -533,6 +543,61 @@ test('private chats explain first-contact identity and keep safety options avail
   assert.equal(control.props.profileId, B);
   assert.equal(control.props.userId, A);
   assert.equal(app.navigation.length, 0);
+});
+
+test('unverified classmates retain history and safety but cannot compose or retry a course DM', () => {
+  const app = harness([message(1)], { verification: 'unverified' });
+  app.patchState({ pending: { body: 'Saved reply' } });
+  const controls = nodes(app.tree());
+  assert.equal(app.flatList().props.data.length, 1);
+  assert.ok(controls.some(node => node.props.accessibilityLabel === 'Conversation safety options'));
+  assert.equal(controls.some(node => node.type === 'TextInput' || node.props.accessibilityLabel === 'Retry saved message'), false);
+  assert.ok(controls.some(node => node.props.selectable && textOf(node).includes('support@joinclu.app')));
+  controls.find(node => node.type === 'Pressable' && textOf(node).includes('Verify your SFU email')).props.onPress();
+  assert.equal(app.navigation[0], '/profile/verify-sfu');
+});
+
+test('request contacts open by conversation ID before and after a send, retaining safety and drafts', () => {
+  for (const verification of ['verified', 'unverified']) for (const messages of [[], [message(1)]]) {
+    const app = harness(messages, { verification });
+    app.patchState({ summary: { ...app.snapshot().summary, is_request_chat: true,
+      can_open_peer_profile: false, other_display_name: messages.length ? 'Student B' : null }, draft: 'Keep this' });
+    assert.ok(nodes(app.tree()).some(node => node.props.accessibilityLabel === 'Conversation safety options'));
+    const button = profileButton(app);
+    assert.ok(button);
+    assert.match(textOf(button), /View profile/);
+    button.props.onPress();
+    assert.equal(app.navigation.length, 1);
+    assert.equal(app.navigation[0].pathname, '/messages/profile/[id]');
+    assert.equal(app.navigation[0].params.id, CHAT);
+    assert.equal(app.snapshot().draft, 'Keep this');
+    assert.deepEqual(app.mutations, []);
+  }
+});
+
+test('request status never overrides blocks, deletion or a changed conversation', () => {
+  for (const patch of [{ interaction_blocked: true }, { blocked_by_me: true }, { status: 'removed' },
+    { other_profile_deleted: true }, { other_profile_id: A }, { id: B }]) {
+    const app = harness();
+    app.patchState({ summary: { ...app.snapshot().summary, is_request_chat: true } });
+    const original = profileButton(app);
+    original.props.onPress();
+    assert.equal(app.navigation[0].pathname, '/students/[id]');
+    app.patchState({ summary: { ...app.snapshot().summary, ...patch } });
+    original.props.onPress();
+    assert.equal(app.navigation.length, 1);
+    assert.equal(profileButton(app), undefined);
+  }
+});
+
+test('an unverified participant can send from a request conversation in Messages', () => {
+  const app = harness([message(1)], { verification: 'unverified' });
+  app.patchState({ summary: { ...app.snapshot().summary, is_request_chat: true }, draft: 'Where should we meet?' });
+  assert.doesNotMatch(textOf(app.tree()), /support@joinclu/);
+  const send = nodes(app.tree()).find(node => node.props.accessibilityLabel === 'Send message');
+  assert.equal(send.props.disabled, false);
+  send.props.onPress();
+  assert.deepEqual(app.mutations, ['send']);
 });
 
 test('a valid unnamed peer remains accessible from read-only direct-message history', () => {

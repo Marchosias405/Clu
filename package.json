@@ -10,10 +10,10 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "web:pilot": "node scripts/release/web-pilot.cjs",
+    "web:publish-pilot": "npm run web:pilot && node scripts/release/preview.cjs smoke && eas deploy --export-dir .expo/clu-web-pilot --environment preview --alias pilot",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "check": "npm run lint && npm run typecheck",
-    "db:local-test-emails": "supabase db query --local --file scripts/enable-test-email-signup.sql",
     "test:request-form": "node scripts/test-create-request-form.cjs",
     "test:request-details": "node scripts/test-request-details.cjs",
     "test:request-feed": "node --test scripts/test-request-feed.cjs",
@@ -31,7 +31,7 @@
     "test:student-blocks-local": "node scripts/test-student-blocks-local.cjs",
     "test:offers-lifecycle": "node scripts/test-request-offers-lifecycle.cjs",
     "test:auth-runtime": "node scripts/test-supabase-runtime.cjs && node --test scripts/test-private-drafts.cjs",
-    "test:auth-ui": "node scripts/test-signup-screen.cjs && node --test scripts/test-sign-in-screen.cjs scripts/test-session-recovery.cjs scripts/test-auth-routing.cjs",
+    "test:auth-ui": "node scripts/test-signup-screen.cjs && node --test scripts/test-sign-in-screen.cjs scripts/test-session-recovery.cjs scripts/test-auth-routing.cjs scripts/test-social-sign-in.cjs",
     "test:starter-grants-concurrency": "python scripts/test-starter-grants-concurrency.py",
     "test:messages-client": "node scripts/test-messages-client.cjs && node scripts/test-request-contacts-client.cjs && node scripts/test-group-conversations-client.cjs",
     "test:messages-ui": "node scripts/test-conversation-inbox.cjs && node scripts/test-message-thread.cjs && node scripts/test-message-thread-layout.cjs && node scripts/test-request-conversations-client.cjs && node scripts/test-message-entry-lifecycle.cjs && node scripts/test-classmate-message-entry.cjs && node scripts/test-unread-messages.cjs && node scripts/test-request-contact-entry.cjs && node scripts/test-group-messaging-ui.cjs && node scripts/test-group-create-screen.cjs && node scripts/test-group-app-integration.cjs",
@@ -103,23 +103,33 @@
     "react-native-screens": "~4.16.0",
     "react-native-url-polyfill": "^4.0.0",
     "react-native-web": "~0.21.0",
-    "react-native-worklets": "0.5.1"
+    "react-native-worklets": "0.5.1",
+    "tar": "file:./vendor/expo-cli-tar"
   },
   "devDependencies": {
     "@types/react": "~19.1.0",
     "@types/react-dom": "19.1.7",
-    "babel-plugin-module-resolver": "^5.0.3",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~10.0.0",
     "eslint-import-resolver-typescript": "^4.4.4",
     "playwright-core": "1.62.1",
+    "pngjs": "3.4.0",
     "serve-static": "1.16.3",
     "supabase": "^2.109.1",
     "typescript": "~5.9.2"
   },
   "overrides": {
+    "@expo/metro": "55.1.2",
+    "@types/node": "25.6.0",
+    "chromium-edge-launcher": "0.3.0",
     "decode-uri-component": "$decode-uri-component",
-    "nanoid@^3.0.0": "3.3.20"
+    "glob": "14.0.9",
+    "minimatch@>=8": "11.0.13",
+    "nanoid@^3.0.0": "3.3.20",
+    "postcss": "8.5.35",
+    "tar@^7.5.2": "$tar",
+    "test-exclude": "8.0.0",
+    "uuid": "11.1.1"
   },
   "private": true
 }

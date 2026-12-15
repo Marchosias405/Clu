@@ -16,7 +16,16 @@ async function checkFormLayout(page, action) {
     const submit = await button.boundingBox();
     assert.ok(field && submit);
     assert.ok(field.width >= 300 && field.width <= 460, 'Form controls fit a readable column at ' + width);
-    assert.ok(Math.abs(field.x + field.width / 2 - width / 2) <= 8, 'Form is centered');
+    const track = page.locator('.clu-campus-track:visible').last();
+    if (width >= 1024) {
+      const scene = await track.boundingBox();
+      const panel = await page.locator('.clu-auth-panel:visible').last().boundingBox();
+      assert.ok(scene && panel && Math.abs(scene.x + scene.width - panel.x) <= 1, 'Campus ends at the desktop card');
+      assert.ok(field.x >= panel.x && field.x + field.width <= panel.x + panel.width, 'Field stays inside the card');
+    } else {
+      await track.waitFor({ state: 'hidden' });
+      assert.ok(Math.abs(field.x + field.width / 2 - width / 2) <= 8, 'Compact form is centered');
+    }
     assert.ok(Math.abs(field.x - submit.x) < 1 && Math.abs(field.width - submit.width) < 1, 'Controls align');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }

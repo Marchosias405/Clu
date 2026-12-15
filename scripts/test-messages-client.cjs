@@ -83,13 +83,14 @@ const codeIs = code => error => error.code === code;
 
 (async () => {
   await test('direct block flags survive summary and inbox parsing, malformed states fail closed', async () => {
-    const { api, state } = client(summary({ interaction_blocked: true, blocked_by_me: true, can_open_peer_profile: false }));
+    const { api, state } = client(summary({ interaction_blocked: true, blocked_by_me: true, can_open_peer_profile: false, is_request_chat: true }));
     const direct = await api.loadConversationSummary(A, CHAT);
     assert.equal(direct.interaction_blocked, true);
     assert.equal(direct.can_open_peer_profile, false);
+    assert.equal(direct.is_request_chat, true);
     state.response = [summary({ interaction_blocked: true, blocked_by_me: false })];
     assert.equal((await api.loadConversationPage(A)).items[0].interaction_blocked, true);
-    for (const flags of [{ interaction_blocked: 'true' }, { blocked_by_me: null }, { blocked_by_me: true }, { interaction_blocked: false, blocked_by_me: true }, { can_open_peer_profile: 'true' }]) {
+    for (const flags of [{ interaction_blocked: 'true' }, { blocked_by_me: null }, { blocked_by_me: true }, { interaction_blocked: false, blocked_by_me: true }, { can_open_peer_profile: 'true' }, { is_request_chat: 'true' }]) {
       state.response = summary(flags);
       await assert.rejects(api.loadConversationSummary(A, CHAT), codeIs('INVALID_RESPONSE'));
     }
@@ -134,7 +135,7 @@ const codeIs = code => error => error.code === code;
       { name: 'start_direct_conversation', args: { p_other_profile_id: B } },
       { name: 'open_request_conversation', args: { p_request_id: REQUEST, p_offer_round: 7 } },
       { name: 'get_conversation_summary', args: { p_conversation_id: CHAT } },
-      { name: 'get_my_conversations', args: { p_limit: 20, p_before_activity_at: null, p_before_id: null } },
+      { name: 'get_my_conversation_summaries', args: { p_limit: 20, p_before_activity_at: null, p_before_id: null } },
       { name: 'get_conversation_messages', args: { p_conversation_id: CHAT, p_before_sequence: null, p_limit: 30 } },
       { name: 'send_conversation_message', args: { p_conversation_id: CHAT, p_client_message_id: CLIENT, p_body: 'Hello' } },
       { name: 'mark_conversation_read', args: { p_conversation_id: CHAT, p_through_sequence: HUGE } },
@@ -143,6 +144,28 @@ const codeIs = code => error => error.code === code;
       assert.equal(call.header, 'Authorization');
       assert.equal(call.value, 'Bearer initial-access-token');
     }
+    assert.equal(state.authCalls, state.calls.length * 2);
+  });
+
+  await test('inbox retains profile capabilities and only falls back for a missing RPC', async () => {
+    const { api, state } = client([summary({ is_request_chat: true, can_open_peer_profile: false, other_profile_deleted: false })]);
+    const [contact] = (await api.loadConversationPage(A)).items;
+    assert.equal(contact.is_request_chat, true);
+    assert.equal(contact.can_open_peer_profile, false);
+    assert.equal(contact.other_profile_deleted, false);
+    state.response = [summary({ is_request_chat: 'true' })];
+    await assert.rejects(api.loadConversationPage(A), codeIs('INVALID_RESPONSE'));
+    state.rpcError = { code: '42501' };
+    await assert.rejects(api.loadConversationPage(A), codeIs('42501'));
+    assert.equal(state.calls.length, 3);
+    state.onExecute = ({ name }) => name === 'get_my_conversation_summaries'
+      ? { error: { code: 'PGRST202' } } : { data: [summary()] };
+    const [legacy] = (await api.loadConversationPage(A, { limit: 1 })).items;
+    assert.equal(legacy.can_open_peer_profile, undefined);
+    assert.equal(legacy.is_request_chat, undefined);
+    assert.equal(state.calls.length, 5);
+    assert.equal(state.calls[4].name, 'get_my_conversations');
+    assert.deepEqual(state.calls[4].args, state.calls[3].args);
     assert.equal(state.authCalls, state.calls.length * 2);
   });
 

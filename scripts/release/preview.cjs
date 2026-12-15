@@ -6,7 +6,7 @@ const path = require('node:path');
 const project = 'udbijakeasbvoycjyghe';
 const origin = 'https://' + project + '.supabase.co';
 const expoProject = 'a5524197-aec7-42b0-a8ea-37d5fe714c68';
-const workers = ['account-deletion', 'android-push', 'email-verified'];
+const workers = ['account-deletion', 'android-push', 'email-verified', 'sfu-verification'];
 
 // These local migrations have separate rollout checkpoints. Keep their SQL
 // under CI coverage, but outside the workdir used by Preview db push.
@@ -92,6 +92,7 @@ async function main() {
     });
     assert.ok(response.ok && (await response.json()).external?.email === true, 'Preview email Auth check failed');
     if (command === 'smoke') {
+      await require('./preview-sfu.cjs').requireReadiness(process.env);
       const callback = await fetch(origin + '/functions/v1/email-verified', { redirect: 'error', signal: AbortSignal.timeout(20000) });
       assert.ok(callback.ok && (await callback.text()).startsWith('Clu\n'), 'Preview email callback check failed');
     }

@@ -25,8 +25,8 @@ EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE;
 END;
 $$;
 
-INSERT INTO auth.users (id, email, email_confirmed_at)
-SELECT pg_temp.uid(n), 'safety-report-' || n || '@tests.local', now()
+INSERT INTO auth.users (raw_app_meta_data,id, email, email_confirmed_at)
+SELECT '{"provider":"email"}'::jsonb, pg_temp.uid(n), 'safety-report-' || n || '@sfu.ca', now()
 FROM generate_series(1, 20) n;
 UPDATE public.profiles SET display_name = 'Safety Fixture Student', onboarding_completed_at = now(), is_discoverable = true
 WHERE id IN (SELECT pg_temp.uid(n) FROM generate_series(1,20) n);
@@ -135,7 +135,7 @@ SELECT pg_temp.login(5);
 SELECT ok(EXISTS(SELECT 1 FROM public.requests WHERE id=pg_temp.uid(104)), 'Historical assigned helper can SELECT cancelled request');
 SELECT is(pg_temp.report_result(204,'request',104),'ok','Historical assigned helper can report cancelled assignment');
 SELECT pg_temp.login(3);
-SELECT is(pg_temp.report_result(205,'student',2),'ok','Hidden but complete actor can still report a visible student');
+SELECT is(pg_temp.report_result(205,'student',2),'42501','A hidden viewer cannot report a stranger without access to their profile');
 SELECT pg_temp.login(1);
 
 SELECT is(pg_temp.report(201,'student',2,'harassment','Test details'), (SELECT receipt FROM receipts WHERE name='student'), 'Canonical retry returns exactly the original receipt');

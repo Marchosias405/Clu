@@ -50,7 +50,7 @@ function screen(params = {}) {
       StyleSheet: { create: styles => styles }, Platform: { OS: 'android' },
     },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
-    'expo-router': { useLocalSearchParams: () => params, useRouter: () => ({ push: route => routes.push(route), replace: route => routes.push(route) }) },
+    'expo-router': { usePathname: () => params.pathname ?? '/forgot-password', useRouter: () => ({ push: route => routes.push(route), replace: route => routes.push(route) }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 24 }) },
     '@/context/AuthContext': { useAuth: () => ({
       requestPasswordReset: (...args) => new Promise((resolve, reject) => calls.push({ args, resolve, reject })),
@@ -79,6 +79,19 @@ function screen(params = {}) {
   return { input, button, enterCredentials, fill, press, render, calls, routes, settle,
     text: () => textOf(tree), busy: () => nodes(tree).some(node => node.type === 'ActivityIndicator') };
 }
+
+test('only retired in-app reset links show a warning before requesting a fresh email', async () => {
+  assert.doesNotMatch(screen().text(), /no longer valid/);
+  const app = screen({ pathname: '/auth/reset-password' });
+  assert.match(app.text(), /This reset link is no longer valid/);
+  assert.equal(app.calls.length, 0);
+  app.fill(emailPlaceholder, email);
+  app.press('Send Reset Link');
+  app.calls[0].resolve(null);
+  await app.settle();
+  assert.doesNotMatch(app.text(), /no longer valid/);
+  assert.match(app.text(), /Codes expire and only work once/);
+});
 
 test('reset requests validate email and ignore duplicate keyboard/button submissions', async () => {
   const app=screen(); app.press('Send Reset Link');

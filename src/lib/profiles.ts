@@ -18,6 +18,7 @@ type ProfileRow = {
   campus_id: string | null;
   avatar_path: string | null;
   is_discoverable: boolean;
+  is_sfu_verified: boolean | null;
   onboarding_completed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -53,6 +54,7 @@ const PROFILE_SELECT = `
   campus_id,
   avatar_path,
   is_discoverable,
+  is_sfu_verified,
   onboarding_completed_at,
   created_at,
   updated_at
@@ -68,6 +70,7 @@ function mapProfile(row: ProfileRow): Profile {
     campusId: row.campus_id,
     avatarPath: row.avatar_path,
     isDiscoverable: row.is_discoverable,
+    isSfuVerified: row.is_sfu_verified ?? null,
     onboardingCompletedAt: row.onboarding_completed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -120,6 +123,24 @@ export async function getProfileById(
   return data ? mapProfile(data as ProfileRow) : null;
 }
 
+export async function getOwnProfileVisibility(profileId: string) {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("is_discoverable,visibility_revision,profile_visibility_cooldowns(hide_available_at)")
+    .eq("id", profileId)
+    .single<{
+      is_discoverable: boolean;
+      visibility_revision: string | null;
+      profile_visibility_cooldowns: { hide_available_at: string } | null;
+    }>();
+  if (error) throw error;
+  return {
+    isDiscoverable: data.is_discoverable,
+    revision: data.visibility_revision ?? profileId,
+    hideAvailableAt: data.profile_visibility_cooldowns?.hide_available_at ?? null,
+  };
+}
+
 export async function updateProfile(
   profileId: string,
   input: ProfileUpdateInput
@@ -147,6 +168,10 @@ export async function updateProfile(
   }
 
   if (input.isDiscoverable !== undefined) {
+    if (input.isDiscoverable) {
+      if (!input.shareForFourHours) throw new Error("Reload your profile before sharing.");
+      payload.share_for_four_hours = input.shareForFourHours;
+    }
     payload.is_discoverable = input.isDiscoverable;
   }
 

@@ -1,0 +1,107 @@
+/* global __dirname */
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { Writable } = require('node:stream');
+const { createInterface } = require('node:readline/promises');
+const { project, target } = require('./preview.cjs');
+
+const origin = 'https://' + project + '.supabase.co';
+const day = 24 * 60 * 60 * 1000;
+
+// The release operator records the result in the protected Preview environment.
+// Scope their attestation to the tested backend sources across OS line endings.
+function backendDigest() {
+  const root = path.resolve(__dirname, '../../supabase');
+  const hash = createHash('sha256').update(origin);
+  for (const dir of ['migrations', 'functions/sfu-verification']) {
+    for (const file of fs.readdirSync(path.join(root, dir)).sort()) {
+      if (!/\.(sql|ts|mjs)$/.test(file)) continue;
+      hash.update(dir + '/' + file + '\0');
+      hash.update(fs.readFileSync(path.join(root, dir, file), 'utf8').replaceAll('\r\n', '\n'));
+    }
+  }
+  return hash.digest('hex');
+}
+
+async function checkHosted(env, send = fetch) {
+  target(env);
+  const headers = { apikey: env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' };
+  // Missing RPCs give PGRST202. Both public entry points must exist AND
+  // reject anonymous callers. The delivery check exercises a real session.
+  for (const [rpc, body] of [['is_my_sfu_verified', {}], ['confirm_my_sfu_email', { p_code: '' }]]) {
+    const response = await send(origin + '/rest/v1/rpc/' + rpc, {
+      method: 'POST', redirect: 'error', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+    });
+    assert.ok(response.status === 401 && (await response.json()).code === '42501',
+      'Missing or incorrectly exposed Preview RPC ' + rpc);
+  }
+  const worker = await send(origin + '/functions/v1/sfu-verification', {
+    method: 'HEAD', redirect: 'error', headers, signal: AbortSignal.timeout(15000),
+  });
+  assert.ok(worker.status === 204, 'Check the deployed SFU verification worker and its Resend secret');
+}
+
+async function requireReadiness(env, send = fetch, clock = Date.now) {
+  await checkHosted(env, send);
+  const now = clock();
+  const match = /^(\d{13})\.([a-f0-9]{64})$/.exec(env.CLU_PREVIEW_SFU_CHECK || '');
+  assert.ok(match && match[2] === backendDigest() && Number(match[1]) <= now && now - Number(match[1]) < day,
+    'Run the Preview SFU delivery check and record its fresh result before promotion. See docs/preview-deployment.md');
+}
+
+async function verifyDelivery(client, email, readCode, repeat) {
+  async function status(expected) {
+    const { data, error } = await client.rpc('is_my_sfu_verified');
+    assert.ok(!error && data === expected, 'Unexpected test account eligibility');
+  }
+  await status(false);
+  const sent = await client.functions.invoke('sfu-verification', { body: { email } });
+  assert.ok(!sent.error && sent.data?.accepted === true, 'Preview could not issue the email');
+  const code = (await readCode()).trim();
+  assert.ok(/^[a-f0-9]{10}$/i.test(code), 'Expected the latest 10-character email code');
+  const result = await client.rpc('confirm_my_sfu_email', { p_code: code });
+  // Repeat checks prove delivery using a second test login and the same
+  // mailbox without granting more points or consuming new SFU addresses.
+  assert.ok(repeat ? result.error?.code === 'PT409' : !result.error && result.data === true,
+    'Unexpected verification result. Check the test accounts, mailbox and latest code');
+  await status(!repeat);
+}
+
+async function main() {
+  const mode = process.argv[2];
+  assert.ok(process.stdin.isTTY && ['enroll', 'repeat'].includes(mode), 'Choose enroll or repeat in a private terminal');
+  await checkHosted(process.env);
+  const { createClient } = require('@supabase/supabase-js');
+  const client = createClient(origin, process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  const input = createInterface({ input: process.stdin, terminal: true,
+    output: new Writable({ write(_chunk, _encoding, done) { done(); } }) });
+  const ask = async label => {
+    process.stdout.write(label + ' (hidden) ');
+    const value = await input.question('');
+    process.stdout.write('\n');
+    return value;
+  };
+  let signedIn = false;
+  try {
+    const email = (await ask('Dedicated unverified Preview login')).trim();
+    const password = await ask('Test password');
+    const login = await client.auth.signInWithPassword({ email, password });
+    assert.ok(!login.error && login.data.session, 'Check the dedicated Preview login');
+    signedIn = true;
+    const mailbox = (await ask('Send one code to your controlled SFU test email')).trim();
+    await verifyDelivery(client, mailbox, () => ask('Code received in the SFU inbox'), mode === 'repeat');
+    console.log('CLU_PREVIEW_SFU_CHECK=' + Date.now() + '.' + backendDigest());
+  } finally {
+    input.close();
+    if (signedIn) await client.auth.signOut({ scope: 'local' });
+  }
+}
+
+module.exports = { backendDigest, requireReadiness, verifyDelivery };
+if (require.main === module) main().catch(error => {
+  console.error(error.code === 'ERR_ASSERTION' ? error.message : 'Preview verification check failed');
+  process.exitCode = 1;
+});
