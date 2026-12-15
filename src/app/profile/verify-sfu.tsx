@@ -91,9 +91,9 @@ function VerificationForm({ userId }: { userId: string }) {
             </> : <>
               <Text accessibilityRole="header" style={styles.title}>{enteringCode ? 'Check your SFU inbox' : enteringKey ? 'Request a fresh code' : 'Verify your SFU email'}</Text>
               <Text style={styles.body}>{enteringCode
-                ? `Look for a 10-character code in ${sentTo || 'your SFU email'}. It expires in 10 minutes. If no code arrives, contact support@joinclu.app.`
+                ? `Look for a 10-character code in ${sentTo || 'your SFU email'}. It expires 10 minutes after you first requested it. If no code arrives, contact support@joinclu.app.`
                 : enteringKey
-                ? `This inbox reached its hourly limit. Paste the 32-character Inbox key from the bottom of any Clu SFU verification email sent to ${sentTo} in the last hour. We’ll send a fresh 10-character code for this account to that address. Never share either one.`
+                ? `This inbox reached its hourly limit. Paste the 32-character Inbox key from the bottom of any Clu SFU verification email sent to ${sentTo} in the last hour. We’ll send a 10-character code for this account to that address. Never share either one.`
                 : 'Verify once to qualify for 100 welcome points, message classmates, write course reviews and see full profiles when you and your classmates share them. You can keep using your current sign-in.'}</Text>
               <Text style={styles.label}>{enteringCode ? 'Verification code' : enteringKey ? 'Inbox key' : 'SFU email address'}</Text>
               {enteringCode ? <TextInput key="code" accessibilityLabel="Verification code" style={styles.input} editable={!busy}
@@ -110,7 +110,7 @@ function VerificationForm({ userId }: { userId: string }) {
               {!!message && <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>}
               <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy}
                 onPress={() => void submit()} style={[styles.button, busy && styles.disabled]}>
-                <Text style={styles.buttonText}>{busy ? 'Please wait…' : enteringCode ? 'Verify email' : enteringKey ? 'Send a fresh code' : 'Send verification code'}</Text>
+                <Text style={styles.buttonText}>{busy ? 'Please wait…' : enteringCode ? 'Verify email' : 'Send verification code'}</Text>
               </Pressable>
               <Pressable accessibilityRole="button" disabled={busy} onPress={() => showStep(enteringCode ? 'email' : 'code')}
                 style={styles.secondary}><Text style={styles.link}>{enteringCode ? 'Request a new code' : 'I already have a code'}</Text></Pressable>

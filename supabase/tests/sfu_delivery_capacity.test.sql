@@ -16,9 +16,9 @@ returns boolean language sql as $$
 $$;
 insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data)
   select pg_temp.uid(n),'sfu-delivery-'||n||'@example.org',now(),'{"provider":"email"}'::jsonb
-  from generate_series(1,18) n;
+  from generate_series(1,24) n;
 insert into auth.sessions(id,user_id,created_at)
-  select pg_temp.uid(n+100),pg_temp.uid(n),now() from generate_series(1,18) n;
+  select pg_temp.uid(n+100),pg_temp.uid(n),now() from generate_series(1,24) n;
 create temp table receipts (n int primary key, result jsonb);
 grant select,insert on receipts to service_role;
 
@@ -55,8 +55,6 @@ set local role service_role;
 select is(pg_temp.reserve(7,'delivery@sfu.ca')->>'status','mailbox_limited','An unrelated caller cannot spend protected capacity');
 select is(pg_temp.reserve(7,'delivery@sfu.ca',result->>'inbox_key')->>'status','mailbox_limited',
   'A failed send does not produce a retry credential') from receipts where n=5;
-select is(pg_temp.reserve(7,'unrelated@sfu.ca',result->>'inbox_key')->>'status','mailbox_limited',
-  'A key cannot request mail at another address') from receipts where n=1;
 insert into receipts select 7,pg_temp.reserve(7,'Delivery@sfu.ca',upper(result->>'inbox_key')) from receipts where n=1;
 select is(result->>'status','issued','Only proof from the inbox opens the protected retry') from receipts where n=7;
 select is(pg_temp.reserve(8,'delivery@sfu.ca',result->>'inbox_key')->>'status','rate_limited',
@@ -98,7 +96,7 @@ reset role;
 update account_private.sfu_code_requests set sent_at=now()-interval '2 minutes' where actor=pg_temp.uid(8);
 set local role service_role;
 select is(pg_temp.reserve(9,'delivery@sfu.ca',result->>'inbox_key')->>'status','rate_limited',
-  'Delivered retries are capped even with proof') from receipts where n=2;
+  'Pending retries are capped even with proof') from receipts where n=2;
 reset role;
 select ok(not account_private.is_sfu_verified(pg_temp.uid(8)), 'A retry key by itself cannot verify a login');
 select set_config('test.first',result->>'code',true) from receipts where n=1;
@@ -144,8 +142,17 @@ select ok(pg_temp.reject(11,result),'Failed replacement for an expired code') fr
 select ok(not exists(select from account_private.sfu_challenges where profile_id=pg_temp.uid(11)),
   'An expired challenge cannot be restored');
 update account_private.sfu_code_requests set sent_at=now()-interval '61 minutes' where actor=pg_temp.uid(11);
-select is(pg_temp.reserve(12,'expire@sfu.ca',result->>'inbox_key')->>'status','mailbox_limited',
-  'Inbox keys expire after one hour') from receipts where n=13;
+-- Stale or unrelated proof is irrelevant to an ordinary send. Try the same
+-- keys again after five ordinary sends, when the next send requires proof.
+insert into receipts select 30,pg_temp.reserve(12,'expire@sfu.ca',result->>'inbox_key') from receipts where n=13;
+insert into receipts select 31,pg_temp.reserve(19,'expire@sfu.ca',result->>'inbox_key') from receipts where n=2;
+select is(result->>'status','issued','Expired proof does not block an ordinary send') from receipts where n=30;
+select is(result->>'status','issued','Unrelated proof does not block an ordinary send') from receipts where n=31;
+insert into receipts select n+12,pg_temp.reserve(n,'expire@sfu.ca') from generate_series(20,22) n;
+select is(pg_temp.reserve(23,'expire@sfu.ca',result->>'inbox_key')->>'status','mailbox_limited',
+  'An expired key cannot unlock protected capacity') from receipts where n=13;
+select is(pg_temp.reserve(23,'expire@sfu.ca',result->>'inbox_key')->>'status','mailbox_limited',
+  'A live key from a different mailbox cannot unlock protected capacity') from receipts where n=2;
 -- Successful and uncertain deliveries are terminal. A conflicting late
 -- negative receipt must not free a charge or change the current challenge.
 insert into receipts values(15,pg_temp.reserve(13,'settled@sfu.ca'));
@@ -244,6 +251,37 @@ reset role;
 select ok(exists(select from account_private.sfu_memberships m where m.profile_id=pg_temp.uid(n)
   and m.mailbox=account_private.sfu_mailbox_key((case when n=18 then 'middle-' else 'original-' end)||n||'@sfu.ca')),
   'Only the proven mailbox was linked for fixture '||n) from replacements;
+
+-- Protected A and ordinary B are both pending. Recover A without
+-- reordering the challenges, then let B settle before the receipt for A.
+insert into receipts select 35,pg_temp.reserve(23,'expire@sfu.ca',result->>'inbox_key') from receipts where n=30;
+select is(result->>'status','issued','A valid key unlocks protected A') from receipts where n=35;
+update account_private.sfu_code_requests set sent_at=sent_at-interval '61 seconds' where actor=pg_temp.uid(23);
+insert into receipts values(36,pg_temp.reserve(23,'later@sfu.ca'));
+update account_private.sfu_code_requests set sent_at=sent_at-interval '61 seconds' where actor=pg_temp.uid(23);
+select is(pg_temp.reserve(23,'expire@sfu.ca'),result||'{"replay":true}'::jsonb,
+  'Replay of pending A behind B keeps the original credentials and delivery ID') from receipts where n=35;
+select is((select count(*) from account_private.sfu_code_requests where actor=pg_temp.uid(23)
+  and owner_retry),1::bigint,'Replaying A uses its original protected charge');
+select is((select delivery_id from account_private.sfu_challenges where profile_id=pg_temp.uid(23)),
+  (result->>'delivery_id')::uuid,'B remains current after replaying A') from receipts where n=36;
+select ok(public.record_sfu_delivery(pg_temp.uid(23),(result->>'delivery_id')::uuid,'accepted'),
+  'B settles before A') from receipts where n=36;
+update account_private.sfu_code_requests set sent_at=sent_at-interval '61 seconds' where actor=pg_temp.uid(23);
+select is(pg_temp.reserve(23,'expire@sfu.ca',result->>'inbox_key')->>'status','rate_limited',
+  'Once B settles, pending A cannot be replayed even with valid proof') from receipts where n=30;
+select ok(public.record_sfu_delivery(pg_temp.uid(23),(result->>'delivery_id')::uuid,'accepted'),
+  'The delayed acceptance of protected A is recorded') from receipts where n=35;
+select is(pg_temp.reserve(24,'expire@sfu.ca',result->>'inbox_key')->>'status','mailbox_limited',
+  'Invalid proof still fails when the protected slot has been spent') from receipts where n=13;
+select is(pg_temp.reserve(24,'expire@sfu.ca',result->>'inbox_key')->>'status','rate_limited',
+  'Another valid key cannot exceed the cap after an accepted protected send') from receipts where n=31;
+select set_config('test.protected_a',result->>'code',true) from receipts where n=35;
+select set_config('test.ordinary_b',result->>'code',true) from receipts where n=36;
+set local role authenticated;
+select is(pg_temp.try_code(23,current_setting('test.protected_a')),false,'Late acceptance cannot revive superseded A');
+select is(pg_temp.try_code(23,current_setting('test.ordinary_b')),true,'B remains verifiable after the replay and late receipt');
+reset role;
 
 select * from finish();
 rollback;

@@ -307,21 +307,22 @@ test('only a mailbox limit offers an Inbox key, and a fresh code still needs exp
   assert.doesNotMatch(textOf(render()), /worker details/);
   for (const invalid of ['', '12345ABCDE', key + '1', 'x'.repeat(32)]) {
     field('Inbox key').onChangeText(invalid);
-    await press('Send a fresh code');
+    await press('Send verification code');
     assert.equal(field('Inbox key').value, '');
     assert.match(textOf(render()), /Enter the 32-character Inbox key/);
     assert.equal(requests.length, 1);
   }
   field('Inbox key').onChangeText(' ' + key + ' ');
-  await press('Send a fresh code');
+  await press('Send verification code');
   assert.equal(field('Inbox key').value, '');
   assert.match(textOf(render()), /invalid or expired/);
   assert.ok(!textOf(render()).includes(key));
   const fresh = 'b'.repeat(32);
   field('Inbox key').onChangeText(fresh);
-  await press('Send a fresh code');
+  await press('Send verification code');
   assert.deepEqual(requests, [{ email }, { email, inboxKey: key }, { email, inboxKey: fresh }]);
   assert.match(textOf(render()), /10-character code in student@sfu\.ca/);
+  assert.match(textOf(render()), /10 minutes after you first requested it/);
   assert.equal(field('Verification code').value, '');
   assert.equal(confirmations.length, 0);
   field('Verification code').onChangeText(fresh);

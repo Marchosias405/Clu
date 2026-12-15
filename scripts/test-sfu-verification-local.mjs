@@ -160,7 +160,8 @@ try {
   // Only the small rejection receipt commits. Confirmation must recover
   // the previous code without waiting for the worker to come back.
   ageMailbox(destination);
-  const previous = await requestCode(other, recoveryMailbox);
+  // Ordinary delivery remains available even with proof from the other mailbox.
+  const previous = await requestCode(other, recoveryMailbox, { inboxKey });
   ageMailbox(recoveryMailbox);
   await requestCode(other, recoveryMailbox, { reject: true, loseRecord: true });
   const usePrevious = () => rpc(other, 'confirm_my_sfu_email', { p_code: previous.code });

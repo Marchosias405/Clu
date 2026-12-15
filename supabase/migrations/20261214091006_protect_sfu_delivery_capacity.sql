@@ -44,7 +44,7 @@ $$;
 -- in any order. A settled replacement supersedes all its predecessors.
 -- No receipt can recreate a consumed challenge or refresh its guess budget.
 create function account_private.restore_rejected_sfu_code(p_user_id uuid)
-returns void language plpgsql security invoker set search_path='' as $$
+returns account_private.sfu_code_snapshot[] language plpgsql security invoker set search_path='' as $$
 declare
   current_code account_private.sfu_challenges;
   candidate account_private.sfu_code_snapshot;
@@ -54,7 +54,7 @@ declare
 begin
   select * into current_code from account_private.sfu_challenges
     where profile_id=p_user_id for update;
-  if not found then return; end if;
+  if not found then return usable; end if;
   candidates := array_prepend(row(current_code.delivery_id,current_code.mailbox,current_code.code_hash,
     current_code.expires_at,current_code.attempts)::account_private.sfu_code_snapshot,current_code.previous_codes);
   foreach candidate in array candidates loop
@@ -66,7 +66,7 @@ begin
     -- Legacy codes have no delivery ID. They are already settled.
     exit when receipt is distinct from 'pending';
   end loop;
-  if usable=candidates then return; end if;
+  if usable=candidates then return usable; end if;
   if cardinality(usable)=0 then
     delete from account_private.sfu_challenges where profile_id=p_user_id;
   else
@@ -76,6 +76,7 @@ begin
       attempts=candidate.attempts,previous_codes=usable[2:cardinality(usable)]
     where profile_id=p_user_id;
   end if;
+  return usable;
 end;
 $$;
 revoke all on function account_private.restore_rejected_sfu_code(uuid)
@@ -89,6 +90,7 @@ declare
   issued_at timestamptz;
   delivery uuid;
   recipient bytea;
+  usable account_private.sfu_code_snapshot[];
   replay boolean;
   code text;
   inbox_key text;
@@ -107,7 +109,7 @@ begin
     and safety_private.account_allowed_for(u.id) for update of u for share of s;
   if not found then raise exception using errcode='42501',message='Sign in to verify an SFU email.'; end if;
   if account_private.is_sfu_verified(p_user_id) then return jsonb_build_object('status','already_verified'); end if;
-  perform account_private.restore_rejected_sfu_code(p_user_id);
+  usable := account_private.restore_rejected_sfu_code(p_user_id);
   address_key := account_private.sfu_mailbox_key(p_email);
   perform pg_advisory_xact_lock(hashtextextended(encode(address_key,'hex'),9128));
   issued_at := clock_timestamp();
@@ -121,11 +123,15 @@ begin
   -- address (including the plus tag) and live challenge can retry it.
   -- A retry counts against the caller but reuses the same mailbox slot.
   recipient := points_private.email_fingerprint('sfu-recipient:' || lower(btrim(p_email)));
+  -- A newer pending send to another address must not hide this one.
+  -- Search the same newest-first set used for confirmation without
+  -- promoting an older retry over a newer replacement.
   select r.delivery_id into delivery
-    from account_private.sfu_challenges c join account_private.sfu_code_requests r
-      on r.delivery_id=c.delivery_id and r.actor=c.profile_id
-    where c.profile_id=p_user_id and r.outcome='pending' and r.recipient_hash=recipient
-      and c.expires_at>issued_at+interval '1 minute' and c.attempts<5;
+    from unnest(usable) with ordinality c join account_private.sfu_code_requests r
+      on r.delivery_id=c.delivery_id and r.actor=p_user_id
+    where r.outcome='pending' and r.mailbox=address_key and r.recipient_hash=recipient
+      and c.expires_at>issued_at+interval '1 minute' and c.attempts<5
+    order by c.ordinality limit 1;
   replay := found;
   -- Reconstruct only the original message. The random delivery UUID is a
   -- provider idempotency key, never the secret used for these two HMACs.
@@ -136,16 +142,6 @@ begin
     insert into account_private.sfu_code_requests(actor,mailbox,sent_at,outcome)
       values(p_user_id,address_key,issued_at,'retry');
     return jsonb_build_object('status','issued','delivery_id',delivery,'code',code,'inbox_key',inbox_key,'replay',true);
-  end if;
-
-  -- A live replay already proved entitlement to its slot. A key that
-  -- expired during cooldown must only affect a new delivery.
-  if p_inbox_key is not null and (p_inbox_key !~ '^[a-fA-F0-9]{32}$' or not exists(
-    select from account_private.sfu_code_requests
-    where mailbox=address_key and outcome not in ('rejected','retry')
-      and inbox_key_hash=points_private.email_fingerprint('sfu-inbox:' || p_inbox_key)
-  )) then
-    return jsonb_build_object('status','mailbox_limited');
   end if;
 
   select count(*) filter (where not owner_retry),
@@ -159,8 +155,19 @@ begin
   -- sends, the inbox owner has one protected retry. An inbox key authorizes
   -- only a fresh email to this mailbox, never a claim or another account's OTP.
   needs_proof := normal_count >= 5 or own_count >= 2;
-  if needs_proof and retry_used then return jsonb_build_object('status','rate_limited'); end if;
-  if needs_proof and p_inbox_key is null then return jsonb_build_object('status','mailbox_limited'); end if;
+  -- An ordinary slot may have opened while the student was entering a
+  -- key. Validate proof only when it would authorize an extra delivery.
+  if needs_proof then
+    if p_inbox_key is not null and (p_inbox_key !~ '^[a-fA-F0-9]{32}$' or not exists(
+      select from account_private.sfu_code_requests
+      where mailbox=address_key and outcome not in ('rejected','retry')
+        and inbox_key_hash=points_private.email_fingerprint('sfu-inbox:' || p_inbox_key)
+    )) then
+      return jsonb_build_object('status','mailbox_limited');
+    end if;
+    if retry_used then return jsonb_build_object('status','rate_limited'); end if;
+    if p_inbox_key is null then return jsonb_build_object('status','mailbox_limited'); end if;
+  end if;
   insert into account_private.sfu_code_requests
     (actor,mailbox,sent_at,delivery_id,inbox_key_hash,owner_retry,recipient_hash,outcome)
   values (p_user_id,address_key,issued_at,delivery,
