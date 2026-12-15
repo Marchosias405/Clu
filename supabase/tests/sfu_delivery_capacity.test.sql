@@ -16,9 +16,9 @@ returns boolean language sql as $$
 $$;
 insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data)
   select pg_temp.uid(n),'sfu-delivery-'||n||'@example.org',now(),'{"provider":"email"}'::jsonb
-  from generate_series(1,14) n;
+  from generate_series(1,18) n;
 insert into auth.sessions(id,user_id,created_at)
-  select pg_temp.uid(n+100),pg_temp.uid(n),now() from generate_series(1,14) n;
+  select pg_temp.uid(n+100),pg_temp.uid(n),now() from generate_series(1,18) n;
 create temp table receipts (n int primary key, result jsonb);
 grant select,insert on receipts to service_role;
 
@@ -77,7 +77,17 @@ select ok(exists(select from account_private.sfu_challenges where profile_id=pg_
   and attempts=3 and expires_at=now()+interval '5 minutes'),'Recovery preserves guess count and expiration');
 select is((select count(*) from account_private.sfu_code_requests where actor=pg_temp.uid(7)
   and owner_retry),1::bigint,'One owner charge across interrupted workers');
+-- The key used by actor 7 expires during cooldown. Fill the released
+-- ordinary slot again so that a new send would still need proof.
+update account_private.sfu_code_requests set sent_at=now()-interval '61 minutes' where actor=pg_temp.uid(1);
+update account_private.sfu_code_requests set sent_at=now()-interval '2 minutes' where actor=pg_temp.uid(7);
 set local role service_role;
+select is(pg_temp.reserve(5,'delivery@sfu.ca')->>'status','issued','Another caller fills the expired slot');
+insert into receipts select 20,pg_temp.reserve(7,'delivery@sfu.ca',result->>'inbox_key') from receipts where n=1;
+select ok((select result from receipts where n=20)=result||'{"replay":true}'::jsonb,
+  'Expired proof does not block recovery of an authorized delivery') from receipts where n=7;
+select is(pg_temp.reserve(9,'delivery@sfu.ca',result->>'inbox_key')->>'status','mailbox_limited',
+  'Expired proof cannot authorize a new delivery') from receipts where n=1;
 select ok(public.note_sfu_rejection(pg_temp.uid(7),(result->>'delivery_id')::uuid),
   'A rejection receipt alone releases the protected slot') from receipts where n=7;
 select ok(public.note_sfu_rejection(pg_temp.uid(7),(result->>'delivery_id')::uuid),
@@ -88,7 +98,7 @@ reset role;
 update account_private.sfu_code_requests set sent_at=now()-interval '2 minutes' where actor=pg_temp.uid(8);
 set local role service_role;
 select is(pg_temp.reserve(9,'delivery@sfu.ca',result->>'inbox_key')->>'status','rate_limited',
-  'Delivered retries are capped even with proof') from receipts where n=1;
+  'Delivered retries are capped even with proof') from receipts where n=2;
 reset role;
 select ok(not account_private.is_sfu_verified(pg_temp.uid(8)), 'A retry key by itself cannot verify a login');
 select set_config('test.first',result->>'code',true) from receipts where n=1;
@@ -175,12 +185,65 @@ select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.uid(14),
 select is(public.confirm_my_sfu_email('wrong'),false,'Both pending codes share a guess limit');
 reset role;
 select ok(exists(select from account_private.sfu_challenges where profile_id=pg_temp.uid(14)
-  and attempts=1 and previous_attempts=1),'Failed guesses count against both credentials');
+  and attempts=1),'Failed guesses count against the current credential');
 set local role authenticated;
 select is(public.confirm_my_sfu_email(current_setting('test.before')),true,'Previous valid code works before any receipt');
 select is(public.confirm_my_sfu_email(current_setting('test.after')),false,'Claiming either code consumes both');
 reset role;
 select ok(exists(select from account_private.sfu_memberships where profile_id=pg_temp.uid(14)
   and mailbox=account_private.sfu_mailbox_key('before@sfu.ca')),'Only the proven mailbox can be claimed');
+-- A was delivered. B and C target different mailboxes and have no receipt
+-- yet. Keep the same setup for both rejection orders and delayed receipts.
+create temp table replacements (n int primary key, a jsonb, b jsonb, c jsonb);
+grant select on replacements to authenticated;
+insert into replacements(n,a) select n,pg_temp.reserve(n,'original-'||n||'@sfu.ca') from generate_series(15,18) n;
+select ok(public.record_sfu_delivery(pg_temp.uid(n),(a->>'delivery_id')::uuid,'accepted'),
+  'A was delivered for fixture '||n) from replacements;
+update account_private.sfu_challenges set attempts=3,expires_at=now()+interval '3 minutes'
+  where profile_id in (select pg_temp.uid(n) from replacements);
+update account_private.sfu_code_requests set sent_at=sent_at-interval '61 seconds'
+  where actor in (select pg_temp.uid(n) from replacements);
+update replacements set b=pg_temp.reserve(n,'middle-'||n||'@sfu.ca');
+update account_private.sfu_code_requests set sent_at=sent_at-interval '61 seconds'
+  where actor in (select pg_temp.uid(n) from replacements);
+update replacements set c=pg_temp.reserve(n,'newest-'||n||'@sfu.ca');
+select ok(b->>'status'='issued' and c->>'status'='issued','Both replacements issued for fixture '||n) from replacements;
+
+create function pg_temp.try_code(n integer, code text) returns boolean language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub',pg_temp.uid(n)::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object(
+    'sub',pg_temp.uid(n),'role','authenticated','session_id',pg_temp.uid(n+100))::text,true);
+  return public.confirm_my_sfu_email(code);
+end;
+$$;
+set local role authenticated;
+select is(pg_temp.try_code(16,'wrong'),false,'A wrong guess while B and C are pending spends an attempt on A');
+reset role;
+select ok(pg_temp.reject(n,b),'B rejected first') from replacements where n=15;
+select ok(pg_temp.reject(n,c),'C rejected second') from replacements where n=15;
+select ok(pg_temp.reject(n,c),'C rejected first') from replacements where n=16;
+select ok(pg_temp.reject(n,b),'B rejected second') from replacements where n=16;
+select ok(exists(select from account_private.sfu_challenges ch where ch.profile_id=pg_temp.uid(n)
+  and ch.delivery_id=(a->>'delivery_id')::uuid
+  and ch.mailbox=account_private.sfu_mailbox_key('original-'||n||'@sfu.ca')
+  and ch.code_hash=points_private.email_fingerprint(pg_temp.uid(n)::text||':'||(a->>'code'))
+  and ch.expires_at=now()+interval '3 minutes' and ch.attempts=case when n=16 then 4 else 3 end),
+  'A retains its exact credentials, deadline and spent guesses for fixture '||n) from replacements where n in (15,16);
+
+select ok(public.note_sfu_rejection(pg_temp.uid(n),(c->>'delivery_id')::uuid),
+  'Only the C rejection receipt committed while B is pending') from replacements where n=17;
+select ok(public.record_sfu_delivery(pg_temp.uid(n),(b->>'delivery_id')::uuid,'accepted'),
+  'B accepted while C is pending') from replacements where n=18;
+select ok(pg_temp.reject(n,c),'C rejected after B was accepted') from replacements where n=18;
+set local role authenticated;
+select is(pg_temp.try_code(n,a->>'code'),true,'A still verifies for fixture '||n) from replacements where n in (15,16,17);
+select is(pg_temp.try_code(n,a->>'code'),false,'A cannot supersede an accepted B') from replacements where n=18;
+select is(pg_temp.try_code(n,b->>'code'),true,'B remains usable after C was rejected') from replacements where n=18;
+reset role;
+select ok(exists(select from account_private.sfu_memberships m where m.profile_id=pg_temp.uid(n)
+  and m.mailbox=account_private.sfu_mailbox_key((case when n=18 then 'middle-' else 'original-' end)||n||'@sfu.ca')),
+  'Only the proven mailbox was linked for fixture '||n) from replacements;
+
 select * from finish();
 rollback;

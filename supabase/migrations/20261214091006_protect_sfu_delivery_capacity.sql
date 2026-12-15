@@ -4,15 +4,16 @@ set local statement_timeout = '60s';
 
 -- Issue the challenge and charge the mailbox in one transaction before the
 -- worker sends email. Losing a provider response cannot invalidate the email.
--- Keep one rollback snapshot on the active challenge so deleting or consuming
--- it also invalidates the snapshot. No plaintext codes or keys are stored.
+-- Each pending send may be followed by another. Keep the unexpired
+-- alternatives on the challenge so consumption or deletion removes them
+-- together. Only hashes are retained. The caller limit bounds the array.
+create type account_private.sfu_code_snapshot as (
+  delivery_id uuid, mailbox bytea, code_hash bytea, expires_at timestamptz, attempts smallint
+);
+revoke all on type account_private.sfu_code_snapshot from public,anon,authenticated,service_role;
 alter table account_private.sfu_challenges
   add column delivery_id uuid,
-  add column previous_id uuid,
-  add column previous_mailbox bytea,
-  add column previous_hash bytea,
-  add column previous_expiry timestamptz,
-  add column previous_attempts smallint;
+  add column previous_codes account_private.sfu_code_snapshot[] not null default '{}';
 alter table account_private.sfu_code_requests
   add column delivery_id uuid,
   -- Historical sends predate the worker receipt protocol. Never replay them.
@@ -39,29 +40,41 @@ begin
 end;
 $$;
 
--- Caller holds the actor lock. Nothing here can issue a fresh challenge.
+-- Caller holds the actor lock. Walk newest to oldest, skipping rejections
+-- in any order. A settled replacement supersedes all its predecessors.
+-- No receipt can recreate a consumed challenge or refresh its guess budget.
 create function account_private.restore_rejected_sfu_code(p_user_id uuid)
 returns void language plpgsql security invoker set search_path='' as $$
 declare
-  rejected_id uuid;
+  current_code account_private.sfu_challenges;
+  candidate account_private.sfu_code_snapshot;
+  candidates account_private.sfu_code_snapshot[];
+  usable account_private.sfu_code_snapshot[] := '{}';
+  receipt text;
 begin
-  select c.delivery_id into rejected_id
-    from account_private.sfu_challenges c join account_private.sfu_code_requests r
-      on r.delivery_id=c.delivery_id and r.actor=c.profile_id
-    where c.profile_id=p_user_id and r.outcome='rejected';
+  select * into current_code from account_private.sfu_challenges
+    where profile_id=p_user_id for update;
   if not found then return; end if;
-  -- Never recreate a consumed challenge, overwrite a newer code, or
-  -- restore a previous send that was itself rejected out of order.
-  update account_private.sfu_challenges c
-    set delivery_id=previous_id, mailbox=previous_mailbox, code_hash=previous_hash,
-        expires_at=previous_expiry, attempts=previous_attempts,
-        previous_id=null,previous_mailbox=null,previous_hash=null,previous_expiry=null,previous_attempts=null
-    where profile_id=p_user_id and delivery_id=rejected_id
-      and previous_expiry>clock_timestamp() and previous_attempts<5
-      and not exists (select from account_private.sfu_code_requests r
-        where r.delivery_id=c.previous_id and r.outcome='rejected');
-  if not found then
-    delete from account_private.sfu_challenges where profile_id=p_user_id and delivery_id=rejected_id;
+  candidates := array_prepend(row(current_code.delivery_id,current_code.mailbox,current_code.code_hash,
+    current_code.expires_at,current_code.attempts)::account_private.sfu_code_snapshot,current_code.previous_codes);
+  foreach candidate in array candidates loop
+    select r.outcome into receipt from account_private.sfu_code_requests r
+      where r.actor=p_user_id and r.delivery_id=candidate.delivery_id;
+    continue when receipt='rejected';
+    exit when candidate.expires_at<=clock_timestamp() or candidate.attempts>=5;
+    usable := array_append(usable,candidate);
+    -- Legacy codes have no delivery ID. They are already settled.
+    exit when receipt is distinct from 'pending';
+  end loop;
+  if usable=candidates then return; end if;
+  if cardinality(usable)=0 then
+    delete from account_private.sfu_challenges where profile_id=p_user_id;
+  else
+    candidate := usable[1];
+    update account_private.sfu_challenges set delivery_id=candidate.delivery_id,
+      mailbox=candidate.mailbox,code_hash=candidate.code_hash,expires_at=candidate.expires_at,
+      attempts=candidate.attempts,previous_codes=usable[2:cardinality(usable)]
+    where profile_id=p_user_id;
   end if;
 end;
 $$;
@@ -114,14 +127,6 @@ begin
     where c.profile_id=p_user_id and r.outcome='pending' and r.recipient_hash=recipient
       and c.expires_at>issued_at+interval '1 minute' and c.attempts<5;
   replay := found;
-  if p_inbox_key is not null and (p_inbox_key !~ '^[a-fA-F0-9]{32}$' or not exists(
-    select from account_private.sfu_code_requests
-    where mailbox=address_key and outcome not in ('rejected','retry')
-      and inbox_key_hash=points_private.email_fingerprint('sfu-inbox:' || p_inbox_key)
-  )) then
-    return jsonb_build_object('status','mailbox_limited');
-  end if;
-
   -- Reconstruct only the original message. The random delivery UUID is a
   -- provider idempotency key, never the secret used for these two HMACs.
   delivery := coalesce(delivery,gen_random_uuid());
@@ -131,6 +136,16 @@ begin
     insert into account_private.sfu_code_requests(actor,mailbox,sent_at,outcome)
       values(p_user_id,address_key,issued_at,'retry');
     return jsonb_build_object('status','issued','delivery_id',delivery,'code',code,'inbox_key',inbox_key,'replay',true);
+  end if;
+
+  -- A live replay already proved entitlement to its slot. A key that
+  -- expired during cooldown must only affect a new delivery.
+  if p_inbox_key is not null and (p_inbox_key !~ '^[a-fA-F0-9]{32}$' or not exists(
+    select from account_private.sfu_code_requests
+    where mailbox=address_key and outcome not in ('rejected','retry')
+      and inbox_key_hash=points_private.email_fingerprint('sfu-inbox:' || p_inbox_key)
+  )) then
+    return jsonb_build_object('status','mailbox_limited');
   end if;
 
   select count(*) filter (where not owner_retry),
@@ -155,9 +170,9 @@ begin
   values (p_user_id,address_key,points_private.email_fingerprint(p_user_id::text || ':' || code),
     issued_at+interval '10 minutes',0,delivery)
   on conflict(profile_id) do update set
-    previous_id=current_code.delivery_id, previous_mailbox=current_code.mailbox,
-    previous_hash=current_code.code_hash, previous_expiry=current_code.expires_at,
-    previous_attempts=current_code.attempts, delivery_id=excluded.delivery_id,
+    previous_codes=array_prepend(row(current_code.delivery_id,current_code.mailbox,current_code.code_hash,
+      current_code.expires_at,current_code.attempts)::account_private.sfu_code_snapshot,current_code.previous_codes),
+    delivery_id=excluded.delivery_id,
     mailbox=excluded.mailbox, code_hash=excluded.code_hash, expires_at=excluded.expires_at, attempts=0;
   return jsonb_build_object('status','issued','delivery_id',delivery,'code',code,'inbox_key',inbox_key);
 end;
@@ -186,8 +201,6 @@ begin
     inbox_key_hash=case when p_outcome='rejected' then null else inbox_key_hash end
     where actor=p_user_id and delivery_id=p_delivery_id and outcome='pending';
   if not found then return false; end if;
-  if p_outcome<>'rejected' then return true; end if;
-
   perform account_private.restore_rejected_sfu_code(p_user_id);
   return true;
 end;
@@ -195,29 +208,35 @@ $$;
 
 create or replace function account_private.confirm_my_sfu_email(p_code text) returns boolean
 language plpgsql security definer set search_path='' as $$
-declare actor uuid:=safety_private.require_appeal_actor(); challenge account_private.sfu_challenges; linked uuid;
+declare
+  actor uuid:=safety_private.require_appeal_actor();
+  challenge account_private.sfu_challenges;
+  submitted bytea;
+  matched bytea;
+  linked uuid;
 begin
   perform safety_private.check_account_access();
   perform 1 from auth.users where id=actor for update;
   perform account_private.restore_rejected_sfu_code(actor);
   select * into challenge from account_private.sfu_challenges where profile_id=actor for update;
   if not found or challenge.expires_at<=clock_timestamp() or challenge.attempts>=5 then return false; end if;
-  -- Until the worker records the outcome, keep the previous valid code
-  -- usable. Check its own counter and deadline, and spend guesses on both.
-  if length(btrim(p_code)) is distinct from 10 or challenge.code_hash is distinct from
-     points_private.email_fingerprint(actor::text||':'||upper(btrim(p_code))) then
-    if challenge.previous_expiry>clock_timestamp() and challenge.previous_attempts<5
-       and challenge.previous_hash=points_private.email_fingerprint(actor::text||':'||upper(btrim(p_code)))
-       and exists (select from account_private.sfu_code_requests r
-         where r.delivery_id=challenge.delivery_id and r.outcome='pending')
-       and not exists (select from account_private.sfu_code_requests r
-         where r.delivery_id=challenge.previous_id and r.outcome='rejected') then
-      challenge.mailbox := challenge.previous_mailbox;
-    else
-      update account_private.sfu_challenges
-        set attempts=attempts+1, previous_attempts=previous_attempts+1 where profile_id=actor;
+  if length(btrim(p_code))=10 then
+    submitted := points_private.email_fingerprint(actor::text||':'||upper(btrim(p_code)));
+  end if;
+  if challenge.code_hash is distinct from submitted then
+    select s.mailbox into matched from unnest(challenge.previous_codes) s
+      where s.code_hash=submitted and s.expires_at>clock_timestamp() and s.attempts<5 limit 1;
+    if not found then
+      -- A guess tests every eligible alternative. Charge it to all of them.
+      update account_private.sfu_challenges set attempts=attempts+1,
+        previous_codes=array(
+          select row(s.delivery_id,s.mailbox,s.code_hash,s.expires_at,(s.attempts+1)::smallint)
+            ::account_private.sfu_code_snapshot
+          from unnest(challenge.previous_codes) with ordinality s order by s.ordinality
+        ) where profile_id=actor;
       return false;
     end if;
+    challenge.mailbox := matched;
   end if;
   delete from account_private.sfu_challenges where profile_id=actor;
   insert into account_private.sfu_memberships values(actor,challenge.mailbox,false)
