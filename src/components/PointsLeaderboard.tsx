@@ -178,7 +178,7 @@ function PrivacySheet({ board, saving, close, save }: {
         </View>
       </View>
       <Pressable accessibilityRole="button" disabled={saving} style={[s.save, saving && s.pressed]}
-        onPress={() => draft === board.identity_private ? close() : save(draft)}>
+        onPress={() => save(draft)}>
         {saving && <ActivityIndicator color="white" />}
         <Text style={s.white}>{saving ? 'Saving…' : 'Save preference'}</Text>
       </Pressable>

@@ -97,7 +97,7 @@ Use **Requests → Leaderboard** on the local v12 APK. The [leaderboard migratio
 - [ ] **Sender verification.** As C, start a new leaderboard chat with an opted-in unverified student who shares their profile and has no request chat with C. Check that they can read it but cannot reply before verifying. Confirm B can still message A about a request.
 - [ ] **Separate settings.** Change leaderboard privacy in both directions. Reopen Clu and check that profile sharing and its four-hour deadline stayed unchanged. Change profile visibility when eligible and check that the saved leaderboard choice persists.
 - [ ] **Stale access.** Open A’s shared card as C. Make A anonymous before C taps **Message**. Check the board refreshes and no chat opens, even with an existing thread. Repeat with the list still open and tap the old card. Check that blocking either way also hides A’s identity from C and disables contact from the board. Undo the test block.
-- [ ] **Device changes.** Leave Privacy open on one device and change the same account’s setting on another. Saving an older change should prompt a refresh. Switch accounts and confirm the previous rank, photo and open profile have cleared.
+- [ ] **Device changes.** Save an unchanged private choice and confirm it stays private. Reopen Privacy, then select **Show my name** for the same account on another device. On the first device, tap **Save preference** without changing anything. Expect a refresh prompt. Tap **Try again** and check the new setting before restoring privacy. Switch accounts and confirm the previous rank, photo and open profile have cleared.
 
 ### Follow-up checks after the client and backend update
 

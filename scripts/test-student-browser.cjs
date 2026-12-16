@@ -128,6 +128,43 @@ async function checkHomeLayout(page, name) {
   await page.getByRole('button', { name: 'Add a course', exact: true }).waitFor();
 }
 
+async function checkLeaderboardSave(page, backend) {
+  const button = name => page.getByRole('button', { name, exact: true });
+  const endpoint = backend.url + '/rest/v1/rpc/set_leaderboard_privacy';
+  async function save() {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'POST'),
+      button('Save preference').click(),
+    ]);
+    return response.json();
+  }
+  await page.getByRole('tab', { name: 'Requests', exact: true }).click();
+  await button('Leaderboard').click();
+  await button('Leaderboard privacy').click();
+  const fresh = await save();
+  assert.equal(fresh.identity_private, true, 'An unchanged private draft is confirmed by the server');
+  await button('Save preference').waitFor({ state: 'hidden' });
+  await button('Leaderboard privacy').click();
+
+  // A second save reaches local Supabase first, while this sheet still shows
+  // the original private choice. The first device must submit its old revision.
+  const changeElsewhere = async route => {
+    const other = await route.fetch({ postData: { p_identity_private: false, p_revision: fresh.revision } });
+    assert.equal((await other.json()).identity_private, false);
+    await route.continue();
+  };
+  await page.route(endpoint, changeElsewhere, { times: 1 });
+  const stale = await save();
+  assert.equal(stale.code, '40001');
+  await page.getByText('Your leaderboard preference changed on another device. Refresh to review it.', { exact: true }).waitFor();
+  await button('Try again').click();
+  await button('Leaderboard privacy').click();
+  await page.getByText('Keep my identity private', { exact: true }).click();
+  assert.equal((await save()).identity_private, true);
+  await button('Back to requests').click();
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+}
+
 async function checkHomeRetry(page, code) {
   const course = page.getByRole('button', { name: new RegExp('^' + code + ', .*View classmates$') });
   await course.waitFor();
@@ -328,6 +365,8 @@ async function run() {
     console.log('PASS two browser sessions register and complete discoverable profiles');
     await checkHomeLayout(poster.page, poster.name);
     console.log('PASS narrow Home layout and all five bottom-tab destinations');
+    await checkLeaderboardSave(poster.page, backend);
+    console.log('PASS unchanged leaderboard privacy saves check fresh and stale revisions');
 
     await poster.page.getByText('Profile', { exact: true }).last().click();
     await poster.page.getByText('Log Out', { exact: true }).click();

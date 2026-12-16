@@ -44,7 +44,8 @@ select pg_temp.uid(n), 'rank-student-' || n || case when n = 3 then '@example.te
   now(), '{"provider":"email"}'::jsonb from generate_series(1, 9) n;
 insert into auth.sessions (id, user_id, created_at)
 select pg_temp.uid(1000 + n), pg_temp.uid(n), now()
-from generate_series(1, 9) n;
+from generate_series(1, 9) n
+union all select pg_temp.uid(1102), pg_temp.uid(1), now();
 insert into auth.sessions (id, user_id, created_at, not_after)
 values (pg_temp.uid(1100), pg_temp.uid(1), now() - interval '1 day', now() - interval '1 hour'),
        (pg_temp.uid(1101), pg_temp.uid(2), now() - interval '1 day', now() - interval '1 hour');
@@ -132,8 +133,21 @@ select is(public.set_leaderboard_privacy(true, pg_temp.revision())->'entries'->0
 select throws_ok($$select public.set_leaderboard_privacy(false, pg_temp.uid(1))$$, '40001', null,
   'An old device cannot republish a private identity');
 select is(public.get_points_leaderboard()->'identity_private', 'true'::jsonb, 'A stale save changes nothing');
+create temp table unchanged_save as
+  with current_choice as materialized (select pg_temp.revision() as revision)
+  select revision, public.set_leaderboard_privacy(true, revision) as saved from current_choice;
+select is(saved->'identity_private', 'true'::jsonb, 'Saving an unchanged private choice succeeds with a fresh revision')
+from unchanged_save;
+select ok((saved->>'revision')::uuid <> revision and (saved->>'revision')::uuid = pg_temp.revision(),
+  'An unchanged save returns the new stored revision') from unchanged_save;
+select pg_temp.login(1, 102);
 select is(public.set_leaderboard_privacy(false, pg_temp.revision())->'identity_private', 'false'::jsonb,
-  'A fresh choice may show the identity again');
+  'A second device can opt in with the current revision');
+select pg_temp.login(1);
+select throws_ok($$select public.set_leaderboard_privacy(true, (saved->>'revision')::uuid) from unchanged_save$$,
+  '40001', null, 'Saving an unchanged local choice still checks for a newer choice on another device');
+select is(public.get_points_leaderboard()->'identity_private', 'false'::jsonb,
+  'The stale private choice leaves the opt-in from the second device intact');
 select results_eq(
   $$select p.is_discoverable, p.visibility_revision, c.hide_available_at
     from public.profiles p join public.profile_visibility_cooldowns c on c.profile_id = p.id where p.id = auth.uid()$$,
