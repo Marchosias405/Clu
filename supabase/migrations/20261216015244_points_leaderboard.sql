@@ -140,7 +140,8 @@ begin
       where profile_id = viewer and revision = p_revision;
   end if;
   if not found then
-    raise exception 'Leaderboard privacy changed. Refresh and review your choice.' using errcode = '40001';
+    -- Retrying a stale revision cannot succeed. Return a conflict immediately.
+    raise exception 'Leaderboard privacy changed. Refresh and review your choice.' using errcode = 'PT409';
   end if;
   return request_private.points_leaderboard();
 end;
@@ -164,6 +165,12 @@ begin
   ) then
     raise exception 'Leaderboard profile unavailable.' using errcode = '42501';
   end if;
+
+  -- Account deletion takes SHARE ROW EXCLUSIVE on public tables in name
+  -- order, then updates conversations before profiles. Reserve the first DM
+  -- write table in that order before taking profile locks, even on reuse.
+  -- ROW EXCLUSIVE permits other chats while excluding concurrent deletion.
+  lock table public.conversation_members in row exclusive mode;
 
   -- Use the ordinary DM/block lock order. Hold both profile switches and the
   -- recipient's board opt-in through creation, including when a pair exists.

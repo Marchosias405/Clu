@@ -159,7 +159,7 @@ async function checkLeaderboardSave({ page, account }, backend) {
   assert.ifError(changed.error);
   assert.equal(changed.data.identity_private, false);
   const stale = await save();
-  assert.equal(stale.code, '40001');
+  assert.equal(stale.code, 'PT409');
   await page.getByText('Your leaderboard preference changed on another device. Refresh to review it.', { exact: true }).waitFor();
   await button('Try again').click();
   await button('Leaderboard privacy').click();

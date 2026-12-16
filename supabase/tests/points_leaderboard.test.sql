@@ -120,7 +120,7 @@ select is(pg_temp.entry(1)->'points', public.get_my_points()->'balance',
   'Rank uses the exact profile total, including reserved points');
 select throws_ok($$select public.set_leaderboard_privacy(false, null)$$, '22023', null, 'A revision is required');
 select throws_ok($$select public.set_leaderboard_privacy(null, pg_temp.uid(1))$$, '22023', null, 'An explicit choice is required');
-select throws_ok($$select public.set_leaderboard_privacy(false, pg_temp.uid(2))$$, '40001', null,
+select throws_ok($$select public.set_leaderboard_privacy(false, pg_temp.uid(2))$$, 'PT409', null,
   'A peer revision cannot change another account');
 create temp table prior_visibility as
   select p.is_discoverable, p.visibility_revision, c.hide_available_at
@@ -130,7 +130,7 @@ select is(public.set_leaderboard_privacy(false, pg_temp.revision())->'identity_p
 select isnt(pg_temp.revision(), pg_temp.uid(1), 'A successful write advances only the leaderboard revision');
 select is(public.set_leaderboard_privacy(true, pg_temp.revision())->'entries'->0,
   pg_temp.private_entry(1, 9800, 'Major 1', true), 'Hiding an identity is immediate during the basic profile cooldown');
-select throws_ok($$select public.set_leaderboard_privacy(false, pg_temp.uid(1))$$, '40001', null,
+select throws_ok($$select public.set_leaderboard_privacy(false, pg_temp.uid(1))$$, 'PT409', null,
   'An old device cannot republish a private identity');
 select is(public.get_points_leaderboard()->'identity_private', 'true'::jsonb, 'A stale save changes nothing');
 create temp table unchanged_save as
@@ -145,7 +145,7 @@ select is(public.set_leaderboard_privacy(false, pg_temp.revision())->'identity_p
   'A second device can opt in with the current revision');
 select pg_temp.login(1);
 select throws_ok($$select public.set_leaderboard_privacy(true, (saved->>'revision')::uuid) from unchanged_save$$,
-  '40001', null, 'Saving an unchanged local choice still checks for a newer choice on another device');
+  'PT409', null, 'Saving an unchanged local choice still checks for a newer choice on another device');
 select is(public.get_points_leaderboard()->'identity_private', 'false'::jsonb,
   'The stale private choice leaves the opt-in from the second device intact');
 select results_eq(

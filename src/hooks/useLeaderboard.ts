@@ -78,7 +78,7 @@ export function useLeaderboard(userId: string) {
           return;
         }
       }
-      setNotice(code === '40001' ? 'Your leaderboard preference changed on another device. Refresh to review it.'
+      setNotice(code === 'PT409' ? 'Your leaderboard preference changed on another device. Refresh to review it.'
         : action.kind === 'message' ? 'Couldn’t open this chat. Refresh the leaderboard to check access.'
         : action.kind === 'save' ? 'Couldn’t confirm your preference. Refresh to check it before trying again.'
         : 'Couldn’t load the leaderboard. Check your connection and try again.');

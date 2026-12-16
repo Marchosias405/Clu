@@ -77,7 +77,7 @@ def pair_lock(first, second):
             f"'campusclutch:direct:{low}:{high}',0)); end $lock$;")
 
 
-def race(lock_query, calls):
+def race(lock_query, calls, *, before_release=''):
     marker = 'messages-' + uuid.uuid4().hex
     blocker = subprocess.Popen(ARGS, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True, env=dict(ENV, PGAPPNAME=marker+'-blocker'))
@@ -95,9 +95,10 @@ def race(lock_query, calls):
             time.sleep(.05)
         else:
             raise AssertionError('Both contenders did not reach their database lock')
-        blocker.stdin.write('commit;\n\\q\n')
+        blocker.stdin.write(f'{before_release} commit;\n\\q\n')
         blocker.stdin.flush()
-        blocker.communicate(timeout=10)
+        _, error = blocker.communicate(timeout=10)
+        assert blocker.returncode == 0, error
         return [future.result(timeout=30) for future in futures]
     finally:
         if blocker.poll() is None:
@@ -224,6 +225,25 @@ try:
     assert value(f"select count(*) from public.request_conversations where request_id='{request}'") == '1'
     assert value(f"select count(*) from public.points_ledger where request_id='{request}'") == '0'
     print('PASS cancellation versus request-chat opening preserves the original participants and released assignment', flush=True)
+
+    # Simulate the locks held by account deletion without deleting an account.
+    # Both a reused and a fresh leaderboard DM must wait before locking profiles.
+    viewer, existing, fresh = users[2], users[1], users[3]
+    session = str(uuid.uuid4())
+    sql(f"insert into auth.sessions(id,user_id,created_at) values ('{session}','{viewer}',now()); "
+        f"insert into points_private.leaderboard_preferences(profile_id,identity_private) "
+        f"values ('{existing}',false),('{fresh}',false); "
+        f"update public.points_wallets set balance=9900 where profile_id in ('{existing}','{fresh}');")
+    claims = json.dumps(dict(sub=viewer, role='authenticated', session_id=session))
+    results = race(
+        "lock table public.conversation_members,public.conversations in share row exclusive mode; "
+        + conversation_lock(bc),
+        [as_user(viewer, f"select set_config('request.jwt.claims','{claims}',true); "
+                         f"select public.start_leaderboard_conversation('{peer}')") for peer in (existing, fresh)],
+        before_release=f"select id from public.profiles where id in ('{viewer}','{existing}','{fresh}') for update nowait;")
+    assert returned(results[0]) == bc
+    assert returned(results[1]) == conversation(viewer, fresh) != bc
+    print('PASS account deletion can lock profiles while existing and new leaderboard chats wait', flush=True)
 finally:
     # Restrictive foreign keys retain normal history; only this script's fixture
     # graph is deleted here, child-first, before removing its temporary accounts.
