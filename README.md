@@ -21,6 +21,7 @@ Screens show sample reviews, profiles and postings.
 - Join with email, Google or Discord. Confirming an SFU email used for email sign-up verifies student access. For a personal address or social sign-in, use **Profile → SFU email verification**. Each SFU address can verify one account.
 - SFU verification unlocks the one-time 100-point welcome grant and course reviews. An eligible inviter earns 50 points once the new student verifies. See **Profile → Your points** for the history.
 - Students can message request posters before verifying. Classmate messaging requires SFU verification. Full classmate profiles also require both students to share their profiles. A verified badge appears on the student’s own profile and in eligible class lists.
+- **Requests → Leaderboard** shows up to 50 students by total points. Names start hidden. Choose **Show my name** to share your name independently of your profile. Only SFU-verified students who share their own profile can open a shared profile and start a chat here.
 - Tap a contact’s picture in a direct message to see the profile available to you. Anonymous course reviews show a major when the author has one. On wide screens, Clu’s raccoon visits the sign-in panel against the Burnaby campus skyline.
 
 <img src="docs/images/clu-referral-banner.png" width="680" alt="Clu’s raccoon holding a 50 points banner beside the invitation to bring a friend">
@@ -49,17 +50,17 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 
 ## 🚧 Remaining before launch
 
-- **Preview rollout.** Complete the [manual phone tests](#manual-phone-tests) with Android Preview v11 and its matching Preview backend. [Preview release workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) · [Release guide](docs/preview-deployment.md)
+- **Preview rollout.** Complete the [manual phone tests](#manual-phone-tests) with Android Preview v12 and its matching Preview backend. [Preview release workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) · [Release guide](docs/preview-deployment.md)
 - **Privacy and production readiness.** Retention holds and cleanup passed local tests, including preserving held evidence after account deletion. Deploy the schedules and deferred migrations, verify a hosted backup restore, configure the production sign-in providers and SFU verification mail delivery, and publish the operator name, privacy mailbox and final policies.
 - **Phases 16–17 · Store submission and operations (planned).** Finish production credentials and internal testing, submit the store listings and privacy disclosures, and set up crash monitoring, support and rollback procedures.
 
 ## Manual phone tests
 
-### Android Preview v11
+### Android Preview v12
 
-Install **Clu-Preview-v11.apk** over the existing local v10 build. Android should offer **Update**. If Android reports an incompatible signature, stop and record the installed version before uninstalling anything. The older tester emulator below runs a different build.
+Install **Clu-Preview-v12.apk** (version code 12) over the existing local v11 build. Android should offer **Update**. If Android reports an incompatible signature, stop and record the installed version before uninstalling anything. The older tester emulator below runs a different build.
 
-For the [PR #46 follow-up checks](#follow-up-checks-after-the-client-and-backend-update), wait for a new build and the matching [Preview rollout](docs/preview-deployment.md#sfu-verification-before-promotion).
+Start with the [leaderboard checks](#leaderboard-on-android-preview-v12) after launch. Keep the [SFU mailbox checks](#follow-up-checks-after-the-client-and-backend-update) separate so an unverified account remains available for the privacy tests.
 
 Use Preview test accounts only. Record the phone model, Android version, build number and result for each check. Keep emails, verification codes, reset links and student information out of public reports.
 
@@ -67,7 +68,7 @@ Use Preview test accounts only. Record the phone model, Android version, build n
 
 ### On one Android phone
 
-- [ ] **Update and launch.** Install v11 over v10. Open Clu without a development server. Force-close and reopen it. Check that the existing session and points history survive, navigation works and the tab mascots animate.
+- [ ] **Update and launch.** Install v12 over v11. Open Clu without a development server. Force-close and reopen it. Check that the existing session and points history survive, navigation works and the tab mascots animate.
 - [ ] **M6 · Sign-in and setup.** Try signing in before confirming a fresh email. Check that Clu offers verification recovery and the normal sign-in screen has no permanent verification shortcut. On profile setup, confirm clear space between **Continue** and **Delete account** without tapping Delete.
 - [ ] **Email confirmation.** Open the latest confirmation email on the phone. The page should identify Clu and direct you back to sign in. Finish onboarding and confirm that an ordinary email alone grants no welcome points.
 - [ ] **Google and Discord.** Cancel each provider once and retry. The phone browser should return to Clu. With the same confirmed email as an existing account, check that the same profile, balance and messages appear. An unfamiliar provider account should reach onboarding. Check that email sign-in still works.
@@ -80,15 +81,23 @@ Use Preview test accounts only. Record the phone model, Android version, build n
 - [ ] **Full profiles and badges.** With both accounts verified and sharing, check the badges on **Profile** and the class list. Send a classmate message. Tap the picture in the chat and in the inbox. The full profile should open with **Block** and **Report student**. Don’t submit a report.
 - [ ] **Anonymous reviews.** As the other student, read a new review and an older one. Expect **Anonymous student · Computing Science** or the author’s current major, without a name or photo. An author without a major should show just **Anonymous student**.
 
-### Leaderboard on the next build
+### Leaderboard on Android Preview v12
 
-These checks require the [leaderboard migration](supabase/migrations/20261216015244_points_leaderboard.sql) and a build that includes it. Follow the [database guard instructions](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database) before a hosted rollout.
+Use **Requests → Leaderboard** on the local v12 APK. The [leaderboard migration](supabase/migrations/20261216015244_points_leaderboard.sql) must be on Preview before testing. Follow the [database guard instructions](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database) for hosted changes. Use two devices if possible. Start with A and B above, then use a verified student C who shares their profile. Check the cards of students in the top 50 and refresh after each change.
 
-- [ ] Open **Requests → Leaderboard**. Compare your points with **Total points** in Profile, including points reserved for requests. Check the list ends at 50 or earlier and tap **Your rank** if you are listed. Check the waving mascot, background animation and reduced motion.
-- [ ] With two verified test accounts sharing their profiles, check that the first starts as **Anonymous User** with major, rank and points. Choose **Show my name** on the first phone and refresh the second. Tap the card to see the name, points, major, year and interests. Tap **Message** and confirm that reopening the chat leads to the same thread. Your own card should never offer a message button.
-- [ ] Check the same named card as an unverified viewer, then as a verified viewer with a hidden profile. Both should see only name, major and points beside the rank, with no photo, badge, profile link or chat. Confirm unverified students can still message about requests.
-- [ ] With **Show my name** selected and no active cooldown, hide the first account’s basic profile. Check that only name, major and points remain beside the rank, even for verified viewers. Choose **Keep my identity private** and check that the name becomes **Anonymous User**. Make the basic profile visible again and confirm the card stays anonymous. Neither leaderboard choice should change the basic profile switch or four-hour deadline.
-- [ ] Open a shared leaderboard profile on the second phone. Make the card private on the first phone, then tap **Message** on the second before it refreshes. No chat should open, even if a thread already exists. Repeat with an old card still in the list and confirm tapping it cannot open a private profile.
+| A’s leaderboard choice | A’s profile | What B sees before verification | What C sees |
+| --- | --- | --- | --- |
+| Keep my identity private | Hidden or visible | Anonymous User, major and points | Anonymous User, major and points |
+| Show my name | Hidden | Name, major and points | Name, major and points |
+| Show my name | Visible | Name, major and points | A tappable card with A’s profile and **Message** |
+
+- [ ] **Rankings.** Compare your points with **Profile → Your points**, including reserved points. Check the order from highest to lowest, with at most 50 students. If ranked, tap **Your rank**. Check the raccoon and background animation, then enable reduced motion and reopen.
+- [ ] **Privacy.** Check every row above, including both profile settings for a private card. A new card should start anonymous. Restricted cards have no photo, badge, profile link or chat action. Hide C’s profile when the cooldown allows and confirm C now sees the same limited cards as B.
+- [ ] **Profile and chat.** As a verified student sharing your profile, tap another fully visible card. Check name, major, points, year, interests and any verified badge. Send a test message, reopen the card and confirm it opens the same thread. Your own card should never offer **Message**.
+- [ ] **Sender verification.** As C, start a new leaderboard chat with an opted-in unverified student who shares their profile and has no request chat with C. Check that they can read it but cannot reply before verifying. Confirm B can still message A about a request.
+- [ ] **Separate settings.** Change leaderboard privacy in both directions. Reopen Clu and check that profile sharing and its four-hour deadline stayed unchanged. Change profile visibility when eligible and check that the saved leaderboard choice persists.
+- [ ] **Stale access.** Open A’s shared card as C. Make A anonymous before C taps **Message**. Check the board refreshes and no chat opens, even with an existing thread. Repeat with the list still open and tap the old card. Check that blocking either way also hides A’s identity from C and disables contact from the board. Undo the test block.
+- [ ] **Device changes.** Leave Privacy open on one device and change the same account’s setting on another. Saving an older change should prompt a refresh. Switch accounts and confirm the previous rank, photo and open profile have cleared.
 
 ### Follow-up checks after the client and backend update
 
@@ -116,7 +125,7 @@ Use an account whose **sign-in email** is an SFU address. An SFU address added o
 
 ### Already recorded
 
-The earlier phone checklist has **32 of 33** passes and the UI and policy checklist has **13 of 14**. **19** and **M6** remain open. **33 · Restore points once** passed on December 13, 2026. The balance returned once without a second welcome grant. The new v11 checks above are separate from those historical totals.
+The earlier phone checklist has **32 of 33** passes and the UI and policy checklist has **13 of 14**. **19** and **M6** remain open. **33 · Restore points once** passed on December 13, 2026. The balance returned once without a second welcome grant. The v12 checks above are separate from those historical totals.
 
 Group conversations and creator-made quests remain deferred.
 
