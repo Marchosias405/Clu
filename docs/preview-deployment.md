@@ -55,6 +55,10 @@ alias used in password-recovery emails.
 
 ## Approving a hosted migration
 
+For the [leaderboard migration](../supabase/migrations/20261216015244_points_leaderboard.sql), schedule a quiet window for point transfers, profile changes and account deletion. Check for active writers on `public.points_wallets`, `public.profiles` and `account_private.deletions`. The migration takes those locks in that order with `NOWAIT` before changing the schema. If a lock is busy, let the migration roll back, verify the history and review a fresh dry run during a quiet window. Leave student transactions running.
+
+While the index builds, new writes can wait until commit. The five-second lock timeout for subsequent statements does not cap how long other writers wait. If the wallet table has grown substantially, stop and review a separate concurrent index rollout before proceeding.
+
 When Preview has pending migrations, the deployment checks the exact plan before spending an Android build and again immediately before applying it. The run reports the pending filenames and a SHA-256 digest covering the project, Supabase configuration, migration order and SQL contents. An empty plan can proceed without a database approval.
 
 On the first Preview rollout of the scope guard, check its recorded version and installed objects even if the plan is empty. When the installation is pending, open the maintenance window before posting the approval comment. Keep other schema writers paused until the post-commit enrollment check succeeds on Preview. [Hosted scope guard procedure](backend-setup.md#installing-the-scope-guard-on-a-hosted-database)

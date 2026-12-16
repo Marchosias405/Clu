@@ -7,8 +7,8 @@ export type LegalDocument = {
 };
 
 // Review versions, not effective dates or records of acceptance.
-export const LEGAL_DRAFT_VERSION = '2026-12-13';
-export const LEGAL_DRAFT_DATE = 'December 13, 2026';
+export const LEGAL_DRAFT_VERSION = '2026-12-15';
+export const LEGAL_DRAFT_DATE = 'December 15, 2026';
 export const LEGAL_DRAFT_NOTICE = 'For testing. Operator and final retention details are still being confirmed before launch.';
 
 const mailbox = process.env.EXPO_PUBLIC_PRIVACY_EMAIL?.trim();
@@ -35,6 +35,8 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
         'If you enable push alerts, we register your device for delivery. The app saves sign-in state and drafts on your device. Service providers also process technical information needed to operate and secure these features.',
       ] },
       { title: 'What other students can see', paragraphs: [
+        'If you rank in the top 50 by total points, other signed-in students can see your rank, points and major. Your card says Anonymous User by default. A distinctive major or point total could still help someone recognize you.',
+        'Choosing Show my name in Requests → Leaderboard → Privacy adds your name to your card even if your profile is hidden. If you also share your profile, SFU-verified students who share theirs can see your photo, verification badge, year of study and interests, and start a chat. Choose Keep my identity private to hide your name and close your card without changing profile visibility.',
         'Turning off profile discovery removes you from class lists. You can still see classmates’ interests, major and year. Verify your SFU email to message classmates from Courses. Request conversations are available without SFU verification. Requests show the other participant’s name, major, year and reliability. Once either person sends a direct message, both can see each other’s name in that conversation. To see a classmate’s full profile, verify your SFU email and enable profile sharing. The classmate must also share their profile.',
         'Course reviews hide your name. If you add a major to your profile, other students can see your current major on all your reviews, including older ones. Your major and details you write may help others identify you. We retain authorship so you can manage your review and assigned staff can handle reports.',
         'Direct messages are available to the participants through the app. Messages are not end-to-end encrypted. Reporting a message shares captured evidence with assigned staff.',

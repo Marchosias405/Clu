@@ -228,10 +228,20 @@ function conversationPage(
   });
 }
 
-export async function startDirectConversation(userId: string, otherProfileId: string): Promise<string> {
+function conversationPeer(userId: string, otherProfileId: string) {
   const otherId = uuid(otherProfileId, 'profile');
   if (otherId === uuid(userId, 'account')) invalid('Choose someone else to message.');
-  const data = await call(userId, 'start_direct_conversation', { p_other_profile_id: otherId });
+  return otherId;
+}
+
+export async function startDirectConversation(userId: string, otherProfileId: string): Promise<string> {
+  const data = await call(userId, 'start_direct_conversation', { p_other_profile_id: conversationPeer(userId, otherProfileId) });
+  return parse(() => uuid(data, 'conversation'));
+}
+
+export async function startLeaderboardConversation(userId: string, profileId: string): Promise<string> {
+  // The server rechecks both visibility settings even for an existing chat.
+  const data = await call(userId, 'start_leaderboard_conversation', { p_profile_id: conversationPeer(userId, profileId) });
   return parse(() => uuid(data, 'conversation'));
 }
 
