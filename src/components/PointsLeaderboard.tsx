@@ -49,7 +49,7 @@ function Standing({ entry, url, width, busy, open }: {
       <Text style={s.number}>#{rank}</Text>
     </View>}
     {!winner && id && <View style={s.arrow}><Ionicons name="chevron-forward" color={muted} size={16} /></View>}
-    <Portrait name={name} url={url} size={winner ? (narrow ? 46 : 65) : (narrow ? 46 : 56)} />
+    <Portrait name={id ? name : null} url={url} size={winner ? (narrow ? 46 : 65) : (narrow ? 46 : 56)} />
     <View style={[s.identity, winner && s.winnerIdentity]}>
       {winner && <Text style={s.first}>1ST PLACE</Text>}
       <View style={s.nameRow}>
@@ -73,15 +73,81 @@ function Standing({ entry, url, width, busy, open }: {
   ) : <View accessible accessibilityLabel={text} style={style}>{content}</View>;
 }
 
+function BoardSheet({ title, locked, close, children }: {
+  title: string; locked: boolean; close: () => void; children: React.ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  const motion = useMotionAllowed();
+  return (
+    <Modal transparent visible animationType={motion ? 'fade' : 'none'} onRequestClose={() => { if (!locked) close(); }}>
+      <View style={[s.overlay, { paddingTop: insets.top + 12 }]}>
+        <Pressable accessible={false} disabled={locked} style={StyleSheet.absoluteFill} onPress={close} />
+        <View style={s.sheet} accessibilityViewIsModal>
+          <ScrollView contentContainerStyle={[s.sheetBody, { paddingBottom: Math.max(22, insets.bottom + 12) }]}>
+            <View style={s.between}>
+              <Text accessibilityRole="header" style={s.sheetTitle}>{title}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close" disabled={locked} onPress={close} style={s.close}>
+                <Ionicons name="close" size={22} color={ink} />
+              </Pressable>
+            </View>
+            {children}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function ProfileSheet({ entry, url, busy, messaging, close, message }: {
+  entry: LeaderboardEntry; url?: string; busy: boolean; messaging: boolean; close: () => void; message: (id: string) => void;
+}) {
+  const { profile_id: id, display_name: name, year_of_study: year, interests } = entry;
+  if (!id || !name) return null;
+  return (
+    <BoardSheet title="Student profile" locked={messaging} close={close}>
+      <View style={s.student}>
+        <Portrait name={name} url={url} size={80} />
+        <View style={[s.nameRow, s.studentNameRow]}>
+          <Text style={s.studentName}>{name}</Text>
+          {entry.is_sfu_verified && <SfuVerificationBadge verified />}
+        </View>
+        <View style={s.score}>
+          <Text style={s.scoreText}>#{entry.rank}</Text>
+          <Ionicons name="sparkles" color="#8C4D08" size={15} />
+          <Text style={s.scoreText}>{format(entry.points)} points</Text>
+        </View>
+      </View>
+      <View style={s.details}>
+        <View style={s.fill}>
+          <Text style={s.hint}>Major</Text>
+          <Text style={s.optionTitle}>{entry.major || 'Not listed'}</Text>
+        </View>
+        <View style={s.fill}>
+          <Text style={s.hint}>Year of study</Text>
+          <Text style={s.optionTitle}>{year ? 'Year ' + year : 'Not listed'}</Text>
+        </View>
+      </View>
+      <Text style={s.caption}>INTERESTS</Text>
+      <View style={s.interests}>
+        {interests?.length ? interests.map(label => <Text key={label} style={s.interest}>{label}</Text>)
+          : <Text style={s.hint}>No interests listed</Text>}
+      </View>
+      {!entry.is_self && <Pressable accessibilityRole="button" disabled={busy} style={[s.save, busy && s.pressed]}
+        onPress={() => message(id)}>
+        {messaging ? <ActivityIndicator color="white" /> : <Ionicons name="chatbubble-outline" color="white" size={18} />}
+        <Text style={s.white}>{messaging ? 'Opening chat…' : 'Message'}</Text>
+      </Pressable>}
+    </BoardSheet>
+  );
+}
+
 function PrivacySheet({ board, saving, close, save }: {
   board: Leaderboard; saving: boolean; close: () => void; save: (privateMode: boolean) => void;
 }) {
   const { profile } = useProfile();
-  const insets = useSafeAreaInsets();
-  const motion = useMotionAllowed();
   const [draft, setDraft] = useState(board.identity_private);
   const mine = board.entries.find(e => e.is_self);
-  const showName = !draft && profile?.isDiscoverable && profile.displayName ? profile.displayName : null;
+  const showName = !draft && profile?.displayName ? profile.displayName : null;
   function option(privateMode: boolean, title: string, hint: string) {
     const selected = draft === privateMode;
     return (
@@ -94,47 +160,34 @@ function PrivacySheet({ board, saving, close, save }: {
     );
   }
   return (
-    <Modal transparent visible animationType={motion ? 'fade' : 'none'} onRequestClose={() => { if (!saving) close(); }}>
-      <View style={[s.overlay, { paddingTop: insets.top + 12 }]}>
-        <Pressable accessible={false} disabled={saving} style={StyleSheet.absoluteFill} onPress={close} />
-        <View style={s.sheet} accessibilityViewIsModal>
-          <ScrollView contentContainerStyle={[s.sheetBody, { paddingBottom: Math.max(22, insets.bottom + 12) }]}>
-            <View style={s.between}>
-              <Text accessibilityRole="header" style={s.sheetTitle}>Leaderboard privacy</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close" disabled={saving} onPress={close} style={s.close}>
-                <Ionicons name="close" size={22} color={ink} />
-              </Pressable>
-            </View>
-            <Text style={s.hint}>This setting only changes the leaderboard. Your profile visibility and four-hour cooldown stay the same.</Text>
-            <View accessibilityRole="radiogroup" style={s.options}>
-              {option(false, 'Show my profile', 'Students who can view my profile can see my name and photo and tap my card.')}
-              {option(true, 'Keep my identity private', 'Show Anonymous User above my major. My rank and points stay visible, with no profile link.')}
-            </View>
-            {!draft && !profile?.isDiscoverable && <Text style={s.hint}>Your profile is hidden. Your card stays anonymous until you make your profile visible in Settings.</Text>}
-            <Text style={s.caption}>{mine ? 'HOW OTHER STUDENTS SEE YOU' : 'WHEN YOU REACH THE TOP 50'}</Text>
-            <View style={s.preview} accessibilityLiveRegion="polite">
-              {mine && <Text style={s.number}>#{mine.rank}</Text>}
-              <Portrait name={showName} size={38} />
-              <View style={s.fill}>
-                <Text style={s.optionTitle}>{showName || anonymous}</Text>
-                <Text style={s.hint}>{mine?.major || profile?.major || 'Major not listed'}</Text>
-                {mine && <Text style={s.previewPoints}>{format(mine.points)} pts</Text>}
-              </View>
-            </View>
-            <Pressable accessibilityRole="button" disabled={saving} style={[s.save, saving && s.pressed]}
-              onPress={() => draft === board.identity_private ? close() : save(draft)}>
-              {saving && <ActivityIndicator color="white" />}
-              <Text style={s.white}>{saving ? 'Saving…' : 'Save preference'}</Text>
-            </Pressable>
-          </ScrollView>
+    <BoardSheet title="Leaderboard privacy" locked={saving} close={close}>
+      <Text style={s.hint}>This setting only changes the leaderboard. Your profile visibility and four-hour cooldown stay the same.</Text>
+      <View accessibilityRole="radiogroup" style={s.options}>
+        {option(false, 'Show my name', 'Show my name, major and points. If I share my profile, SFU-verified students who share theirs can also open it and message me.')}
+        {option(true, 'Keep my identity private', 'Show Anonymous User above my major. My rank and points stay visible, with no profile link.')}
+      </View>
+      {!draft && !profile?.isDiscoverable && <Text style={s.hint}>Your profile is hidden. Students can see your name, major and points, but can’t open your profile or message you here.</Text>}
+      <Text style={s.caption}>{mine ? 'HOW OTHER STUDENTS SEE YOU' : 'WHEN YOU REACH THE TOP 50'}</Text>
+      <View style={s.preview} accessibilityLiveRegion="polite">
+        {mine && <Text style={s.number}>#{mine.rank}</Text>}
+        <Portrait name={profile?.isDiscoverable ? showName : null} size={38} />
+        <View style={s.fill}>
+          <Text style={s.optionTitle}>{showName || anonymous}</Text>
+          <Text style={s.hint}>{mine?.major || profile?.major || 'Major not listed'}</Text>
+          {mine && <Text style={s.previewPoints}>{format(mine.points)} pts</Text>}
         </View>
       </View>
-    </Modal>
+      <Pressable accessibilityRole="button" disabled={saving} style={[s.save, saving && s.pressed]}
+        onPress={() => draft === board.identity_private ? close() : save(draft)}>
+        {saving && <ActivityIndicator color="white" />}
+        <Text style={s.white}>{saving ? 'Saving…' : 'Save preference'}</Text>
+      </Pressable>
+    </BoardSheet>
   );
 }
 
 export function PointsLeaderboard({ userId, onBack }: { userId: string; onBack: () => void }) {
-  const { board, photos, notice, pending, editing, setEditing, run, refresh } = useLeaderboard(userId);
+  const { board, photos, notice, pending, editing, setEditing, run, refresh, selected, closeProfile } = useLeaderboard(userId);
   const { width, fontScale } = useWindowDimensions();
   const motion = useMotionAllowed();
   const scroll = useRef<ScrollView>(null);
@@ -197,11 +250,14 @@ export function PointsLeaderboard({ userId, onBack }: { userId: string; onBack: 
           }}>
           <Text style={s.myRank}>#{mine.rank}</Text>
           <View style={s.fill}><Text style={s.white}>Your rank</Text>
-            <Text style={s.pinSub}>{mine.profile_id ? 'Name visible' : 'Anonymous'}</Text></View>
+            <Text style={s.pinSub}>{mine.display_name ? 'Name visible' : 'Anonymous'}</Text></View>
           <Text style={s.white}>{format(mine.points)} pts</Text>
           <Ionicons name="locate-outline" color="white" size={20} />
         </Pressable>
       </View>}
+      {selected && <ProfileSheet entry={selected} url={selected.avatar_path ? photos.get(selected.avatar_path) : undefined}
+        busy={busy} messaging={pending?.kind === 'message'} close={closeProfile}
+        message={profileId => { void run({ kind: 'message', profileId }); }} />}
       {editing && board && <PrivacySheet key={board.revision} board={board} saving={pending?.kind === 'save'}
         close={() => setEditing(false)}
         save={value => { void run({ kind: 'save', private: value, revision: board.revision }); }} />}
@@ -265,6 +321,14 @@ const s = StyleSheet.create({
   sheetBody: { paddingHorizontal: 19, paddingTop: 14 },
   sheetTitle: { flexShrink: 1, fontSize: 22, fontWeight: '900', letterSpacing: -0.5, color: ink },
   close: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#F6F1F1', justifyContent: 'center', alignItems: 'center' },
+  student: { alignItems: 'center', paddingVertical: 18, gap: 8 },
+  studentNameRow: { justifyContent: 'center', flexWrap: 'wrap', columnGap: 8 },
+  studentName: { color: ink, textAlign: 'center', fontSize: 20, fontWeight: '800', flexShrink: 1 },
+  score: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: '#FFF0CC', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 7 },
+  scoreText: { color: '#75410B', fontWeight: '800', fontSize: 14, flexShrink: 1 },
+  details: { flexDirection: 'row', gap: 16, padding: 14, borderColor: edge, borderWidth: 1, borderRadius: 16 },
+  interests: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  interest: { backgroundColor: blush, color: red, fontWeight: '600', fontSize: 13, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16 },
   options: { marginTop: 18, gap: 10 },
   option: { padding: 13, borderRadius: 16, borderWidth: 1, borderColor: edge, alignItems: 'center', flexDirection: 'row', gap: 10 },
   optionTitle: { color: ink, fontWeight: '800', fontSize: 14 },

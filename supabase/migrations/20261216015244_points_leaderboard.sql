@@ -30,10 +30,11 @@ create trigger clear_leaderboard_preference after insert on account_private.dele
 -- stop at 50 eligible wallets without sorting or disclosing the entire ledger.
 create index points_wallets_leaderboard_idx on public.points_wallets (balance desc, profile_id);
 
--- Only the bounded, redacted result crosses the owner-only wallet RLS boundary.
--- Never return a peer's opt-in flag or any stable identifier on a private row.
-create function request_private.points_leaderboard()
-returns jsonb language plpgsql stable security definer set search_path = '' as $$
+-- Internal ranking and authorization for both the board and chat. This
+-- contains private IDs, so only the owner may call it from the functions below.
+create function points_private.leaderboard_access()
+returns table (rank_position bigint, profile_id uuid, balance bigint, access_level text)
+language plpgsql stable security invoker set search_path = '' as $$
 declare
   viewer uuid := auth.uid();
   viewer_shares boolean;
@@ -48,37 +49,60 @@ begin
   end if;
   viewer_shares := courses_private.viewer_shares_profile();
 
+  return query
+  with leaders as materialized (
+    select w.profile_id, w.balance
+    from public.points_wallets w
+    where safety_private.active_student(w.profile_id)
+    order by w.balance desc, w.profile_id
+    limit 50
+  )
+  -- Keep the same slots across viewers. Filtering out blocks before the
+  -- limit would let block/unblock differences identify a private student.
+  -- Name sharing is independent of profile visibility. Additional details
+  -- require reciprocal profile access even on the viewer's own card.
+  select row_number() over (order by l.balance desc, l.profile_id), l.profile_id, l.balance,
+    case
+      when pref.identity_private is distinct from false
+        or safety_private.pair_blocked(viewer, p.id) then 'anonymous'
+      when viewer_shares and p.is_discoverable then 'profile'
+      else 'name'
+    end
+  from leaders l
+  join public.profiles p on p.id = l.profile_id
+  left join points_private.leaderboard_preferences pref on pref.profile_id = p.id;
+end;
+$$;
+revoke all on function points_private.leaderboard_access() from public, anon, authenticated, service_role;
+
+-- Only the bounded, redacted result crosses the owner-only wallet RLS boundary.
+-- Never return a peer's opt-in flag or any stable identifier on a private row.
+create function request_private.points_leaderboard()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  viewer uuid := auth.uid();
+begin
   return (
-    with leaders as materialized (
-      select w.profile_id, w.balance
-      from public.points_wallets w
-      where safety_private.active_student(w.profile_id)
-      order by w.balance desc, w.profile_id
-      limit 50
-    ), cards as materialized (
-      -- Keep the same slots across viewers. Filtering out blocks before the
-      -- limit would let block/unblock differences identify a private student.
-      select row_number() over (order by l.balance desc, l.profile_id) as position,
-        l.balance, p.id, p.major, p.display_name, p.avatar_path, p.is_sfu_verified,
-        pref.identity_private is false and p.is_discoverable and
-          (p.id = viewer or (viewer_shares and not safety_private.pair_blocked(viewer, p.id)))
-          as show_identity
-      from leaders l
-      join public.profiles p on p.id = l.profile_id
-      left join points_private.leaderboard_preferences pref on pref.profile_id = p.id
-    )
     select jsonb_build_object(
       'identity_private', coalesce(mine.identity_private, true),
       'revision', coalesce(mine.revision, viewer),
       'entries', coalesce((
         select jsonb_agg(jsonb_build_object(
-          'rank', c.position, 'points', c.balance, 'major', c.major, 'is_self', c.id = viewer,
-          'profile_id', case when c.show_identity then c.id end,
-          'display_name', case when c.show_identity then c.display_name end,
-          'avatar_path', case when c.show_identity then c.avatar_path end,
-          'is_sfu_verified', case when c.show_identity then c.is_sfu_verified end
-        ) order by c.position)
-        from cards c
+          'rank', c.rank_position, 'points', c.balance, 'major', p.major, 'is_self', p.id = viewer,
+          'access_level', c.access_level,
+          'display_name', case when c.access_level in ('name', 'profile') then p.display_name end,
+          'profile_id', case when c.access_level = 'profile' then p.id end,
+          'avatar_path', case when c.access_level = 'profile' then p.avatar_path end,
+          'is_sfu_verified', case when c.access_level = 'profile' then p.is_sfu_verified end,
+          'year_of_study', case when c.access_level = 'profile' then p.year_of_study end,
+          'interests', case when c.access_level = 'profile' then array(
+            select i.display_name from public.profile_interests pi
+            join public.interests i on i.id = pi.interest_id and i.is_active
+            where pi.profile_id = p.id order by i.display_name
+          ) end
+        ) order by c.rank_position)
+        from points_private.leaderboard_access() c
+        join public.profiles p on p.id = c.profile_id
       ), '[]'::jsonb)
     )
     from (values (viewer)) as actor(id)
@@ -122,6 +146,47 @@ begin
 end;
 $$;
 
+create function request_private.start_leaderboard_conversation(p_profile_id uuid)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  viewer uuid := auth.uid();
+begin
+  perform safety_private.check_account_access();
+  perform messaging_private.require_actor(true);
+  if p_profile_id is null or p_profile_id = viewer then
+    raise exception 'Choose another student.' using errcode = '22023';
+  end if;
+
+  -- Reject unauthorized requests before acquiring locks on another student.
+  if not exists (
+    select 1 from points_private.leaderboard_access() c
+    where c.profile_id = p_profile_id and c.access_level = 'profile'
+  ) then
+    raise exception 'Leaderboard profile unavailable.' using errcode = '42501';
+  end if;
+
+  -- Use the ordinary DM/block lock order. Hold both profile switches and the
+  -- recipient's board opt-in through creation, including when a pair exists.
+  perform safety_private.lock_pair(viewer, p_profile_id);
+  perform 1 from points_private.leaderboard_preferences pref
+    join public.profiles peer on peer.id = pref.profile_id
+    join public.profiles sender on sender.id = viewer
+    where pref.profile_id = p_profile_id and not pref.identity_private
+      and peer.is_discoverable and sender.is_discoverable
+    for share of pref, peer, sender;
+
+  -- A fresh snapshot after waiting for locks rechecks the live session,
+  -- ranking, moderation, blocks and SFU access, even for an existing chat.
+  if not found or not exists (
+    select 1 from points_private.leaderboard_access() c
+    where c.profile_id = p_profile_id and c.access_level = 'profile'
+  ) then
+    raise exception 'Leaderboard profile unavailable.' using errcode = '42501';
+  end if;
+  return messaging_private.start_direct(p_profile_id);
+end;
+$$;
+
 create function public.get_points_leaderboard()
 returns jsonb language sql stable security invoker set search_path = '' as $$
   select safety_private.check_account_access();
@@ -134,10 +199,18 @@ returns jsonb language sql security invoker set search_path = '' as $$
   select request_private.set_leaderboard_privacy(p_identity_private, p_revision);
 $$;
 
-revoke all on function request_private.points_leaderboard(),
+create function public.start_leaderboard_conversation(p_profile_id uuid)
+returns uuid language sql security invoker set search_path = '' as $$
+  select safety_private.check_account_access();
+  select request_private.start_leaderboard_conversation(p_profile_id);
+$$;
+
+revoke all on function request_private.start_leaderboard_conversation(uuid),
+  public.start_leaderboard_conversation(uuid), request_private.points_leaderboard(),
   request_private.set_leaderboard_privacy(boolean,uuid), public.get_points_leaderboard(),
   public.set_leaderboard_privacy(boolean,uuid) from public, anon, authenticated, service_role;
-grant execute on function request_private.points_leaderboard(),
+grant execute on function request_private.start_leaderboard_conversation(uuid),
+  public.start_leaderboard_conversation(uuid), request_private.points_leaderboard(),
   request_private.set_leaderboard_privacy(boolean,uuid), public.get_points_leaderboard(),
   public.set_leaderboard_privacy(boolean,uuid) to authenticated;
 

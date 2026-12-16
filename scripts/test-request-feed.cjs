@@ -51,6 +51,7 @@ function client(responses, userIds = []) {
 const viewer = '00000000-0000-4000-8000-000000000001';
 const peer = '00000000-0000-4000-8000-000000000002';
 const entrant = { rank: 1, points: 250, major: 'Design', is_self: false, profile_id: peer,
+  access_level: 'profile', year_of_study: 3, interests: ['Cooking', 'Hiking'],
   display_name: 'Maya', avatar_path: peer + '/photo.png', is_sfu_verified: true };
 const standings = { identity_private: true, revision: viewer, entries: [entrant] };
 
@@ -58,6 +59,8 @@ test('leaderboard settings send only the owner preference and its own revision',
   const app = client([standings, { ...standings, identity_private: false }], Array(4).fill(viewer));
   const board = await app.readLeaderboard(viewer);
   assert.equal(board.entries[0].profile_id, peer);
+  assert.equal(board.entries[0].year_of_study, 3);
+  assert.deepEqual(Array.from(board.entries[0].interests), ['Cooking', 'Hiking']);
   const saved = await app.setLeaderboardPrivacy(viewer, false, board.revision);
   assert.equal(saved.identity_private, false);
   assert.deepEqual(app.calls.map(call => call.url.pathname), [
@@ -67,16 +70,21 @@ test('leaderboard settings send only the owner preference and its own revision',
   for (const request of app.calls) assert.equal(request.headers.get('authorization'), 'Bearer test-token-' + viewer);
 });
 
-test('anonymous cards keep only rank, points, major and self status, with no photo lookups', async () => {
+test('restricted cards never expose profile details or trigger photo lookups, even if the response contains extra fields', async () => {
   const app = client([{ ...standings, entries: [
-    { ...entrant, profile_id: null },
+    { ...entrant, access_level: 'anonymous' },
     { ...entrant, rank: 2, profile_id: viewer, is_self: true, avatar_path: viewer + '/avatar.png' },
+    { ...entrant, rank: 3, access_level: 'name', profile_id: null },
+    { ...entrant, rank: 4, access_level: 'name' },
+    { ...entrant, rank: 5, profile_id: null },
+    { ...entrant, rank: 6, access_level: undefined },
   ] }], [viewer, viewer]);
   const { entries } = await app.readLeaderboard(viewer);
   for (const row of entries) {
     assert.equal(row.major, 'Design');
     assert.equal(row.points, 250);
-    for (const field of ['profile_id', 'display_name', 'avatar_path', 'is_sfu_verified']) assert.equal(row[field], null);
+    assert.equal(row.display_name, row.rank === 3 || row.rank === 4 ? 'Maya' : null);
+    for (const field of ['profile_id', 'avatar_path', 'is_sfu_verified', 'year_of_study', 'interests']) assert.equal(row[field], null);
   }
   assert.equal(entries[1].is_self, true);
   assert.equal((await app.leaderboardPhotos(viewer, entries)).size, 0);

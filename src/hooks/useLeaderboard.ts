@@ -4,10 +4,12 @@ import { AppState } from 'react-native';
 import {
   leaderboardPhotos, readLeaderboard, setLeaderboardPrivacy, type Leaderboard,
 } from '@/lib/leaderboard';
+import { startLeaderboardConversation } from '@/lib/messages';
 
 type Action =
   | { kind: 'refresh' }
   | { kind: 'open'; profileId: string }
+  | { kind: 'message'; profileId: string }
   | { kind: 'save'; private: boolean; revision: string };
 
 export function useLeaderboard(userId: string) {
@@ -17,6 +19,15 @@ export function useLeaderboard(userId: string) {
   const [pending, setPending] = useState<Action | null>(null);
   const [notice, setNotice] = useState('');
   const [editing, showSheet] = useState(false);
+  const [profileId, selectProfile] = useState<string | null>(null);
+  // Never keep a second copy of profile data after a refresh or a downgrade.
+  const selected = profileId ? board?.entries.find(entry => entry.profile_id === profileId) : undefined;
+  useEffect(() => {
+    if (profileId && !selected) {
+      selectProfile(null);
+      setNotice('This profile is no longer available on the leaderboard.');
+    }
+  }, [profileId, selected]);
   const active = useRef(false);
   const request = useRef(0);
   const busy = useRef(false);
@@ -34,6 +45,13 @@ export function useLeaderboard(userId: string) {
     setPending(action);
     setNotice('');
     try {
+      if (action.kind === 'message') {
+        const id = await startLeaderboardConversation(userId, action.profileId);
+        if (ticket !== request.current) return;
+        selectProfile(null);
+        router.push({ pathname: '/messages/[id]', params: { id } });
+        return;
+      }
       const next = action.kind === 'save'
         ? await setLeaderboardPrivacy(userId, action.private, action.revision)
         : await readLeaderboard(userId);
@@ -42,22 +60,26 @@ export function useLeaderboard(userId: string) {
       if (action.kind === 'save') setEditing(false);
       if (action.kind === 'open') {
         // Recheck membership and consent. A rank may now belong to someone else.
-        const match = next.entries.find(row => row.profile_id === action.profileId);
-        if (!match) {
-          setNotice('This profile is no longer available on the leaderboard.');
-        } else if (match.is_self) {
-          router.push('/(tabs)/profile');
-        } else {
-          router.push({ pathname: '/students/[id]', params: { id: action.profileId } });
-        }
+        selectProfile(action.profileId);
       }
     } catch (error) {
       if (ticket !== request.current) return;
       // Never keep disclosing a cached list after losing access or a failed check.
       setBoard(null);
+      selectProfile(null);
       setEditing(false);
-      const conflict = error && typeof error === 'object' && 'code' in error && error.code === '40001';
-      setNotice(conflict ? 'Your leaderboard preference changed on another device. Refresh to review it.'
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+      if (action.kind === 'message' && code === '42501') {
+        const fresh = await readLeaderboard(userId).catch(() => null);
+        if (ticket !== request.current) return;
+        if (fresh) {
+          setBoard(fresh);
+          setNotice('This chat is no longer available from the leaderboard.');
+          return;
+        }
+      }
+      setNotice(code === '40001' ? 'Your leaderboard preference changed on another device. Refresh to review it.'
+        : action.kind === 'message' ? 'Couldn’t open this chat. Refresh the leaderboard to check access.'
         : action.kind === 'save' ? 'Couldn’t confirm your preference. Refresh to check it before trying again.'
         : 'Couldn’t load the leaderboard. Check your connection and try again.');
     } finally {
@@ -75,6 +97,7 @@ export function useLeaderboard(userId: string) {
       ++request.current;
       busy.current = false;
       setBoard(null);
+      selectProfile(null);
       setNotice('');
       setEditing(false);
       setPending(null);
@@ -108,5 +131,5 @@ export function useLeaderboard(userId: string) {
     return () => { current = false; };
   }, [board, userId]);
 
-  return { board, photos, pending, notice, editing, setEditing, refresh, run };
+  return { board, photos, pending, notice, editing, setEditing, refresh, run, selected, closeProfile: () => selectProfile(null) };
 }

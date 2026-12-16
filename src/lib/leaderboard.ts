@@ -10,6 +10,8 @@ export type LeaderboardEntry = {
   display_name: string | null;
   avatar_path: string | null;
   is_sfu_verified: boolean | null;
+  year_of_study: number | null;
+  interests: string[] | null;
 };
 
 export type Leaderboard = {
@@ -20,7 +22,11 @@ export type Leaderboard = {
 
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
-function parseBoard(data: Leaderboard, viewer: string): Leaderboard {
+type BoardResponse = Omit<Leaderboard, 'entries'> & {
+  entries: (LeaderboardEntry & { access_level: 'anonymous' | 'name' | 'profile' })[];
+};
+
+function parseBoard(data: BoardResponse, viewer: string): Leaderboard {
   if (typeof data?.identity_private !== 'boolean' || !uuid.test(data.revision)
     || !Array.isArray(data.entries) || data.entries.length > 50) {
     throw new Error('Invalid leaderboard');
@@ -31,16 +37,21 @@ function parseBoard(data: Leaderboard, viewer: string): Leaderboard {
       throw new Error('Invalid standing');
     }
     const id = row.profile_id;
-    const name = row.display_name?.trim();
-    const visible = id && uuid.test(id) && name && (id === viewer) === row.is_self &&
-      !(row.is_self && data.identity_private);
-    // Discard all identity fields for anonymous students, even on a partial response.
+    const name = row.is_self && data.identity_private ? null : row.display_name?.trim();
+    // A name is not permission to open a profile. Fail closed on partial or
+    // contradictory responses, including a private card belonging to the viewer.
+    const full = row.access_level === 'profile' && !!name && typeof id === 'string' && uuid.test(id)
+      && (id === viewer) === row.is_self;
+    const year = row.year_of_study;
     return {
       rank: row.rank, points: row.points, is_self: row.is_self, major: row.major?.trim() || null,
-      profile_id: visible ? id : null,
-      display_name: visible ? name : null,
-      avatar_path: visible && row.avatar_path?.startsWith(id + '/') ? row.avatar_path : null,
-      is_sfu_verified: visible ? row.is_sfu_verified === true : null,
+      profile_id: full ? id : null,
+      display_name: full || row.access_level === 'name' ? name || null : null,
+      avatar_path: full && row.avatar_path?.startsWith(id + '/') ? row.avatar_path : null,
+      is_sfu_verified: full ? row.is_sfu_verified === true : null,
+      year_of_study: full && year !== null && Number.isInteger(year) && year >= 1 && year <= 8 ? year : null,
+      interests: full && Array.isArray(row.interests)
+        ? row.interests.filter(label => typeof label === 'string' && label.trim().length > 0) : null,
     };
   });
   return { identity_private: data.identity_private, revision: data.revision, entries };
