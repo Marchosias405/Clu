@@ -80,6 +80,15 @@ Use Preview test accounts only. Record the phone model, Android version, build n
 - [ ] **Full profiles and badges.** With both accounts verified and sharing, check the badges on **Profile** and the class list. Send a classmate message. Tap the picture in the chat and in the inbox. The full profile should open with **Block** and **Report student**. Don’t submit a report.
 - [ ] **Anonymous reviews.** As the other student, read a new review and an older one. Expect **Anonymous student · Computing Science** or the author’s current major, without a name or photo. An author without a major should show just **Anonymous student**.
 
+### Leaderboard on the next build
+
+These checks require the [leaderboard migration](supabase/migrations/20261216015244_points_leaderboard.sql) and a build that includes it. Follow the [database guard instructions](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database) before a hosted rollout.
+
+- [ ] Open **Requests → Leaderboard**. Compare your points with **Total points** in Profile, including points reserved for requests. Check the list ends at 50 or earlier and tap **Your rank** if you are listed. Check the waving mascot, background animation and reduced motion.
+- [ ] With two verified, visible test accounts, check that the first starts as **Anonymous User** with its major, rank and points. It should have no photo, badge or profile link. Select **Show my profile** in leaderboard privacy and refresh on the other phone. Tap the card to open the profile.
+- [ ] Leave the card open on the second phone. Choose **Keep my identity private** on the first. Tapping the old card should refresh the board without opening a profile. Check that changing either leaderboard choice leaves profile visibility and the four-hour deadline untouched.
+- [ ] With a public leaderboard preference and no active cooldown, hide your basic profile. The card should become anonymous while the saved leaderboard choice remains unchanged. Make your profile visible again and confirm the saved choice still applies. Repeat with a private leaderboard choice and check the card stays anonymous.
+
 ### Follow-up checks after the client and backend update
 
 - [ ] **Mailbox privacy.** With an unverified test login, request a code for an SFU mailbox you control that is already linked to another test account. Expect the same inbox prompt as for a fresh address. Only the correct code should show the in-use message. Confirm the login remains unverified and no points are granted.

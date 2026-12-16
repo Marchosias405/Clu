@@ -14,6 +14,7 @@ const compile = file => ts.transpileModule(fs.readFileSync(path.join(__dirname, 
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const requestsCode = compile('requests.ts'), offersCode = compile('offers.ts');
+const boardCode = compile('leaderboard.ts');
 const row = (id, more = {}) => ({ id, category: 'delivery', status: 'open', item_size: 'medium',
   owner_id: 'poster', owner_archived_at: null, deadline_at: '2026-11-02T16:30:00Z', ...more });
 const ids = page => Array.from(page.items, item => item.id);
@@ -31,7 +32,7 @@ function client(responses, userIds = []) {
     } },
   });
   const supabase = {
-    from: rest.from.bind(rest), rpc: rest.rpc.bind(rest),
+    from: rest.from.bind(rest), rpc: rest.rpc.bind(rest), storage: rest.storage,
     auth: { getSession: async () => { const id = userIds.shift();
       return { data: { session: id ? { user: { id }, access_token: 'test-token-' + id } : null }, error: null }; } },
   };
@@ -43,8 +44,54 @@ function client(responses, userIds = []) {
     return exports;
   }
   const offers = load(offersCode, { './supabase': { supabase } });
-  return { calls, ...load(requestsCode, { './supabase': { supabase }, './offers': offers, './profiles': {}, './points': {} }) };
+  return { calls, ...load(requestsCode, { './supabase': { supabase }, './offers': offers, './profiles': {}, './points': {} }),
+    ...load(boardCode, { './supabase': { supabase }, './offers': offers }) };
 }
+
+const viewer = '00000000-0000-4000-8000-000000000001';
+const peer = '00000000-0000-4000-8000-000000000002';
+const entrant = { rank: 1, points: 250, major: 'Design', is_self: false, profile_id: peer,
+  display_name: 'Maya', avatar_path: peer + '/photo.png', is_sfu_verified: true };
+const standings = { identity_private: true, revision: viewer, entries: [entrant] };
+
+test('leaderboard settings send only the owner preference and its own revision', async () => {
+  const app = client([standings, { ...standings, identity_private: false }], Array(4).fill(viewer));
+  const board = await app.readLeaderboard(viewer);
+  assert.equal(board.entries[0].profile_id, peer);
+  const saved = await app.setLeaderboardPrivacy(viewer, false, board.revision);
+  assert.equal(saved.identity_private, false);
+  assert.deepEqual(app.calls.map(call => call.url.pathname), [
+    '/rest/v1/rpc/get_points_leaderboard', '/rest/v1/rpc/set_leaderboard_privacy',
+  ]);
+  assert.deepEqual(app.calls[1].body, { p_identity_private: false, p_revision: viewer });
+  for (const request of app.calls) assert.equal(request.headers.get('authorization'), 'Bearer test-token-' + viewer);
+});
+
+test('anonymous cards keep only rank, points, major and self status, with no photo lookups', async () => {
+  const app = client([{ ...standings, entries: [
+    { ...entrant, profile_id: null },
+    { ...entrant, rank: 2, profile_id: viewer, is_self: true, avatar_path: viewer + '/avatar.png' },
+  ] }], [viewer, viewer]);
+  const { entries } = await app.readLeaderboard(viewer);
+  for (const row of entries) {
+    assert.equal(row.major, 'Design');
+    assert.equal(row.points, 250);
+    for (const field of ['profile_id', 'display_name', 'avatar_path', 'is_sfu_verified']) assert.equal(row[field], null);
+  }
+  assert.equal(entries[1].is_self, true);
+  assert.equal((await app.leaderboardPhotos(viewer, entries)).size, 0);
+  assert.equal(app.calls.length, 1);
+});
+
+test('leaderboard fails closed on invalid rankings, unconfirmed privacy writes and session changes', async () => {
+  const tooMany = { ...standings, entries: Array.from({ length: 51 }, (_, i) => ({ ...entrant, rank: i + 1 })) };
+  await assert.rejects(client([tooMany], [viewer, viewer]).readLeaderboard(viewer), /Invalid leaderboard/);
+  await assert.rejects(client([standings], [viewer, viewer]).setLeaderboardPrivacy(viewer, false, viewer), /not confirmed/);
+  await assert.rejects(client([standings], [viewer, peer]).readLeaderboard(viewer), /account changed/);
+  const changed = client([], [peer]);
+  await assert.rejects(changed.setLeaderboardPrivacy(viewer, false, viewer), /account changed/);
+  assert.equal(changed.calls.length, 0);
+});
 
 const categories = { ALL: null, DELIVERY: 'delivery', PICKUP: 'pickup', 'EVENT HELP': 'event_help', 'STUDY HELP': 'study_help' };
 test('campus filters use their backend category and an empty page stops before loading details', async () => {
@@ -184,6 +231,7 @@ function feedScreen() {
     'expo-router': { useRouter: () => ({ push() {} }), useFocusEffect: callback => { nextEffect = callback; } },
     '../../context/AuthContext': { useAuth: () => ({ user }) },
     '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
+    '@/components/PointsLeaderboard': { PointsLeaderboard: 'PointsLeaderboard' },
     '../../components/ScreenHeader': 'ScreenHeader',
     '../../components/NotificationBell': 'NotificationBell',
     '../../lib/requests': {
@@ -234,6 +282,22 @@ function feedScreen() {
 
 const feedRow = id => ({ id, title: 'Request ' + id, description: 'A campus request', category: 'DELIVERY', points: 10 });
 const feedPage = (ids, nextOffset = ids.length, hasMore = false) => ({ items: ids.map(feedRow), nextOffset, hasMore });
+
+test('Requests opens the board without a new tab, pauses feed refresh and clears it across accounts', async () => {
+  const app = feedScreen();
+  app.press('Leaderboard');
+  const [board] = app.loaders('PointsLeaderboard');
+  assert.equal(board.props.userId, 'poster');
+  app.tick();
+  assert.equal(app.reads.length, 1);
+  board.props.onBack();
+  app.tick();
+  assert.ok(app.button('My offers'));
+  app.press('Leaderboard');
+  app.switchUser('another');
+  assert.equal(app.loaders('PointsLeaderboard').length, 0);
+  assert.ok(app.button('Leaderboard'));
+});
 
 test('background feed refresh keeps visible requests while pending or offline and replaces them after success', async () => {
   const app = feedScreen();

@@ -1,4 +1,5 @@
 import { TabRaccoon } from '@/components/TabRaccoon';
+import { PointsLeaderboard } from '@/components/PointsLeaderboard';
 import { LoadingSkeleton } from '@/components/LoadingState';
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -57,6 +58,9 @@ export default function RequestsFeedScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const userId = user?.id;
+  const [boardOwner, setBoardOwner] = useState<string>();
+  const showBoard = !!userId && boardOwner === userId;
+  const closeBoard = useCallback(() => setBoardOwner(undefined), []);
   const [selectedFilter, setSelectedFilter] = useState<RequestCategory>("ALL");
   const [mine, setMine] = useState(false);
   const [archived, setArchived] = useState(false);
@@ -95,6 +99,7 @@ export default function RequestsFeedScreen() {
     }
   }, [userId, selectedFilter, mine, archived, scope]);
   useFocusEffect(useCallback(() => {
+    if (showBoard) return;
     if (activeScope.current !== scope) {
       activeScope.current = scope;
       setRequests([]);
@@ -110,7 +115,7 @@ export default function RequestsFeedScreen() {
       ++generation.current;
       busy.current = false;
     };
-  }, [fetchPage, scope]));
+  }, [fetchPage, scope, showBoard]));
   const visibleRequests = loadedFor === scope ? requests : [];
 
   const handleFilterChange = (filter: RequestCategory) => {
@@ -134,6 +139,10 @@ export default function RequestsFeedScreen() {
   const handleCreateRequest = () => {
     router.push("/requests/create" as any);
   };
+
+  if (showBoard) {
+    return <PointsLeaderboard key={userId} userId={userId} onBack={closeBoard} />;
+  }
 
   return (
     <View style={styles.safeArea}>
@@ -186,9 +195,15 @@ export default function RequestsFeedScreen() {
               </View>
               </View>
             )}
-            <Pressable accessibilityRole="button" style={[styles.filterPill, styles.feedToggle]} onPress={() => router.push('/requests/offers')}>
-              <Text style={styles.filterText}>My offers</Text>
-            </Pressable>
+            <View style={styles.shortcuts}>
+              <Pressable accessibilityRole="button" style={[styles.feedTab, styles.shortcut]} onPress={() => router.push('/requests/offers')}>
+                <Text style={styles.filterText}>My offers</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" style={[styles.feedTab, styles.shortcut, styles.boardLink]} onPress={() => setBoardOwner(userId)}>
+                <Ionicons name="trophy-outline" size={17} color={COLORS.primary} />
+                <Text style={[styles.filterText, styles.boardLinkText]}>Leaderboard</Text>
+              </Pressable>
+            </View>
             {!!error && <Pressable accessibilityRole="button" accessibilityLabel="Retry requests" style={styles.retryButton} onPress={() => { void fetchPage(); }}><Text accessibilityRole="alert" style={styles.retryText}>{error} Tap to retry.</Text></Pressable>}
             <ScrollView
               horizontal
@@ -463,10 +478,15 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
 
-  feedToggle: {
+  shortcuts: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
     marginBottom: 16,
-    marginRight: 0,
   },
+  shortcut: { flexBasis: 105, flexGrow: 1 },
+  boardLink: { flexDirection: "row", gap: 6, backgroundColor: COLORS.softPink },
+  boardLinkText: { flexShrink: 1, color: COLORS.primary },
 
   feedTabs: {
     flexDirection: "row",
