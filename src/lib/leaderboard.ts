@@ -57,7 +57,15 @@ function parseBoard(data: BoardResponse, viewer: string): Leaderboard {
   return { identity_private: data.identity_private, revision: data.revision, entries };
 }
 
+// A screen can lose focus or unmount while its privacy write is still pending.
+// Keep only the completion signal for that account across screen lifetimes.
+const privacyWrites = new Map<string, Promise<void>>();
+
 export async function readLeaderboard(userId: string): Promise<Leaderboard> {
+  // Pause clears the sheet and board. Keep them unavailable until a fresh
+  // read can see the settled write, including after a lost response.
+  const pending = privacyWrites.get(userId);
+  if (pending) await pending;
   const session = await assertOfferSession(userId);
   const { data, error } = await supabase.rpc('get_points_leaderboard')
     .setHeader('Authorization', 'Bearer ' + session.access_token);
@@ -67,6 +75,17 @@ export async function readLeaderboard(userId: string): Promise<Leaderboard> {
 }
 
 export async function setLeaderboardPrivacy(userId: string, identityPrivate: boolean, revision: string) {
+  if (privacyWrites.has(userId)) throw new Error('A privacy save is already in progress');
+  const save = writePrivacy(userId, identityPrivate, revision);
+  privacyWrites.set(userId, save.then(() => undefined, () => undefined));
+  try {
+    return await save;
+  } finally {
+    privacyWrites.delete(userId);
+  }
+}
+
+async function writePrivacy(userId: string, identityPrivate: boolean, revision: string) {
   const session = await assertOfferSession(userId);
   const { data, error } = await supabase.rpc('set_leaderboard_privacy', {
     p_identity_private: identityPrivate, p_revision: revision,

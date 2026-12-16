@@ -25,7 +25,7 @@ function client(responses, userIds = []) {
     accessToken: async () => null,
     global: { fetch: async (url, init) => {
       calls.push({ url: new URL(url), body: init.body && JSON.parse(init.body), headers: new Headers(init.headers) });
-      const reply = responses.shift();
+      const reply = await responses.shift();
       if (reply === undefined) throw Error('Unexpected request to ' + url);
       if (reply instanceof Response) return reply;
       return Response.json(reply);
@@ -68,6 +68,33 @@ test('leaderboard settings send only the owner preference and its own revision',
   ]);
   assert.deepEqual(app.calls[1].body, { p_identity_private: false, p_revision: viewer });
   for (const request of app.calls) assert.equal(request.headers.get('authorization'), 'Bearer test-token-' + viewer);
+});
+
+test('a resumed leaderboard waits for the interrupted save before reading the current preference', async () => {
+  for (const conflict of [false, true]) {
+    let release;
+    const saving = new Promise(resolve => { release = resolve; });
+    const latest = { ...standings, revision: '00000000-0000-4000-8000-000000000003', identity_private: false };
+    const app = client([saving, standings, latest], [viewer, peer, peer, ...Array(3).fill(viewer)]);
+    const write = app.setLeaderboardPrivacy(viewer, false, viewer);
+    const resumed = app.readLeaderboard(viewer);
+    await new Promise(setImmediate);
+    assert.equal(app.calls.length, 1, 'Resume has not read the old private value');
+    assert.equal(app.calls[0].url.pathname, '/rest/v1/rpc/set_leaderboard_privacy');
+    await assert.rejects(app.setLeaderboardPrivacy(viewer, true, viewer), /already in progress/);
+    assert.equal((await app.readLeaderboard(peer)).identity_private, true, 'Other accounts remain independent');
+    if (conflict) {
+      release(Response.json({ code: 'PT409', message: 'Conflict' }, { status: 409 }));
+      await assert.rejects(write, { code: 'PT409' });
+    } else {
+      release({ ...standings, identity_private: false, revision: peer });
+      await write;
+    }
+    const fresh = await resumed;
+    assert.equal(fresh.revision, latest.revision, 'Use the server reread even if the save returned a board');
+    assert.equal(fresh.identity_private, false);
+    assert.equal(app.calls.length, 3);
+  }
 });
 
 test('restricted cards never expose profile details or trigger photo lookups, even if the response contains extra fields', async () => {
