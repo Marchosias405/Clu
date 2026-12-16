@@ -2,6 +2,12 @@ begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 
+-- Take the index, foreign key and trigger locks in account-deletion order.
+-- If a writer is already active, abort before DDL instead of waiting while
+-- holding another lock that the writer might still need.
+lock table public.points_wallets in share mode nowait;
+lock table public.profiles, account_private.deletions in share row exclusive mode nowait;
+
 -- A missing preference is private. Opting in never modifies a profile, its
 -- discoverability revision, or the separate four-hour sharing cooldown.
 create table points_private.leaderboard_preferences (
