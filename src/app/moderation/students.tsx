@@ -13,18 +13,27 @@ export default function StudentProfilesScreen() {
   const { user } = useAuth();
   if (!user) return null;
   return <ModerationFrame title="Student profiles">
-    <ModerationGate key={user.id} userId={user.id} adminOnly>
-      {invalidate => <StudentDirectory userId={user.id} invalidate={invalidate} />}
-    </ModerationGate>
+    <DirectoryForAccount key={user.id} userId={user.id} />
   </ModerationFrame>;
 }
 
 type Page = { search: string; cursors: string[] };
-function StudentDirectory({ userId, invalidate }: { userId: string; invalidate(): void }) {
-  const router = useRouter();
-  const scroll = useRef<ScrollView>(null);
+function DirectoryForAccount({ userId }: { userId: string }) {
+  // Keep just the navigation state while the gate rechecks access on Back.
+  // Rows and in-flight reads belong exclusively to the authorized child.
   const [query, setQuery] = useState('');
   const [page, setPage] = useState<Page>({ search: '', cursors: [] });
+  return <ModerationGate userId={userId} adminOnly>
+    {invalidate => <StudentDirectory userId={userId} invalidate={invalidate}
+      query={query} setQuery={setQuery} page={page} setPage={setPage} />}
+  </ModerationGate>;
+}
+
+function StudentDirectory({ userId, invalidate, query, setQuery, page, setPage }: {
+  userId: string; invalidate(): void; query: string; setQuery(value: string): void; page: Page; setPage(value: Page): void;
+}) {
+  const router = useRouter();
+  const scroll = useRef<ScrollView>(null);
   const [rows, setRows] = useState<StudentSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
   const { search, cursors } = page;

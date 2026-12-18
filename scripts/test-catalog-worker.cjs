@@ -47,7 +47,7 @@ async function fixture(t, { claim = job, source, rpc } = {}) {
     if (url === env.SUPABASE_URL + "/rest/v1/rpc/catalog_worker") {
       const { p_action, p_payload } = JSON.parse(options.body);
       calls.push({ action: p_action, payload: p_payload });
-      return rpc?.(p_action, p_payload) ?? Response.json(p_action === "claim" ? claim : { ok: true });
+      return rpc?.(p_action, p_payload, options) ?? Response.json(p_action === "claim" ? claim : { ok: true });
     }
     api.push({ url, options });
     const index = queries.findIndex((query) => url === base + query);
@@ -166,6 +166,54 @@ test("one unavailable department and a malformed section leave other verified ro
   assert.equal(staged.quarantined, 1);
   assert.equal(staged.rows.length, 1);
   assert.equal(staged.rows[0].source_sections.length, 1);
+});
+
+test("a group with 101 sections is quarantined whole while a 100-section offering stages", async (t) => {
+  // Advance the collector's rate-limit clock instead of waiting 30 seconds for mock requests.
+  let now = Date.now();
+  t.mock.method(Date, "now", () => (now += 301));
+  const { run, calls } = await fixture(t, {
+    source(index, _options, _root, url) {
+      if (index === 2) return Response.json(Array.from({ length: 101 }, (_, i) => (
+        { value: "D" + (100 + i), classType: "e", sectionCode: "LEC" }
+      )));
+      if (!url.startsWith(base + queries[2] + "/")) return;
+      const section = url.split("/").at(-1).toUpperCase();
+      const extra = section === "D200";
+      return Response.json({
+        info: { ...inventory[3].info, outlinePath: url.slice(base.length), section, units: extra ? "3" : "4" },
+        courseSchedule: extra ? [{ campus: "Burnaby" }] : [{ campus: "Burnaby" }, { campus: "Surrey" }],
+      });
+    },
+  });
+  await run();
+  assert.deepEqual(calls.map(({ action }) => action), ["claim", "stage"]);
+  const staged = calls[1].payload;
+  assert.equal(staged.source_errors, 0);
+  assert.equal(staged.quarantined, 1);
+  assert.equal(staged.rows.length, 1);
+  assert.equal(staged.rows[0].campus_slug, "surrey");
+  assert.equal(staged.rows[0].source_sections.length, 100);
+  assert.equal(staged.rows[0].units, 4);
+});
+
+test("a job deadline reached during staging is unconfirmed even if a late success arrives", async (t) => {
+  const deadline = new AbortController();
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, "timeout", ms => ms === 2 * 60 * 60_000 ? deadline.signal : timeout(ms));
+  let stageSignal;
+  const { run, calls } = await fixture(t, {
+    rpc(action, _payload, options) {
+      if (action === "stage") {
+        stageSignal = options.signal;
+        deadline.abort();
+        return Response.json({ ok: true });
+      }
+    },
+  });
+  await assert.rejects(run(), /staging could not be confirmed/);
+  assert.equal(stageSignal.aborted, true);
+  assert.deepEqual(calls.map(({ action }) => action), ["claim", "stage"]);
 });
 
 test("the worker reports a failed stage with only its lease and never retries publication", async (t) => {

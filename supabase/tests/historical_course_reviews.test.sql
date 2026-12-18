@@ -133,5 +133,40 @@ select pg_temp.login(1);
 select is(public.delete_my_course_review(pg_temp.item('revision')),true,'The author can delete a historical review');
 select is((public.get_course_review_summary('ZZQA 399B')->>'review_count')::integer,0,'Removing the revision updates its grade distribution');
 reset role;
+
+-- Simulate retained rows from before the directory required a catalog match.
+insert into course_reviews_private.reviews(id, author_id, term_id, course_code, difficulty, workload, recommend, comment)
+select pg_temp.uid(500+i), pg_temp.uid(1), pg_temp.uid(400), 'ZZQB ' || (500+i), 3, 4, true, 'Historical review.'
+from generate_series(1,22) i;
+select ok(not has_function_privilege('anon', 'public.list_my_unlisted_course_reviews(uuid)', 'EXECUTE'),
+  'Guest cannot read the author list');
+set local role authenticated;
+select pg_temp.login(2);
+select is_empty($$select * from public.list_my_unlisted_course_reviews()$$, 'Other students see none of these reviews');
+select is(public.delete_my_course_review(pg_temp.uid(501)),false,'Other students cannot delete a retained review');
+select pg_temp.login(1);
+select is((select count(*) from public.list_my_unlisted_course_reviews()),21::bigint,'The author receives a bounded page with lookahead');
+select is((select array_agg(course_code order by id) from public.list_my_unlisted_course_reviews(pg_temp.uid(520))),
+  array['ZZQB 521','ZZQB 522'],'Only unlisted reviews beyond the cursor remain');
+select is_empty($$select * from public.search_review_courses('ZZQB 501')$$, 'The author list never adds a public course');
+select throws_ok($$select public.get_course_review_summary('ZZQB 501')$$,'22023','Course not found.',
+  'Even the author cannot open a public review page for an unlisted code');
+select throws_ok($$select pg_temp.save('ZZQB 501',pg_temp.uid(400))$$,'22023',null,
+  'The author cannot post or edit a review of the missing course');
+select is(public.delete_my_course_review((select id from public.list_my_unlisted_course_reviews()
+  where course_code='ZZQB 501')),true,'The author can find and remove a retained review');
+select is_empty($$select * from public.list_my_unlisted_course_reviews() where course_code='ZZQB 501'$$,
+  'Deleted reviews disappear from the author list');
+reset role;
+update course_reviews_private.reviews set removed_at=clock_timestamp() where id=pg_temp.uid(502);
+set local role authenticated;
+select ok((select is_hidden from public.list_my_unlisted_course_reviews() where id=pg_temp.uid(502)),
+  'The owner can identify a hidden unlisted review');
+select is(public.delete_my_course_review(pg_temp.uid(502)),true,'The owner can archive a hidden review');
+select is_empty($$select * from public.list_my_unlisted_course_reviews() where id=pg_temp.uid(502)$$,
+  'Archived reviews are no longer offered for deletion');
+reset role;
+select ok((select archived_at is not null from course_reviews_private.reviews where id=pg_temp.uid(502)),
+  'The existing deletion path preserves hidden moderation evidence');
 select * from finish();
 rollback;

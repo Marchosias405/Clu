@@ -14,16 +14,29 @@ const { validateSnapshot } = require("./import-sfu-catalog.cjs");
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const HEARTBEAT_MS = 60_000;
 const JOB_TIMEOUT_MS = 2 * 60 * 60_000;
+const RPC_TIMEOUT_MS = 30_000;
 const POLL_MS = 30_000;
+const MAX_SECTIONS = 100;
+
+class StageUnconfirmed extends Error {
+  constructor() { super("Catalog staging could not be confirmed."); }
+}
 
 async function collectSfu({ term, output, signal, fetchImpl }) {
   const snapshot = await collect({
-    term, output, signal, fetchImpl, refresh: true, quiet: true, maxRequests: 10_000,
+    term, output, signal, fetchImpl, refresh: true, quiet: true, maxRequests: 10_000, failOnRequestLimit: true,
   });
   // SFU sometimes lists unpublished sections. Stage the verified subset
   // and gap counts for human review. Absence is never evidence of removal.
   const { rows, complete, sourceErrors, quarantined } = validateSnapshot(snapshot, { term, allowSourceGaps: true });
-  return { rows, source_errors: complete ? 0 : Math.max(1, sourceErrors), quarantined };
+  // SQL caps sections per offering. Truncating a group can change its minimum units.
+  const accepted = rows.filter(row => row.source_sections.length <= MAX_SECTIONS);
+  if (!accepted.length) throw new Error("No offerings eligible for staging.");
+  return {
+    rows: accepted,
+    source_errors: complete ? 0 : Math.max(1, sourceErrors),
+    quarantined: quarantined + (rows.length - accepted.length),
+  };
 }
 
 // Add a trusted collector and its validation here for each new university.
@@ -43,11 +56,11 @@ function workerRpc(env, fetchImpl) {
   const endpoint = `${url.origin}/rest/v1/rpc/catalog_worker`;
   const headers = { "Content-Type": "application/json", apikey: key };
   if (!key.startsWith("sb_secret_")) headers.Authorization = `Bearer ${key}`;
-  return async (action, payload = {}) => {
+  return async (action, payload = {}, signal = AbortSignal.timeout(RPC_TIMEOUT_MS)) => {
     const body = JSON.stringify({ p_action: action, p_payload: payload });
     if (Buffer.byteLength(body) > 16 * 1024 * 1024) throw new Error("Catalog payload exceeded the size limit.");
     const response = await fetchImpl(endpoint, {
-      method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(30_000),
+      method: "POST", headers, body, redirect: "error", signal,
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -79,8 +92,7 @@ async function collectWithLease(job, lease, rpc, { fetchImpl, signal, tempRoot }
     await pending;
     await fs.rm(output, { recursive: true, force: true, maxRetries: 3 });
   }
-  active.throwIfAborted();
-  return result;
+  return { result, active };
 }
 
 async function poll(rpc, options) {
@@ -90,11 +102,18 @@ async function poll(rpc, options) {
   if (![lease.job_id, lease.lease_id].every((id) => typeof id === "string" && UUID.test(id))) {
     throw new Error("Invalid catalog lease.");
   }
+  let stageSignal;
   try {
-    const { rows, source_errors, quarantined } = await collectWithLease(job, lease, rpc, options);
-    await rpc("stage", { ...lease, rows, source_errors, quarantined });
+    const { result: { rows, source_errors, quarantined }, active } = await collectWithLease(job, lease, rpc, options);
+    active.throwIfAborted();
+    stageSignal = AbortSignal.any([active, AbortSignal.timeout(RPC_TIMEOUT_MS)]);
+    await rpc("stage", { ...lease, rows, source_errors, quarantined }, stageSignal);
+    stageSignal.throwIfAborted();
     return true;
   } catch {
+    // A cancelled wait cannot tell us if the stage committed. Leave the lease to
+    // the server rather than sending a competing failure or replaying the write.
+    if (stageSignal?.aborted) throw new StageUnconfirmed();
     // A disconnected worker may also fail to report. The lease then expires.
     await rpc("fail", lease);
     throw new Error("Catalog job failed.");
@@ -114,11 +133,12 @@ async function runWorker(args, {
       const staged = await poll(rpc, { fetchImpl, signal, tempRoot });
       if (staged) console.log("Catalog staged for review.");
       if (!loop) return;
-    } catch {
+    } catch (error) {
       // Never print a response body, API error, key, lease or source data.
+      const notice = error instanceof StageUnconfirmed ? error.message : "Catalog check failed.";
+      if (!loop) throw new Error(notice);
+      console.error(signal.aborted ? notice : notice + " Resuming polling after the delay.");
       if (signal.aborted) return;
-      if (!loop) throw new Error("Catalog check failed.");
-      console.error("Catalog check failed. Resuming polling after the delay.");
     }
     if (!signal.aborted) {
       try { await timers.setTimeout(POLL_MS, undefined, { signal }); }

@@ -38,6 +38,22 @@ function client(response) {
 let checks = 0;
 async function test(name, run) { await run(); console.log('PASS ' + name); checks++; }
 (async () => {
+  await test('retained reviews use a private, session-pinned cursor and exclude unrelated fields', async () => {
+    const { api, state } = client(Array.from({ length: 21 }, (_, i) => ({
+      id: String(i), course_code: 'ZZXY 223W', term_name: 'Fall 2020', is_hidden: true, author_id: 'private',
+    })));
+    const first = await api.getMyUnlistedReviews('a');
+    assert.deepEqual(state.calls[0], { name: 'list_my_unlisted_course_reviews', header: 'Authorization',
+      token: 'Bearer token-a', args: { p_after_id: null } });
+    assert.equal(first.reviews.length, 20);
+    assert.equal(first.nextId, '19');
+    assert.deepEqual(plain(first.reviews[0]), { id: '0', code: 'ZZXY 223W', term: 'Fall 2020', hidden: true });
+    state.response = [];
+    assert.equal((await api.getMyUnlistedReviews('a', first.nextId)).nextId, null);
+    assert.equal(state.calls[1].args.p_after_id, '19');
+    state.execute = () => { state.account = 'b'; };
+    await assert.rejects(api.getMyUnlistedReviews('a'), /account changed/);
+  });
   await test('save pins the user, canonicalizes course, trims input and omits author identifiers', async () => {
     const { api, state } = client('review-id');
     assert.equal(await api.saveCourseReview(' cmpt   276 ', 'a', input()), 'review-id');

@@ -308,6 +308,15 @@ select ok((pg_temp.term(pg_temp.request('set_refresh', '{"enabled":true}'))->>'n
   between now() + interval '7 days' and clock_timestamp() + interval '7 days', 'Weekly refresh sets a future due date');
 reset role;
 update catalog_private.settings set next_refresh_at = now() - interval '1 minute' where term_id = pg_temp.uid(10);
+set local role authenticated;
+select pg_temp.login(1);
+select ok(pg_temp.term(pg_temp.request('set_refresh', '{"enabled":false}')) @>
+  '{"refresh_enabled":false,"next_refresh_at":null,"job":{"status":"approved"}}',
+  'Turning off a due schedule does not enqueue a new job');
+select ok(pg_temp.term(pg_temp.request('set_refresh', '{"enabled":true}')) @> '{"refresh_enabled":true}',
+  'An administrator can re-enable weekly checks');
+reset role;
+update catalog_private.settings set next_refresh_at = now() - interval '1 minute' where term_id = pg_temp.uid(10);
 set local role service_role;
 select pg_temp.worker();
 insert into claims values ('scheduled', public.catalog_worker('claim', '{}'));
@@ -316,8 +325,20 @@ reset role;
 select ok((select j.origin = 'scheduled' and j.status = 'running' and s.next_refresh_at >= now() + interval '7 days'
   from catalog_private.jobs j join catalog_private.settings s using (term_id)
   where j.id = (pg_temp.job('scheduled')->>'job_id')::uuid), 'A due job is leased and advances the schedule');
+set local role authenticated;
+select pg_temp.login(1);
+select ok(pg_temp.term(pg_temp.request('set_refresh', '{"enabled":false}')) @>
+  '{"refresh_enabled":false,"next_refresh_at":null,"job":{"status":"running"}}',
+  'Turning off refresh leaves an already running job alone');
+reset role;
 update catalog_private.jobs set lease_until = now() - interval '1 second'
   where id = (pg_temp.job('scheduled')->>'job_id')::uuid;
+-- Exercise the inner write without the public RPC's earlier lease guard.
+-- This models an expiry during the courses lock wait without a timed sleep.
+select throws_ok($$select catalog_private.stage(j, jsonb_build_object(
+    'rows', jsonb_build_array(pg_temp.offering(121)), 'source_errors', 0, 'quarantined', 0))
+  from catalog_private.jobs j where j.id = (pg_temp.job('scheduled')->>'job_id')::uuid$$,
+  '40001', 'The worker lease or semester has ended.', 'Staging rechecks expiry at the ready transition');
 set local role service_role;
 select pg_temp.worker();
 select throws_ok($$select pg_temp.stage('scheduled', jsonb_build_array(pg_temp.offering(121)))$$,
@@ -414,6 +435,44 @@ set local role authenticated;
 select pg_temp.login(1);
 select ok(pg_temp.term(pg_temp.request('set_refresh', '{"enabled":true}')) @> '{"status":"current","refresh_enabled":true}',
   'The last day is current and refreshable');
+select ok(pg_temp.term(pg_temp.request('fetch')) @> '{"job":{"status":"queued"}}', 'Start a final-day review');
+reset role;
+set local role service_role;
+select pg_temp.worker();
+insert into claims values ('final-day', public.catalog_worker('claim', '{}'));
+select ok(pg_temp.stage('final-day', jsonb_build_array(pg_temp.offering(121))) @> '{"ok":true}',
+  'Staging includes the last local day of a semester');
+reset role;
+set local role authenticated;
+select pg_temp.login(1);
+select ok(pg_temp.term(public.admin_course_catalog('discard', pg_temp.job('final-day'))) @>
+  '{"job":{"status":"discarded"}}', 'Release the final-day preview');
+select ok(pg_temp.term(pg_temp.request('fetch')) @> '{"job":{"status":"queued"}}', 'Start a fetch across midnight');
+reset role;
+set local role service_role;
+select pg_temp.worker();
+insert into claims values ('midnight', public.catalog_worker('claim', '{}'));
+reset role;
+update public.academic_terms set starts_on = pg_temp.today() - 2, ends_on = pg_temp.today() - 1 where id = pg_temp.uid(10);
+set local role service_role;
+select pg_temp.worker();
+select throws_ok($$select pg_temp.stage('midnight', jsonb_build_array(pg_temp.offering(121)))$$,
+  '40001', 'The worker lease or semester has ended.', 'Staging rejects a past term before the next scheduler tick');
+select is(public.catalog_worker('heartbeat', pg_temp.lease('midnight')), '{"ok":false}'::jsonb,
+  'A heartbeat never acknowledges a lease cleared by rollover');
+reset role;
+select ok((select j.status = 'failed' and j.lease_id is null and j.lease_until is null
+    and t.status = 'past' and not s.refresh_enabled and s.next_refresh_at is null
+  from catalog_private.jobs j join catalog_private.settings s using (term_id)
+  join public.academic_terms t on t.id = j.term_id where j.id = (pg_temp.job('midnight')->>'job_id')::uuid),
+  'A rejected heartbeat keeps the rollover and lease cleanup');
+
+-- Repeat rollover with queued work, before the worker has taken its lease.
+update public.academic_terms set starts_on = pg_temp.today() - 1, ends_on = pg_temp.today() where id = pg_temp.uid(10);
+set local role authenticated;
+select pg_temp.login(1);
+select ok(pg_temp.term(pg_temp.request('set_refresh', '{"enabled":true}')) @> '{"refresh_enabled":true}',
+  'Restore the final-day schedule fixture');
 select ok(pg_temp.term(pg_temp.request('fetch')) @> '{"job":{"status":"queued"}}', 'Work may be queued on the last day');
 reset role;
 update public.academic_terms set starts_on = pg_temp.today() - 2, ends_on = pg_temp.today() - 1 where id = pg_temp.uid(10);

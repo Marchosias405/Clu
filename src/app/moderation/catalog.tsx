@@ -40,10 +40,11 @@ const jobLabels = {
 
 function Catalog({ userId, invalidate }: Access) {
   const scroll = useRef<ScrollView>(null);
-  const request = useRef({ ticket: 0, saving: false });
+  const request = useRef({ gate: 0, ticket: 0, saving: false });
   const [data, setData] = useState<CatalogDashboard | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [pollFailures, setPollFailures] = useState(0);
   const [formError, setFormError] = useState('');
   const [selected, setSelected] = useState('');
   const [page, setPage] = useState('list');
@@ -58,6 +59,7 @@ function Catalog({ userId, invalidate }: Access) {
     // An explicit action supersedes a poll. Never replay a write on timeout.
     const state = request.current;
     if (state.saving) return;
+    const gate = state.gate;
     const ticket = ++state.ticket;
     if (!poll) { state.saving = true; setBusy(true); setFormError(''); }
     try {
@@ -65,11 +67,19 @@ function Catalog({ userId, invalidate }: Access) {
       if (ticket !== state.ticket) return;
       setData(next);
       setError('');
+      setPollFailures(0);
       if (action.type !== 'dashboard' && action.type !== 'set_refresh') open('list');
     } catch (cause) {
-      if (ticket !== state.ticket) return;
+      // Page navigation retires old data but cannot cancel an access denial
+      // from this gate. Ignore results from an account or gate that closed.
+      if (gate !== state.gate) return;
       if (moderationAccessLost(cause)) { invalidate(); return; }
+      if (ticket !== state.ticket) return;
       const code = moderationCode(cause);
+      if (poll && !['CC_MOD_RESPONSE', '22023', '40001'].includes(code)) {
+        setPollFailures(count => count + 1);
+        return;
+      }
       if (code === '22023' && action.type === 'add_term') {
         setFormError('Check that these dates are valid and do not overlap another semester.');
         return;
@@ -87,14 +97,14 @@ function Catalog({ userId, invalidate }: Access) {
   useEffect(() => {
     const state = request.current;
     void run({ type: 'dashboard' });
-    return () => { ++state.ticket; state.saving = false; };
+    return () => { ++state.gate; ++state.ticket; state.saving = false; };
   }, [run]);
   const waiting = page === 'list' && !error && data?.terms.some(t => fetching(t.job));
   useEffect(() => {
     if (!waiting || busy) return;
     const timer = setTimeout(() => { void run({ type: 'dashboard' }, true); }, 10000);
     return () => clearTimeout(timer);
-  }, [waiting, busy, data, run]);
+  }, [waiting, busy, data, run, pollFailures]);
 
   const reload = () => { open('list'); void run({ type: 'dashboard' }); };
   if (error || !data) return <View style={styles.center}>
@@ -131,6 +141,9 @@ function Catalog({ userId, invalidate }: Access) {
             <Text style={styles.small} accessibilityLiveRegion="polite">
               {data.last_worker_at ? 'Last worker check · ' + timestamp(data.last_worker_at) : 'No worker check-in yet.'}
             </Text>
+            {pollFailures > 0 && <Text style={styles.error} accessibilityLiveRegion="polite">
+              Couldn’t refresh status. Showing the last update and retrying automatically.
+            </Text>}
             <Button title={busy ? 'Updating…' : 'Refresh status'} disabled={busy} onPress={reload} />
           </>}
         </ModerationRegion>

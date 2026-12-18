@@ -35,7 +35,8 @@ let checks=0;
 async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFailure=false; await fn(); console.log('PASS '+name); checks++; }
 (async()=>{
   await test('only confirmed admins see the directory and direct navigation requires the admin gate', async()=>{
-    const React = { createElement: (type, props, ...children) => ({type, props, children}) };
+    const React = { createElement: (type, props, ...children) => ({type, props, children}),
+      useState: initial=>[initial,()=>{}] };
     let access = { status: 'checking', role: null };
     const paths = [];
     const ui = {
@@ -59,9 +60,45 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
       '../../components/ModerationRegion':'Region', '../../components/ModerationShell':{ModerationGate:'Gate', ModerationFrame:'Frame'},
       '../../lib/moderation':moderation, '../../lib/directModeration':api,
     }).default();
-    const gate=route.children[0];
+    const account=route.children[0];
+    assert.equal(account.props.key,id(1));
+    const gate=account.type(account.props);
     assert.equal(gate.type,'Gate');assert.equal(gate.props.adminOnly,true);assert.equal(gate.props.userId,id(1));
     assert.equal(calls.length,0);
+  });
+  await test('Back preserves the account search and cursor but reloads student rows after access is rechecked', async()=>{
+    const state=[],reads=[];
+    let i=0,accountId=id(1);
+    const React={
+      createElement: (type,props,...children)=>({type,props,children}),
+      useState(initial){const index=i++; if (!(index in state)) state[index]=initial;
+        return [state[index],v=>{state[index]=v;}];},
+      useRef:()=>({current:null}),useEffect:effect=>effect(),
+    };
+    const route=load('src/app/moderation/students.tsx',{
+      react:React, 'react-native':{StyleSheet:{create:s=>s}}, 'expo-router':{useRouter:()=>({})},
+      '../../context/AuthContext':{useAuth:()=>({user:{id:accountId}})},
+      '../../components/ModerationRegion':'Region',
+      '../../components/ModerationShell':{ModerationGate:'Gate', ModerationFrame:'Frame', moderationStyles:{}},
+      '../../lib/moderation':moderation, '../../lib/directModeration':{...api,
+        listAdminStudents:async(...args)=>{reads.push(args);return [{profileId:id(3),displayName:'Private row'}];}},
+    }).default;
+    const renderGate=()=>{i=0; const account=route().children[0];return account.type(account.props);};
+    const allow=()=>renderGate().children[0](()=>{});
+    let child=allow();
+    child.props.setQuery('Alex');
+    child.props.setPage({search:'Alex',cursors:[id(2)]});
+    child=allow(); child.type(child.props); await new Promise(setImmediate);
+    assert.deepEqual(reads,[[id(1),'Alex',id(2)]]);
+    // Blurring unmounts the child. The two account hooks remain above the gate.
+    state.length=2;
+    assert.doesNotMatch(JSON.stringify(state),/Private row/);
+    assert.equal(renderGate().type,'Gate');
+    assert.equal(reads.length,1);
+    child=allow();assert.equal(child.props.query,'Alex');child.type(child.props);
+    assert.deepEqual(reads[1],[id(1),'Alex',id(2)]);
+    accountId=id(4);
+    assert.equal(route().children[0].props.key,id(4));
   });
   await test('admin student directory uses a bounded cursor and accepts only summary fields',async()=>{
     const row={profile_id:id(3),display_name:'Hidden student',major:'Biology',is_discoverable:false,
@@ -80,6 +117,9 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
       await assert.rejects(api.listAdminStudents(id(1),''));
     }
     response=[row];await assert.rejects(api.listAdminStudents(id(1),'',id(3)));
+    response=[{...row,profile_id:id(2),display_name:'\u00a0'},row];
+    assert.deepEqual(plain((await api.listAdminStudents(id(1),'')).map(r=>r.displayName)),
+      ['Unnamed student','Hidden student']);
   });
   await test('student review is separate from ordinary profile access and rejects unrelated photos',async()=>{
     response={label:'Hidden student',updated_at:stamp,warning_count:1,suspended_until:null,
@@ -90,8 +130,13 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
     assert.deepEqual(calls[0],[id(1),'get_admin_student_profile',{p_profile_id:id(2)}]);
     assert.deepEqual(plain(context.student),{isDiscoverable:false,isSfuVerified:true,avatarPath:id(2)+'/photo.jpg'});
     assert.deepEqual(plain(context.evidence.map(field=>field.value)),['Biology','2','Art, coding','public_handle']);
+    assert.equal((await api.getDirectContext(id(1),'student',id(2).toUpperCase())).student.avatarPath,id(2)+'/photo.jpg');
+    assert.equal(calls.at(-1)[2].p_profile_id,id(2));
+    response.label=response.evidence.display_name='\u00a0';
+    assert.equal((await api.getDirectContext(id(1),'student',id(2))).label,'Unnamed student');
     response.avatar_path=id(8)+'/photo.jpg';
     await assert.rejects(api.getDirectContext(id(1),'student',id(2)));
+    await assert.rejects(api.getDirectContext(id(1),'student',id(2).toUpperCase()));
     response.avatar_path=null;response.is_sfu_verified=undefined;
     await assert.rejects(api.getDirectContext(id(1),'student',id(2)));
   });

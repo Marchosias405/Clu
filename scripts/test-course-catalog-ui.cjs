@@ -36,7 +36,7 @@ function harness(screen = 'add', initial = {}) {
   const react = {
     Fragment: 'Fragment',
     createElement: (type, properties, ...children) => ({ type, props: { ...properties, children:
-      type === 'FlatList' ? [properties.data.length ? properties.data.map((item, index) => properties.renderItem({ item, index }))
+      type === 'FlatList' ? [properties.ListHeaderComponent, properties.data.length ? properties.data.map((item, index) => properties.renderItem({ item, index }))
         : properties.ListEmptyComponent, properties.ListFooterComponent] : children } }),
     useState(initialValue) {
       const index = cursor++;
@@ -104,6 +104,10 @@ function harness(screen = 'add', initial = {}) {
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '@/lib/courses': api,
+    '@/lib/courseReviews': {
+      getMyUnlistedReviews: initial.unlisted ?? (async () => ({ reviews: [], nextId: null })),
+      deleteCourseReview: initial.removeReview,
+    },
     '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../components/NotificationBell': { default: 'NotificationBell', __esModule: true },
@@ -194,6 +198,31 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     assert.equal(app.navigation[0].params.code, 'CMPT 120');
     assert.match(app.content(), /CMPT 120/);
     assert.equal(app.calls.length, 0); assert.equal(app.joins.length, 0);
+  });
+  await test('only the author can manage retained reviews, separately from public course search', async () => {
+    const saved = { id: 'mine', code: 'ZZXY 223W', term: 'Fall 2020', hidden: false };
+    const removals = [];
+    const app = harness('directory', {
+      unlisted: async id => ({ reviews: id === A ? [saved] : [], nextId: null }),
+      removeReview: async (...args) => { removals.push(args); if (removals.length === 1) throw Error('lost'); },
+    });
+    await app.settle();
+    assert.match(app.content(), /Your unlisted reviews/);
+    app.query('ZZXY'); app.advance(); app.searches[0].resolve({ data: [] }); await app.settle();
+    assert.match(app.content(), /Course not found/);
+    assert.doesNotMatch(app.content(), /Your unlisted reviews|Fall 2020/);
+    app.query('');
+    const label = 'Delete your ZZXY 223W Fall 2020 review';
+    app.press(label); app.press('Cancel'); assert.equal(removals.length, 0);
+    app.press(label); app.press('Delete review'); await app.settle();
+    assert.match(app.content(), /Couldn’t confirm deletion/);
+    app.press('Delete review'); await app.settle();
+    assert.deepEqual(removals, [['mine', A], ['mine', A]]);
+    assert.doesNotMatch(app.content(), /Your unlisted reviews/);
+    assert.equal(app.navigation.length, 0);
+    app.blur(); app.focus(); await app.settle();
+    app.press(label); app.switchAccount(B); await app.settle();
+    assert.doesNotMatch(app.content(), /unlisted reviews|Fall 2020|Delete review/);
   });
   await test('directory distinguishes search failures from misses and never offers an unlisted code', async () => {
     const app = harness('directory'); await app.settle(); app.query(' zzxy223w '); app.advance();

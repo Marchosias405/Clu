@@ -188,7 +188,8 @@ class ApiCache {
           signal: this.signal ? AbortSignal.any([this.signal, timeout]) : timeout,
         });
         if (!response.ok) {
-          await response.body?.cancel();
+          // An already errored stream may reject cancellation. Retry only by HTTP status.
+          try { await response.body?.cancel(); } catch { /* best-effort cleanup */ }
           if (response.status === 429 || response.status >= 500) {
             const retryAfter = Number(response.headers.get("retry-after"));
             await delay(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30000) : 1500 * (attempt + 1),
@@ -236,7 +237,7 @@ async function collect(options) {
   const get = async (query, kind) => {
     try { return await cache.get(query, kind); } catch (error) {
       options.signal?.throwIfAborted();
-      if (options.refresh && error.code === "REQUEST_LIMIT") throw error;
+      if (options.failOnRequestLimit && error.code === "REQUEST_LIMIT") throw error;
       errors.push(issue(query, "fetch_failed", { message: error.message }));
       return null;
     }

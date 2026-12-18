@@ -21,7 +21,7 @@ export default function DirectAdminRoute() {
   return <ModerationFrame title={target === 'student' ? 'Student profile' : 'Admin action'}>
     {!isDirectTarget(target) || !isReportId(id) ? <Text style={styles.error}>Open a student, request or review to take an action.</Text>
       : <ModerationGate key={user.id} userId={user.id} adminOnly>{invalidate =>
-        <DirectAction key={`${user.id}:${target}:${id}`} userId={user.id} target={target} id={id!} invalidate={invalidate} />
+        <DirectAction key={`${user.id}:${target}:${id.toLowerCase()}`} userId={user.id} target={target} id={id.toLowerCase()} invalidate={invalidate} />
       }</ModerationGate>}
   </ModerationFrame>;
 }

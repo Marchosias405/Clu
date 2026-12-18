@@ -85,18 +85,6 @@ insert into public.profile_social_links (profile_id, platform, value, is_visible
 values (pg_temp.uid(3), 'instagram', 'visible_photo', true),
        (pg_temp.uid(3), 'linkedin', 'https://www.linkedin.com/in/dont_expose', false);
 
--- now() is constant across this rollback-only test. Emulate edits in later
--- transactions after the regular profile trigger has set its timestamp.
-create function pg_temp.fixture_clock() returns trigger language plpgsql as $$
-begin
-  new.updated_at := clock_timestamp();
-  return new;
-end;
-$$;
-create trigger zz_test_profile_clock before update on public.profiles for each row
-  when (new.id = 'ad011000-0000-4000-8000-000000000003'::uuid)
-  execute function pg_temp.fixture_clock();
-
 select ok(not has_function_privilege(role_name, signature, 'execute'), role_name || ' cannot execute ' || signature)
 from unnest(array['anon', 'service_role']) role_name cross join unnest(array[
   'public.list_admin_student_profiles(text,uuid)', 'public.get_admin_student_profile(uuid)'
@@ -104,6 +92,17 @@ from unnest(array['anon', 'service_role']) role_name cross join unnest(array[
 select ok(not has_table_privilege(role_name, 'safety_private.reviewable_students', 'select'),
   role_name || ' cannot read the private directory view directly')
 from unnest(array['anon', 'authenticated', 'service_role']) role_name;
+select ok(not has_table_privilege(role_name, 'safety_private.profile_review_edits', 'select,insert,update,delete'),
+  role_name || ' cannot read or change review timestamps directly')
+from unnest(array['anon', 'authenticated', 'service_role']) role_name;
+select is(safety_private.trim_profile_name(chr(160) || E'\t' || chr(65279)), null::text,
+  'A legacy display name containing only Unicode whitespace needs the admin fallback');
+select throws_ok($$update public.profiles set display_name = chr(160) where id = pg_temp.uid(3)$$,
+  '22023', null, 'New blank display names are rejected');
+select ok(exists (
+  select from pg_trigger where tgrelid = 'public.profile_social_links'::regclass
+    and tgname = 'serialize_social_link_edits' and tgenabled = 'O' and (tgtype & 31) = 30
+), 'Social-link writes serialize before the statement locks either platform row');
 set local role authenticated;
 select pg_temp.login(4);
 select * from pg_temp.denied('Student with spoofed admin metadata');
@@ -175,11 +174,35 @@ select throws_ok($$select pg_temp.act(3, 498, 'warn', 'Please replace your profi
   'A stale profile cannot be warned');
 insert into results values ('edited', public.get_admin_student_profile(pg_temp.uid(3)));
 reset role;
-update public.profile_social_links set value = 'updated_photo' where profile_id = pg_temp.uid(3) and platform = 'instagram';
+insert into results values ('parent', (select to_jsonb(updated_at) from public.profiles where id = pg_temp.uid(3)));
 set local role authenticated;
+select pg_temp.login(3);
+update public.profile_social_links set value = 'updated_photo' where profile_id = pg_temp.uid(3) and platform = 'instagram';
+reset role;
+select is((select to_jsonb(updated_at) from public.profiles where id = pg_temp.uid(3)), pg_temp.result('parent'),
+  'A direct Instagram edit does not write to the parent profile');
+set local role authenticated;
+select pg_temp.login(1);
 select throws_ok($$select pg_temp.act(3, 499, 'suspend_7_days', 'Please replace your profile image.',
   (pg_temp.result('edited')->>'updated_at')::timestamptz)$$, 'PT409', null,
   'A changed social link invalidates a pending suspension');
+insert into results values ('before_delete', public.get_admin_student_profile(pg_temp.uid(3)));
+select pg_temp.login(3);
+select public.replace_my_profile_social_links(null, false, null, false);
+select pg_temp.login(1);
+select throws_ok($$select pg_temp.act(3, 480, 'warn', 'Please revise your social links.',
+  (pg_temp.result('before_delete')->>'updated_at')::timestamptz)$$, 'PT409', null,
+  'Deleting the final social link invalidates a pending sanction');
+select pg_temp.login(3);
+select public.replace_my_profile_social_links(null, false, 'updated_photo', true);
+select pg_temp.login(1);
+insert into results values ('before_interests', public.get_admin_student_profile(pg_temp.uid(3)));
+select pg_temp.login(3);
+delete from public.profile_interests where profile_id = pg_temp.uid(3);
+select pg_temp.login(1);
+select throws_ok($$select pg_temp.act(3, 481, 'warn', 'Please revise your interests.',
+  (pg_temp.result('before_interests')->>'updated_at')::timestamptz)$$, 'PT409', null,
+  'Deleting the final interest invalidates a pending sanction');
 insert into results values ('fresh', public.get_admin_student_profile(pg_temp.uid(3)));
 select is(pg_temp.result('fresh') #>> '{evidence,instagram}', 'updated_photo', 'Review refresh shows the current link');
 insert into results values ('warning', pg_temp.act(3, 500, 'warn', 'Please replace your profile image.',

@@ -52,6 +52,8 @@ async function reviewRpc(name: string, args: Record<string, unknown>, expectedUs
   const { data, error } = await supabase.rpc(name, args).setHeader("Authorization", `Bearer ${token}`);
   await reviewSession(expectedUserId);
   if (error) {
+    // Older servers have no separate list for uncatalogued reviews.
+    if (name === "list_my_unlisted_course_reviews" && error.code === "PGRST202") return [];
     // Older API deployments still serve anonymous reviews without a major.
     if (name === "list_course_reviews_with_major" && error.code === "PGRST202") {
       return reviewRpc("list_course_reviews", args, expectedUserId);
@@ -123,6 +125,21 @@ export async function saveCourseReview(code: string, userId: string, input: Cour
   }, userId);
   if (typeof id !== "string" || !id) throw new Error("We couldn't confirm your review was saved. Retry with the same term to avoid duplicates.");
   return id;
+}
+
+export type UnlistedReview = { id: string; code: string; term: string; hidden: boolean };
+
+export async function getMyUnlistedReviews(userId: string, afterId: string | null = null) {
+  const rows = await reviewRpc("list_my_unlisted_course_reviews", { p_after_id: afterId }, userId);
+  if (!Array.isArray(rows)) throw new Error("Invalid review list.");
+  const reviews = rows.slice(0, COURSE_REVIEWS_PAGE_SIZE).map((row): UnlistedReview => {
+    if (typeof row?.id !== "string" || !row.id || typeof row.course_code !== "string"
+      || typeof row.term_name !== "string" || typeof row.is_hidden !== "boolean") {
+      throw new Error("Invalid unlisted review.");
+    }
+    return { id: row.id, code: row.course_code, term: row.term_name, hidden: row.is_hidden };
+  });
+  return { reviews, nextId: rows.length > COURSE_REVIEWS_PAGE_SIZE ? reviews[reviews.length - 1].id : null };
 }
 
 export async function deleteCourseReview(id: string, userId: string): Promise<void> {

@@ -46,6 +46,36 @@ function grant(user, role, enabled = true) {
   assert.ok(['moderator', 'admin'].includes(role));
   sql(`select safety_private.assign_staff_role('${user.id}','${role}',${enabled},'Disposable local API test assignment')`);
 }
+async function checkConcurrentLinks(target, admin) {
+  const lookup = { p_profile_id: target.id };
+  const links = {
+    p_linkedin_value: 'https://www.linkedin.com/in/clu-fixture', p_linkedin_visible: true,
+    p_instagram_value: 'clu_original', p_instagram_visible: true,
+  };
+  await rpc(target, 'replace_my_profile_social_links', links);
+  const parentTime = () => sql(`select updated_at from public.profiles where id='${target.id}'`);
+  const originalTime = parentTime();
+  const before = await rpc(admin, 'get_admin_student_profile', lookup);
+  // Both requests are time-bounded. Wait for both even on a failure so the
+  // fixture cleanup never races the other request.
+  const [direct, replacement] = await Promise.allSettled([
+    target.client.from('profile_social_links').update({ value: 'clu_direct' })
+      .eq('profile_id', target.id).eq('platform', 'instagram').select('value').abortSignal(AbortSignal.timeout(15000)),
+    rpc(target, 'replace_my_profile_social_links', {
+      ...links, p_linkedin_value: 'https://www.linkedin.com/in/clu-replaced', p_instagram_value: 'clu_replaced',
+    }),
+  ]);
+  if (direct.status === 'rejected') throw direct.reason;
+  if (replacement.status === 'rejected') throw replacement.reason;
+  assert.ifError(direct.value.error);
+  assert.deepEqual(direct.value.data, [{ value: 'clu_direct' }]);
+  const after = await rpc(admin, 'get_admin_student_profile', lookup);
+  assert.equal(after.evidence.linkedin, 'https://www.linkedin.com/in/clu-replaced');
+  assert.ok(['clu_direct', 'clu_replaced'].includes(after.evidence.instagram));
+  assert.notEqual(after.updated_at, before.updated_at);
+  assert.equal(parentTime(), originalTime);
+  pass('concurrent direct Instagram and replacement edits both succeed without writing the parent profile');
+}
 async function main() {
   const before=fingerprint();
   try {
@@ -62,6 +92,7 @@ async function main() {
     }
     const directory = await rpc(admin, 'list_admin_student_profiles', { p_search: name });
     assert.deepEqual(directory.map(row => row.profile_id), [target.id]);
+    await checkConcurrentLinks(target, admin);
     const context = await rpc(admin, 'get_admin_student_profile', lookup);
     assert.equal(context.label, name);
     assert.equal(context.is_discoverable, false);

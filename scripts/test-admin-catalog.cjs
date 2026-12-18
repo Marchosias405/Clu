@@ -122,5 +122,21 @@ async function main() {
     await assert.rejects(api.previewCatalog(actor, job, 'changed', 0), { code: 'CC_MOD_RESPONSE' });
   }
   console.log('PASS malformed responses, mismatched preview pages and invalid section lists fail closed');
+
+  const sections = Array.from({ length: 101 }, (_, i) => 'D' + (100 + i));
+  for (const kind of ['changed', 'missing']) {
+    reply = preview({ kind });
+    reply.rows[0].before = { ...before, section_codes: sections };
+    const [row] = await api.previewCatalog(actor, job, kind, 0);
+    assert.deepEqual(row.before.section_codes, sections);
+    reply.rows[0].before.section_codes = [...sections, ' '];
+    await assert.rejects(api.previewCatalog(actor, job, kind, 0), { code: 'CC_MOD_RESPONSE' });
+  }
+  reply = preview();
+  reply.rows[0].after = { ...after, section_codes: sections };
+  await assert.rejects(api.previewCatalog(actor, job, 'changed', 0), { code: 'CC_MOD_RESPONSE' });
+  reply.rows[0].after.section_codes = sections.slice(0, 100);
+  assert.equal((await api.previewCatalog(actor, job, 'changed', 0))[0].after.section_codes.length, 100);
+  console.log('PASS valid legacy sections remain readable and newly staged offerings keep the 100-section cap');
 }
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

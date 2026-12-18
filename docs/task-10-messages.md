@@ -1,5 +1,9 @@
 # Task 10 — Conversations and Messages
 
+### Leaderboard chat access
+
+The server checks top-50 membership when authorizing a chat from the leaderboard. It checks again after acquiring the pair and profile locks, before opening or creating the conversation. That second check is the authorization point. An unrelated points transfer can change the ranking while the chat opens. It does not revoke that authorization or close an existing thread. Each new attempt from the leaderboard must qualify again. The server holds the profile and leaderboard visibility choices through the transaction.
+
 **Current status (October 22, 2026):** Task 10 is complete and merged through [PR #29](https://github.com/Marchosias405/Clu/pull/29) at `7722916`, after final review and required GitHub CI passed. Checkpoint 2 phone tests 1–8 and all six local checkpoint 5 realtime checks passed. All six Task 10 migrations through `20261022094831` are deployed to hosted Development and Preview (24 migrations total). Each environment passes all 1,066 SQL assertions and 12 hosted realtime smoke groups, with exact fixture cleanup, unchanged existing data and no new advisor warnings. The CLI link is restored to Development. Standalone [Preview build `5b43c4c3`](https://expo.dev/accounts/marchosias405/projects/CampusClutch/builds/5b43c4c3-86cf-4d48-bdd6-ef0ab52873b7) completed from app source `01a1c17` and its downloaded APK passes all 11 artifact checks. The user confirmed all six standalone phone checks below passed on October 22, 2026. Groups are deferred: their implementation/data are retained, but navigation and server access are disabled. Group phone testing is not a release gate. Task 11 notifications is next; it has not started.
 
 ## Checkpoint 1: direct-messaging foundation

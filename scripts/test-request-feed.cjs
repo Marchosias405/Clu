@@ -56,7 +56,7 @@ const entrant = { rank: 1, points: 250, major: 'Design', is_self: false, profile
 const standings = { identity_private: true, revision: viewer, entries: [entrant] };
 
 test('leaderboard settings send only the owner preference and its own revision', async () => {
-  const app = client([standings, { ...standings, identity_private: false }], Array(4).fill(viewer));
+  const app = client([standings, { ...standings, identity_private: false, revision: peer }], Array(4).fill(viewer));
   const board = await app.readLeaderboard(viewer);
   assert.equal(board.entries[0].profile_id, peer);
   assert.equal(board.entries[0].year_of_study, 3);
@@ -95,6 +95,28 @@ test('a resumed leaderboard waits for the interrupted save before reading the cu
     assert.equal(fresh.identity_private, false);
     assert.equal(app.calls.length, 3);
   }
+});
+
+test('a lost privacy response keeps the gate until the old revision cannot commit', async () => {
+  const lost = () => Response.json({ message: 'Gateway timeout' }, { status: 504 });
+  const fresh = { ...standings, revision: peer };
+  const app = client([lost(), lost(), standings, fresh], Array(10).fill(viewer));
+  await assert.rejects(app.setLeaderboardPrivacy(viewer, false, viewer));
+  await assert.rejects(app.readLeaderboard(viewer));
+  await assert.rejects(app.setLeaderboardPrivacy(viewer, false, viewer), /Refresh/);
+  assert.equal(app.calls.length, 2);
+  assert.equal((await app.readLeaderboard(viewer)).revision, peer);
+  assert.deepEqual(app.calls[3].body, { p_revision: viewer, p_identity_private: true },
+    'Reconcile the observed private value without replaying a request to show the name');
+  const committed = client([lost(), fresh], Array(5).fill(viewer));
+  await assert.rejects(committed.setLeaderboardPrivacy(viewer, false, viewer));
+  assert.equal((await committed.readLeaderboard(viewer)).revision, peer);
+  assert.equal(committed.calls.length, 2, 'A changed revision needs no further write');
+  const hide = client([lost(), { ...standings, identity_private: false }, fresh], Array(6).fill(viewer));
+  await assert.rejects(hide.setLeaderboardPrivacy(viewer, true, viewer));
+  assert.equal((await hide.readLeaderboard(viewer)).identity_private, true);
+  assert.deepEqual(hide.calls[2].body, { p_revision: viewer, p_identity_private: true },
+    'A delayed hide request cannot be cancelled by an older public snapshot');
 });
 
 test('restricted cards never expose profile details or trigger photo lookups, even if the response contains extra fields', async () => {
@@ -320,13 +342,16 @@ const feedPage = (ids, nextOffset = ids.length, hasMore = false) => ({ items: id
 
 test('Requests opens the board without a new tab, pauses feed refresh and clears it across accounts', async () => {
   const app = feedScreen();
+  app.reads[0].resolve(feedPage(['r1']));
+  await app.settle();
   app.press('Leaderboard');
   const [board] = app.loaders('PointsLeaderboard');
   assert.equal(board.props.userId, 'poster');
   app.tick();
   assert.equal(app.reads.length, 1);
   board.props.onBack();
-  app.tick();
+  await app.settle();
+  assert.equal(app.reads.length, 2, 'Returning to Requests immediately refreshes the feed');
   assert.ok(app.button('My offers'));
   app.press('Leaderboard');
   app.switchUser('another');

@@ -58,28 +58,55 @@ function parseBoard(data: BoardResponse, viewer: string): Leaderboard {
 }
 
 // A screen can lose focus or unmount while its privacy write is still pending.
-// Keep only the completion signal for that account across screen lifetimes.
+// Keep the pending choice and revision across screens, never a cached board.
 const privacyWrites = new Map<string, Promise<void>>();
+const unconfirmed = new Map<string, { revision: string; identityPrivate: boolean }>();
 
 export async function readLeaderboard(userId: string): Promise<Leaderboard> {
   // Pause clears the sheet and board. Keep them unavailable until a fresh
   // read can see the settled write, including after a lost response.
   const pending = privacyWrites.get(userId);
   if (pending) await pending;
+  const prior = unconfirmed.get(userId);
   const session = await assertOfferSession(userId);
   const { data, error } = await supabase.rpc('get_points_leaderboard')
     .setHeader('Authorization', 'Bearer ' + session.access_token);
   if (error) throw error;
   await assertOfferSession(userId);
-  return parseBoard(data, userId);
+  const board = parseBoard(data, userId);
+  if (privacyWrites.has(userId) || unconfirmed.get(userId) !== prior) {
+    throw new Error('Leaderboard privacy changed. Refresh to check it.');
+  }
+  if (!prior) return board;
+  if (board.revision !== prior.revision) {
+    // The original compare-and-set can no longer change this preference.
+    unconfirmed.delete(userId);
+    return board;
+  }
+  // A lost response can precede the server commit. Use the more private of
+  // the requested and observed values. Never replay a choice to reveal a name.
+  // Either this rotates the revision or the competing save wins (PT409).
+  return savePrivacy(userId, board.identity_private || prior.identityPrivate, prior.revision);
 }
 
 export async function setLeaderboardPrivacy(userId: string, identityPrivate: boolean, revision: string) {
   if (privacyWrites.has(userId)) throw new Error('A privacy save is already in progress');
+  if (unconfirmed.has(userId)) throw new Error('Refresh to confirm the last privacy save');
+  return savePrivacy(userId, identityPrivate, revision);
+}
+
+async function savePrivacy(userId: string, identityPrivate: boolean, revision: string) {
   const save = writePrivacy(userId, identityPrivate, revision);
   privacyWrites.set(userId, save.then(() => undefined, () => undefined));
   try {
-    return await save;
+    const saved = await save;
+    unconfirmed.delete(userId);
+    return saved;
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'PT409') {
+      unconfirmed.delete(userId);
+    }
+    throw error;
   } finally {
     privacyWrites.delete(userId);
   }
@@ -87,13 +114,14 @@ export async function setLeaderboardPrivacy(userId: string, identityPrivate: boo
 
 async function writePrivacy(userId: string, identityPrivate: boolean, revision: string) {
   const session = await assertOfferSession(userId);
+  unconfirmed.set(userId, { revision, identityPrivate });
   const { data, error } = await supabase.rpc('set_leaderboard_privacy', {
     p_identity_private: identityPrivate, p_revision: revision,
   }).setHeader('Authorization', 'Bearer ' + session.access_token);
   if (error) throw error;
   await assertOfferSession(userId);
   const saved = parseBoard(data, userId);
-  if (saved.identity_private !== identityPrivate) throw new Error('Preference not confirmed');
+  if (saved.identity_private !== identityPrivate || saved.revision === revision) throw new Error('Preference not confirmed');
   return saved;
 }
 

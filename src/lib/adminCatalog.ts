@@ -122,10 +122,12 @@ export async function catalogAction(userId: string, action: CatalogAction) {
   return readDashboard(data);
 }
 
-function validOffering(row: Offering) {
+function validOffering(row: Offering, side: 'before' | 'after') {
   return !!row && label(row.title) && label(row.status) && (row.units === null || Number.isFinite(row.units))
     && (row.delivery_mode === null || label(row.delivery_mode))
-    && Array.isArray(row.section_codes) && row.section_codes.length <= 100 && row.section_codes.every(label);
+    // Existing CLI imports predate the worker's per-offering staging cap.
+    && Array.isArray(row.section_codes) && (side === 'before' || row.section_codes.length <= 100)
+    && row.section_codes.every(label);
 }
 
 export async function previewCatalog(userId: string, job: CatalogJob, kind: PreviewKind, offset: number): Promise<PreviewRow[]> {
@@ -139,8 +141,8 @@ export async function previewCatalog(userId: string, job: CatalogJob, kind: Prev
     || data.rows.length !== Math.min(PAGE_SIZE, data.total - offset)) invalid();
   return data.rows.map(row => {
     if (!row || !label(row.code) || (row.campus_slug !== null && !label(row.campus_slug))
-      || !(kind === 'added' ? row.before === null : validOffering(row.before))
-      || !(kind === 'missing' ? row.after === null : validOffering(row.after))) invalid();
+      || !(kind === 'added' ? row.before === null : validOffering(row.before, 'before'))
+      || !(kind === 'missing' ? row.after === null : validOffering(row.after, 'after'))) invalid();
     return { code: row.code, campus_slug: row.campus_slug, before: row.before, after: row.after };
   });
 }

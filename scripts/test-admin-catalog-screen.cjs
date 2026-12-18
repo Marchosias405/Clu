@@ -172,8 +172,17 @@ async function main() {
   fetch(); fetch(); await h.settle();
   assert.equal(h.calls.filter(c => c.p_action === 'fetch').length, 1);
   assert.match(h.content(), /Queued/); assert.equal(h.button('Fetch from SFU'), undefined);
+  h.state.reply = failed('CC_MOD_NETWORK');
+  for (let i = 0; i < 2; i++) {
+    h.poll(); await h.settle();
+    assert.match(h.content(), /Queued/);
+    assert.match(h.content(), /retrying automatically/);
+    assert.equal(h.button('Reload catalog'), undefined);
+    assert.equal(h.timers.size, 1);
+  }
   h.state.reply = { ...pending('running'), last_worker_at: job.created_at };
   h.poll(); await h.settle();
+  assert.doesNotMatch(h.content(), /retrying automatically/);
   assert.match(h.content(), /Fetching courses/); assert.match(h.content(), /Last worker check/);
   h.state.reply = withJob({ status: 'failed' });
   h.poll(); await h.settle(); assert.equal(h.timers.size, 0);
@@ -191,6 +200,24 @@ async function main() {
   assert.match(h.content(), /Discarded/); assert.equal(h.timers.size, 0);
   h.close();
   console.log('PASS weekly and manual fetches, worker polling, retry, discard and stale poll suppression');
+
+  for (const closeGate of [false, true]) {
+    h = harness(); await h.settle();
+    h.state.reply = pending('running');
+    h.press('Refresh status'); await h.settle();
+    let deny;
+    h.state.reply = new Promise((_, reject) => { deny = reject; });
+    h.poll();
+    h.press('Add semester');
+    assert.ok(h.button('Save semester'));
+    if (closeGate) h.close();
+    deny(failed('42501')); await h.settle();
+    assert.equal(h.state.invalidations, closeGate ? 0 : 1);
+    assert.equal(h.button('Save semester'), undefined);
+    assert.equal(h.timers.size, 0);
+    h.close();
+  }
+  console.log('PASS delayed poll denials invalidate Add semester only while the originating gate remains mounted');
 
   h = harness(); await h.settle();
   h.state.reply = withJob({ source_errors: 2, quarantined: 1 });
