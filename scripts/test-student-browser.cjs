@@ -1,7 +1,7 @@
 // Run against an Expo web export and the local Supabase stack. Each browser
 // context has its own storage, just as two students' devices would.
 const assert = require('node:assert/strict');
-const { openRoute, reloadSignedIn } = require('./browser-auth-navigation.cjs');
+const { openRoute, reloadSignedIn, logOutFromProfile } = require('./browser-auth-navigation.cjs');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -374,7 +374,7 @@ async function run() {
     console.log('PASS unchanged leaderboard privacy saves check fresh and stale revisions');
 
     await poster.page.getByText('Profile', { exact: true }).last().click();
-    await poster.page.getByText('Log Out', { exact: true }).click();
+    await logOutFromProfile(poster.page, backend.url);
     await poster.page.getByRole('textbox', { name: 'Email address', exact: true }).fill(accounts[0].email);
     await poster.page.getByPlaceholder('Enter your password').fill(accounts[0].password);
     await poster.page.getByText('Sign In', { exact: true }).click();
@@ -422,9 +422,8 @@ async function run() {
       helper.page.getByText('Student Details', { exact: true }));
     const sharedProfile = helper.page.url();
     await openRoute(helper.page, origin + '/profile');
-    await helper.page.getByRole('button', { name: 'Log Out', exact: true }).click();
+    await logOutFromProfile(helper.page, backend.url);
     const emailField = helper.page.getByRole('textbox', { name: 'Email address', exact: true });
-    await emailField.waitFor();
     await helper.page.goto(sharedProfile);
     await emailField.waitFor();
     await helper.page.reload();
@@ -500,7 +499,9 @@ async function run() {
     console.log('PASS all four request forms, posting, offering help and opening the offer notification');
     await require('./browser-safety-report.cjs').checkRequestReport(poster.page, helper.page, accounts[1], accounts[0]);
     await require('./browser-student-blocks.cjs').checkStudentBlocks({ poster, helper, origin, posterProfileUrl, conversationUrl, body });
-    await require('./browser-content-safety-reports.cjs').checkContentSafetyReports({ poster, helper, origin, accounts, conversationUrl, body, offering });
+    await require('./browser-content-safety-reports.cjs').checkContentSafetyReports({
+      poster, helper, origin, authOrigin: backend.url, accounts, conversationUrl, body, offering,
+    });
   } finally {
     try {
       if (browser) await browser.close();
