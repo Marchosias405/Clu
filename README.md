@@ -198,7 +198,9 @@ npm run check
 node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs scripts/test-build-dependencies.cjs
 ```
 
-Open a pull request from a feature branch. CodeRabbit reviews architecture, security, performance and correctness, with particular attention to authentication, transactions and data deletion. Address inline findings on the same branch so CodeRabbit can review the changes. The **AI architecture review** check passes when CodeRabbit explicitly approves the latest commit.
+Open a pull request from a feature branch against `main`. Keep the branch up to date, pass **Lint and typecheck**, and resolve review conversations before merging. CodeRabbit is optional. When reviewing changes, pay particular attention to authentication, permissions, points transactions and data deletion.
+
+Check **Database migrations and pgTAP** as well. It runs the database and browser tests. Preview deployment requires both CI jobs to pass on `main`.
 
 For local app and database setup, follow the [backend setup guide](docs/backend-setup.md). For a hosted rollout, follow the [database guard installation and verification instructions](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database).
 
