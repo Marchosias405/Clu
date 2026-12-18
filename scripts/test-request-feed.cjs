@@ -19,12 +19,23 @@ const row = (id, more = {}) => ({ id, category: 'delivery', status: 'open', item
   owner_id: 'poster', owner_archived_at: null, deadline_at: '2026-11-02T16:30:00Z', ...more });
 const ids = page => Array.from(page.items, item => item.id);
 
-function client(responses, userIds = []) {
+function localStore() {
+  const values = new Map();
+  return {
+    getAllKeys: async () => [...values.keys()],
+    getItem: async key => values.get(key) ?? null,
+    setItem: async (key, value) => { values.set(key, value); },
+    removeItem: async key => { values.delete(key); },
+    multiRemove: async keys => { keys.forEach(key => values.delete(key)); },
+  };
+}
+
+function client(responses, userIds = [], storage = localStore(), timers = {}) {
   const calls = [];
   const rest = createClient('https://fixture.invalid', 'fixture-only', {
     accessToken: async () => null,
     global: { fetch: async (url, init) => {
-      calls.push({ url: new URL(url), body: init.body && JSON.parse(init.body), headers: new Headers(init.headers) });
+      calls.push({ url: new URL(url), body: init.body && JSON.parse(init.body), headers: new Headers(init.headers), signal: init.signal });
       const reply = await responses.shift();
       if (reply === undefined) throw Error('Unexpected request to ' + url);
       if (reply instanceof Response) return reply;
@@ -38,14 +49,15 @@ function client(responses, userIds = []) {
   };
   function load(code, modules) {
     const exports = {};
-    vm.runInNewContext(code, { Date: Clock, exports, require: name => {
+    vm.runInNewContext(code, { Date: Clock, exports, AbortController, setTimeout, clearTimeout, ...timers, require: name => {
       assert.ok(Object.hasOwn(modules, name), name); return modules[name];
     } });
     return exports;
   }
   const offers = load(offersCode, { './supabase': { supabase } });
   return { calls, ...load(requestsCode, { './supabase': { supabase }, './offers': offers, './profiles': {}, './points': {} }),
-    ...load(boardCode, { './supabase': { supabase }, './offers': offers }) };
+    ...load(boardCode, { './supabase': { supabase }, './offers': offers, './env': { env: { supabaseUrl: 'https://fixture.invalid' } },
+      '@react-native-async-storage/async-storage': { default: storage } }) };
 }
 
 const viewer = '00000000-0000-4000-8000-000000000001';
@@ -117,6 +129,52 @@ test('a lost privacy response keeps the gate until the old revision cannot commi
   assert.equal((await hide.readLeaderboard(viewer)).identity_private, true);
   assert.deepEqual(hide.calls[2].body, { p_revision: viewer, p_identity_private: true },
     'A delayed hide request cannot be cancelled by an older public snapshot');
+});
+
+test('an interrupted reveal is fenced after a cold restart, even if fetch ignores abort', async () => {
+  const storage = localStore();
+  let expire, finish;
+  const hung = new Promise(resolve => { finish = resolve; });
+  const first = client([hung], [viewer], storage, {
+    setTimeout: (callback, ms) => { assert.equal(ms, 30000); expire = callback; return 1; },
+    clearTimeout: () => {},
+  });
+  const writing = first.setLeaderboardPrivacy(viewer, false, viewer);
+  await new Promise(setImmediate);
+  assert.equal(first.calls.length, 1);
+  assert.equal((await storage.getAllKeys()).length, 1);
+  // A second VM has the same persistent storage and no shared JS state.
+  const next = client([standings, { ...standings, revision: peer }], Array(5).fill(viewer), storage);
+  await assert.rejects(next.setLeaderboardPrivacy(viewer, false, viewer), /Refresh/);
+  assert.equal((await next.readLeaderboard(viewer)).revision, peer);
+  assert.deepEqual(next.calls[1].body, { p_revision: viewer, p_identity_private: true });
+  assert.deepEqual(await storage.getAllKeys(), []);
+  expire();
+  await assert.rejects(writing, /timed out/);
+  assert.equal(first.calls[0].signal.aborted, true);
+  finish(Response.json({ code: 'PT409' }, { status: 409 }));
+});
+
+test('restarted privacy recovery trusts a changed revision, and storage failures prevent dispatch', async () => {
+  const storage = localStore();
+  const before = client([Response.json({}, { status: 504 })], [viewer], storage);
+  await assert.rejects(before.setLeaderboardPrivacy(viewer, false, viewer));
+  const after = client([{ ...standings, identity_private: false, revision: peer }], [viewer, viewer], storage);
+  assert.equal((await after.readLeaderboard(viewer)).identity_private, false);
+  assert.equal(after.calls.length, 1);
+  assert.deepEqual(await storage.getAllKeys(), []);
+  storage.setItem = async () => { throw Error('storage unavailable'); };
+  const failed = client([], [viewer], storage);
+  await assert.rejects(failed.setLeaderboardPrivacy(viewer, false, viewer), /storage unavailable/);
+  assert.equal(failed.calls.length, 0);
+});
+
+test('refresh replaces the viewer preview even when the student is outside the top 50', async () => {
+  const before = { display_name: 'Old name', major: 'Math', is_discoverable: false };
+  const after = { display_name: 'New name', major: 'Design', is_discoverable: true };
+  const app = client([{ ...standings, viewer: before }, { ...standings, viewer: after }], Array(4).fill(viewer));
+  assert.deepEqual({ ...(await app.readLeaderboard(viewer)).viewer }, before);
+  assert.deepEqual({ ...(await app.readLeaderboard(viewer)).viewer }, after);
 });
 
 test('restricted cards never expose profile details or trigger photo lookups, even if the response contains extra fields', async () => {

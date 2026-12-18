@@ -206,6 +206,12 @@ select pg_temp.login(1);
 select ok(pg_temp.term(public.admin_course_catalog('dashboard', '{}')) @> '{"offering_count":0,
   "job":{"status":"ready","counts":{"added":31,"changed":0,"missing":0,"unchanged":0}}}',
   'Ready job reports additions and leaves the live count unchanged');
+select ok((d->>'server_now')::timestamptz between now() and clock_timestamp()
+  and (pg_temp.term(d)->>'term_ends_at')::timestamptz = ('2098-12-21'::timestamp at time zone 'America/Vancouver')
+  and (pg_temp.term(d)#>>'{job,review_expires_at}')::timestamptz =
+    (pg_temp.term(d)#>>'{job,finished_at}')::timestamptz + interval '7 days',
+  'Dashboard includes the server clock, exclusive local term cutoff and review deadline')
+  from (select public.admin_course_catalog('dashboard', '{}') d) response;
 select is(jsonb_array_length(pg_temp.preview('initial', 'added')->'rows'), 30, 'Preview is capped at 30 rows');
 select ok(pg_temp.preview('initial', 'added', 30) @> (pg_temp.job('initial') || '{
   "kind":"added","offset":30,"total":31,"rows":[{"code":"CMPT 150","campus_slug":"burnaby","before":null,
@@ -317,6 +323,39 @@ select ok(pg_temp.term(pg_temp.request('set_refresh', '{"enabled":true}')) @> '{
   'An administrator can re-enable weekly checks');
 reset role;
 update catalog_private.settings set next_refresh_at = now() - interval '1 minute' where term_id = pg_temp.uid(10);
+set local role authenticated;
+select pg_temp.login(1);
+select ok(pg_temp.term(pg_temp.request('fetch')) @> '{"job":{"status":"queued","origin":"manual"}}',
+  'A manual fetch takes priority when weekly refresh is due');
+select throws_ok($$select pg_temp.request('fetch')$$, '40001', null, 'Preexisting work still blocks a second fetch');
+reset role;
+select ok((select next_refresh_at >= now() + interval '7 days' from catalog_private.settings where term_id = pg_temp.uid(10)),
+  'A manual fetch postpones the weekly due time');
+set local role service_role;
+select pg_temp.worker();
+insert into claims values ('new-campus', public.catalog_worker('claim', '{}'));
+select ok(pg_temp.stage('new-campus', jsonb_build_array(pg_temp.offering(160) || '{"campus_slug":"surrey"}'))
+  @> '{"ok":true}', 'Stage a new offering for a campus not previously used in this semester');
+reset role;
+update public.campuses set slug = 'surrey-renamed' where slug = 'surrey';
+set local role authenticated;
+select pg_temp.login(1);
+select throws_ok($$select pg_temp.approve('new-campus')$$, '40001', 'The campus changed. Fetch a new preview.',
+  'A missing campus never turns a reviewed in-person offering into a campusless one');
+reset role;
+update public.campuses set slug = 'surrey' where slug = 'vancouver';
+set local role authenticated;
+select pg_temp.login(1);
+select throws_ok($$select pg_temp.approve('new-campus')$$, '40001', 'The campus changed. Fetch a new preview.',
+  'A different campus under the reviewed slug also invalidates approval');
+select ok(pg_temp.term(public.admin_course_catalog('discard', pg_temp.job('new-campus'))) @> '{"job":{"status":"discarded"}}',
+  'Discard the invalidated preview');
+reset role;
+update public.campuses set slug = 'vancouver' where slug = 'surrey';
+update public.campuses set slug = 'surrey' where slug = 'surrey-renamed';
+select is((select count(*) from public.courses where term_id = pg_temp.uid(10) and code = 'CMPT 160'),
+  0::bigint, 'Neither failed approval publishes a row');
+update catalog_private.settings set next_refresh_at = now() - interval '1 minute' where term_id = pg_temp.uid(10);
 set local role service_role;
 select pg_temp.worker();
 insert into claims values ('scheduled', public.catalog_worker('claim', '{}'));
@@ -421,10 +460,13 @@ reset role;
 select ok((select status = 'failed' and lease_id is null and lease_until is null
   from catalog_private.jobs where id = (pg_temp.job('failed')->>'job_id')::uuid), 'Failure releases the lease');
 
--- Exercise both inclusive boundaries in Vancouver, independent of the server
--- or client timezone. A claim drives the same tick as an unattended worker.
-create function pg_temp.today() returns date language sql stable as $$
-  select (now() at time zone 'America/Vancouver')::date;
+-- Keep the date fixtures away from midnight even when this suite runs in
+-- Vancouver's last hour. Only the rolled-back school clock changes. The
+-- dashboard test above independently verifies the exact Vancouver boundary.
+update catalog_private.universities set timezone = 'UTC'
+  where code = 'sfu' and (clock_timestamp() at time zone timezone)::time >= time '23:00';
+create function pg_temp.today() returns date language sql volatile as $$
+  select (clock_timestamp() at time zone u.timezone)::date from catalog_private.universities u where code = 'sfu';
 $$;
 update public.academic_terms set starts_on = pg_temp.today(), ends_on = pg_temp.today() + 1 where id = pg_temp.uid(10);
 select catalog_private.tick();

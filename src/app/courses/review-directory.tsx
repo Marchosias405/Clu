@@ -26,6 +26,7 @@ function useUnlistedReviews(userId: string) {
   const [error, setError] = useState("");
   const current = useRef(0);
   const running = useRef(false);
+  const deletion = useRef<Promise<void> | null>(null);
 
   const run = useCallback(async (action: "list" | "delete", id: string | null) => {
     if (running.current) return;
@@ -35,11 +36,20 @@ function useUnlistedReviews(userId: string) {
     setError("");
     try {
       if (action === "delete" && id) {
-        await deleteCourseReview(id, userId);
+        const removing = deleteCourseReview(id, userId);
+        deletion.current = removing.then(() => undefined, () => undefined);
+        try {
+          await removing;
+        } finally {
+          deletion.current = null;
+        }
         if (current.current !== ticket) return;
         setRows(previous => previous.filter(item => item.id !== id));
         setConfirm(null);
       } else {
+        // A blur invalidates the old UI ticket, but its deletion may still commit.
+        if (deletion.current) await deletion.current;
+        if (current.current !== ticket) return;
         const page = await getMyUnlistedReviews(userId, id);
         if (current.current !== ticket) return;
         setRows(previous => id ? [...previous, ...page.reviews] : page.reviews);

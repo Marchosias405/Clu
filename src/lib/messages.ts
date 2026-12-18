@@ -57,6 +57,7 @@ function timestampMicros(value: string): bigint {
 function safeError(error: unknown): MessagingError {
   if (error instanceof MessagingError) return error;
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+  if (code === 'PT403') return new MessagingError(code, 'Your Clu account is temporarily suspended.');
   if (code === '42501' && error && typeof error === 'object' && 'message' in error
     && error.message === 'Verify your SFU email to message classmates.') return new MessagingError(code, error.message);
   if (code === '42501') return new MessagingError(code, 'This conversation is unavailable to your account. Refresh or sign in again.');

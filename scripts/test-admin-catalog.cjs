@@ -93,12 +93,19 @@ async function main() {
     await send({ type: 'approve', term: partial, acknowledgeGaps: true });
     assert.equal(calls.at(-1).p_payload.allow_gaps, true);
   }
+  const staleClock = { ...job, finished_at: '2019-10-01T00:00:00Z', review_expires_at: '2019-10-08T00:00:00Z' };
+  await send({ type: 'approve', term: { ...term, job: staleClock }, acknowledgeGaps: false });
+  assert.equal(calls.at(-1).p_action, 'approve', 'Device time never blocks delivery of a valid approval request');
+  assert.equal(api.approvalDeadline(term, job), null, 'Legacy dashboards let the server decide');
+  const cutoff = api.approvalDeadline({ ...term, term_ends_at: '2019-10-07T07:00:00Z' },
+    staleClock, '2019-10-07T06:59:59Z');
+  assert.equal(cutoff.remaining, 1000);
+  assert.equal(cutoff.expires, cutoff.termEnds);
   const initial = calls.length;
   for (const type of ['approve', 'discard', 'fetch', 'set_refresh']) {
     await assert.rejects(send({ type, term: { ...term, status: 'past' }, enabled: true }));
   }
-  for (const patch of [{ status: 'running' }, { status: 'failed' }, { finished_at: null },
-    { finished_at: new Date(Date.now() - 7 * 86400000).toISOString() }]) {
+  for (const patch of [{ status: 'running' }, { status: 'failed' }, { finished_at: null }]) {
     await assert.rejects(send({ type: 'approve', term: { ...term, job: { ...job, ...patch } } }));
   }
   await assert.rejects(send({ type: 'fetch', term }));
@@ -108,7 +115,10 @@ async function main() {
   assert.equal(calls.length, initial);
   console.log('PASS read-only history, expiry, state transitions and gap acknowledgement before sending');
 
+  reply = { ...dashboard, server_now: 'invalid' };
+  await assert.rejects(send({ type: 'dashboard' }), { code: 'CC_MOD_RESPONSE' });
   for (const patch of [{ status: 'unknown' }, { starts_on: '2027-02-30' }, { refresh_enabled: 1 },
+    { term_ends_at: false }, { job: { ...job, review_expires_at: 'invalid' } },
     { job: { ...job, counts: {} } }, { job: { ...job, source_errors: -1 } }]) {
     reply = { ...dashboard, terms: [{ ...term, ...patch }] };
     await assert.rejects(send({ type: 'dashboard' }), { code: 'CC_MOD_RESPONSE' });

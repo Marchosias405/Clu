@@ -1,6 +1,8 @@
 /* global __dirname */
 // Privileged API checks use disposable local accounts only. Never accepts hosted URLs.
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { createClient } = require('@supabase/supabase-js');
@@ -76,6 +78,61 @@ async function checkConcurrentLinks(target, admin) {
   assert.equal(parentTime(), originalTime);
   pass('concurrent direct Instagram and replacement edits both succeed without writing the parent profile');
 }
+
+// Use only sessions created by this fixture on the fixed loopback stack.
+function asStudent(user) {
+  const session = sql(`select id from auth.sessions where user_id='${user.id}' order by created_at desc limit 1`);
+  assert.match(session, /^[0-9a-f-]{36}$/);
+  return `set local "request.jwt.claim.sub" = '${user.id}';
+    set local "request.jwt.claims" = '{"sub":"${user.id}","role":"authenticated","session_id":"${session}"}';
+    set local role authenticated;`;
+}
+async function holdTransaction(setup, check) {
+  const child = spawn('psql', ['-X', '-qAt', '-w', '-h', '127.0.0.1', '-p', process.env.CAMPUSCLUTCH_TEST_DB_PORT || '54322',
+    '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
+    timeout: 25000, windowsHide: true,
+    env: { ...process.env, PGHOSTADDR:'127.0.0.1', PGPASSWORD:'postgres', PGCONNECT_TIMEOUT:'5' },
+  });
+  const done = once(child, 'close');
+  let errors = '';
+  child.stderr.on('data', chunk => { errors += chunk; });
+  try {
+    // The first row appears only once the database actually holds the lock.
+    const ready = once(child.stdout, 'data');
+    child.stdin.write(`begin; set local statement_timeout='5s'; set local idle_in_transaction_session_timeout='20s';
+      ${setup}
+      select 'ready';\n`);
+    const [line] = await Promise.race([ready, done]);
+    assert.equal(String(line).trim(), 'ready', errors);
+    await check();
+  } finally {
+    if (child.stdin.writable) child.stdin.end('rollback;\n');
+    const [code] = await done;
+    assert.equal(code, 0, errors);
+  }
+}
+async function checkReviewLocks(target, admin) {
+  const reviewer = asStudent(admin), owner = asStudent(target);
+  const blockedEdit = () => sql(`begin; ${owner} set local lock_timeout='200ms';
+    do $$begin
+      update public.profile_social_links set value='must_wait' where profile_id='${target.id}' and platform='instagram';
+      raise exception 'Expected the concurrent edit to wait';
+    exception when lock_not_available then null; end$$; rollback;`);
+  await holdTransaction(`update public.profiles set display_name='Pending rename' where id='${target.id}';`, async () => {
+    blockedEdit();
+    const result = await api(admin, 'get_direct_moderation_context', {p_target_type:'student',p_target_id:target.id});
+    assert.equal(result.data.code, 'PT409');
+  });
+  await holdTransaction(`${reviewer} do $$begin perform public.get_admin_student_profile('${target.id}'); end$$;`, async () => {
+    await rpc(admin, 'get_admin_student_profile', {p_profile_id:target.id});
+    blockedEdit();
+  });
+  await holdTransaction(`${reviewer} do $$begin perform public.get_direct_moderation_context('student','${target.id}'); end$$;`, () => {
+    assert.equal(sql(`begin; ${owner}
+      select public.begin_my_account_deletion('${randomUUID()}',repeat('d',64),'DELETE')->>'accepted'; rollback;`), 'true');
+  });
+  pass('pending renames exclude edits, reviewers share stable reads and legacy reads permit deletion');
+}
 async function main() {
   const before=fingerprint();
   try {
@@ -93,6 +150,7 @@ async function main() {
     const directory = await rpc(admin, 'list_admin_student_profiles', { p_search: name });
     assert.deepEqual(directory.map(row => row.profile_id), [target.id]);
     await checkConcurrentLinks(target, admin);
+    await checkReviewLocks(target, admin);
     const context = await rpc(admin, 'get_admin_student_profile', lookup);
     assert.equal(context.label, name);
     assert.equal(context.is_discoverable, false);

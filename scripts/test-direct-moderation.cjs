@@ -68,7 +68,7 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
   });
   await test('Back preserves the account search and cursor but reloads student rows after access is rechecked', async()=>{
     const state=[],reads=[];
-    let i=0,accountId=id(1);
+    let i=0,accountId=id(1),offline=false;
     const React={
       createElement: (type,props,...children)=>({type,props,children}),
       useState(initial){const index=i++; if (!(index in state)) state[index]=initial;
@@ -81,7 +81,8 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
       '../../components/ModerationRegion':'Region',
       '../../components/ModerationShell':{ModerationGate:'Gate', ModerationFrame:'Frame', moderationStyles:{}},
       '../../lib/moderation':moderation, '../../lib/directModeration':{...api,
-        listAdminStudents:async(...args)=>{reads.push(args);return [{profileId:id(3),displayName:'Private row'}];}},
+        listAdminStudents:async(...args)=>{reads.push(args);if(offline)throw Error('offline');
+          return [{profileId:id(3),displayName:'Private row'}];}},
     }).default;
     const renderGate=()=>{i=0; const account=route().children[0];return account.type(account.props);};
     const allow=()=>renderGate().children[0](()=>{});
@@ -97,6 +98,15 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
     assert.equal(reads.length,1);
     child=allow();assert.equal(child.props.query,'Alex');child.type(child.props);
     assert.deepEqual(reads[1],[id(1),'Alex',id(2)]);
+    await new Promise(setImmediate);
+    state.length=2;offline=true;
+    child=allow();child.type(child.props);await new Promise(setImmediate);
+    child=allow();const failed=child.type(child.props);
+    const paging=failed.children[1].children.at(-1).children;
+    assert.equal(paging[0].props.title,'Previous');
+    assert.ok(!paging[1]);
+    paging[0].props.onPress();
+    assert.equal(allow().props.page.cursors.length,0);
     accountId=id(4);
     assert.equal(route().children[0].props.key,id(4));
   });

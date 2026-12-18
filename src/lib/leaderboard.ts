@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { env } from './env';
 import { assertOfferSession } from './offers';
 import { supabase } from './supabase';
 
@@ -17,6 +19,7 @@ export type LeaderboardEntry = {
 export type Leaderboard = {
   identity_private: boolean;
   revision: string;
+  viewer: { display_name: string; major: string | null; is_discoverable: boolean } | null;
   entries: LeaderboardEntry[];
 };
 
@@ -54,75 +57,105 @@ function parseBoard(data: BoardResponse, viewer: string): Leaderboard {
         ? row.interests.filter(label => typeof label === 'string' && label.trim().length > 0) : null,
     };
   });
-  return { identity_private: data.identity_private, revision: data.revision, entries };
+  const self = data.viewer;
+  const preview = typeof self?.display_name === 'string' && typeof self.is_discoverable === 'boolean'
+    ? { display_name: self.display_name.trim(), is_discoverable: self.is_discoverable,
+        major: typeof self.major === 'string' ? self.major.trim() : null }
+    : null;
+  return { identity_private: data.identity_private, revision: data.revision, entries, viewer: preview };
 }
 
-// A screen can lose focus or unmount while its privacy write is still pending.
-// Keep the pending choice and revision across screens, never a cached board.
+const SAVE_DEADLINE_MS = 30_000;
 const privacyWrites = new Map<string, Promise<void>>();
-const unconfirmed = new Map<string, { revision: string; identityPrivate: boolean }>();
+const generations = new Map<string, number>();
+
+// Persist a one-bit intent per revision before dispatch, never a board, profile
+// or token. A delayed cleanup in another tab cannot erase a newer revision.
+function markerPrefix(userId: string) {
+  return 'campusclutch:board-save:v1:' + encodeURIComponent(env.supabaseUrl) + ':' + userId.toLowerCase() + ':';
+}
 
 export async function readLeaderboard(userId: string): Promise<Leaderboard> {
   // Pause clears the sheet and board. Keep them unavailable until a fresh
   // read can see the settled write, including after a lost response.
   const pending = privacyWrites.get(userId);
   if (pending) await pending;
-  const prior = unconfirmed.get(userId);
+  const generation = generations.get(userId);
+  const prefix = markerPrefix(userId);
+  // Only retire keys observed before the server snapshot.
+  const keys = (await AsyncStorage.getAllKeys()).filter(key => key.startsWith(prefix) && uuid.test(key.slice(prefix.length)));
   const session = await assertOfferSession(userId);
   const { data, error } = await supabase.rpc('get_points_leaderboard')
     .setHeader('Authorization', 'Bearer ' + session.access_token);
   if (error) throw error;
   await assertOfferSession(userId);
   const board = parseBoard(data, userId);
-  if (privacyWrites.has(userId) || unconfirmed.get(userId) !== prior) {
+  const key = prefix + board.revision;
+  const stale = keys.filter(name => name !== key);
+  if (stale.length) await AsyncStorage.multiRemove(stale);
+  const prior = await AsyncStorage.getItem(key);
+  if (privacyWrites.has(userId) || generations.get(userId) !== generation || (prior === null && keys.includes(key))) {
     throw new Error('Leaderboard privacy changed. Refresh to check it.');
   }
-  if (!prior) return board;
-  if (board.revision !== prior.revision) {
-    // The original compare-and-set can no longer change this preference.
-    unconfirmed.delete(userId);
-    return board;
-  }
+  if (prior === null) return board;
   // A lost response can precede the server commit. Use the more private of
   // the requested and observed values. Never replay a choice to reveal a name.
   // Either this rotates the revision or the competing save wins (PT409).
-  return savePrivacy(userId, board.identity_private || prior.identityPrivate, prior.revision);
+  return savePrivacy(userId, board.identity_private || prior !== 'show', board.revision, true);
 }
 
 export async function setLeaderboardPrivacy(userId: string, identityPrivate: boolean, revision: string) {
   if (privacyWrites.has(userId)) throw new Error('A privacy save is already in progress');
-  if (unconfirmed.has(userId)) throw new Error('Refresh to confirm the last privacy save');
+  if (!uuid.test(revision)) throw new Error('Refresh to check your privacy preference');
   return savePrivacy(userId, identityPrivate, revision);
 }
 
-async function savePrivacy(userId: string, identityPrivate: boolean, revision: string) {
-  const save = writePrivacy(userId, identityPrivate, revision);
+async function savePrivacy(userId: string, identityPrivate: boolean, revision: string, recovering = false) {
+  generations.set(userId, (generations.get(userId) ?? 0) + 1);
+  const key = markerPrefix(userId) + revision;
+  const save = writePrivacy(userId, identityPrivate, revision, key, recovering);
   privacyWrites.set(userId, save.then(() => undefined, () => undefined));
   try {
-    const saved = await save;
-    unconfirmed.delete(userId);
-    return saved;
-  } catch (error) {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'PT409') {
-      unconfirmed.delete(userId);
-    }
-    throw error;
+    return await save;
   } finally {
     privacyWrites.delete(userId);
   }
 }
 
-async function writePrivacy(userId: string, identityPrivate: boolean, revision: string) {
+async function writePrivacy(userId: string, identityPrivate: boolean, revision: string, key: string, recovering: boolean) {
+  if (!recovering && await AsyncStorage.getItem(key) !== null) throw new Error('Refresh to confirm the last privacy save');
   const session = await assertOfferSession(userId);
-  unconfirmed.set(userId, { revision, identityPrivate });
-  const { data, error } = await supabase.rpc('set_leaderboard_privacy', {
-    p_identity_private: identityPrivate, p_revision: revision,
-  }).setHeader('Authorization', 'Bearer ' + session.access_token);
-  if (error) throw error;
+  await AsyncStorage.setItem(key, identityPrivate ? 'hide' : 'show');
+  const { data, error } = await saveWithDeadline(session.access_token, identityPrivate, revision);
+  if (error) {
+    if (error.code === 'PT409') await AsyncStorage.removeItem(key);
+    throw error;
+  }
   await assertOfferSession(userId);
   const saved = parseBoard(data, userId);
   if (saved.identity_private !== identityPrivate || saved.revision === revision) throw new Error('Preference not confirmed');
+  await AsyncStorage.removeItem(key);
   return saved;
+}
+
+async function saveWithDeadline(token: string, identityPrivate: boolean, revision: string) {
+  const controller = new AbortController();
+  const rpc = supabase.rpc('set_leaderboard_privacy', {
+    p_identity_private: identityPrivate, p_revision: revision,
+  }).setHeader('Authorization', 'Bearer ' + token).abortSignal(controller.signal);
+  // Also bound clients whose fetch implementation ignores the abort.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Leaderboard save timed out'));
+      controller.abort();
+    }, SAVE_DEADLINE_MS);
+  });
+  try {
+    return await Promise.race([rpc, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Sign authorized thumbnails in one request. Missing or inaccessible photos use initials.

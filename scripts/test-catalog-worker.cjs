@@ -78,8 +78,8 @@ test("worker calendars require an exact identity and real ordered dates in the s
   ]) assert.throws(() => catalogTerm({ ...term, ...fields }), /Invalid SFU term/);
 });
 
-test("credentials are accepted only for a project or loopback origin, redirects disabled", async () => {
-  for (const origin of ["http://127.0.0.1:54321", "http://localhost:54321", "http://[::1]:54321", env.SUPABASE_URL]) {
+test("credentials require an HTTPS project or HTTPS loopback origin, redirects disabled", async () => {
+  for (const origin of ["https://127.0.0.1:54321", "https://localhost:54321", "https://[::1]:54321", env.SUPABASE_URL]) {
     const calls = [];
     await runWorker([], {
       env: { ...env, SUPABASE_URL: origin + "/" },
@@ -100,6 +100,7 @@ test("credentials are accepted only for a project or loopback origin, redirects 
 test("unsafe settings and command-line credentials fail before any request", async () => {
   const fetchImpl = () => assert.fail("Unexpected request");
   for (const SUPABASE_URL of [
+    "http://localhost:54321", "http://127.0.0.1:54321", "http://[::1]:54321",
     undefined, "invalid", "https://localhost.example.org", "http://fixture.supabase.co",
     "https://fixture.supabase.co.evil.test", "https://user:pw@fixture.supabase.co", "https://fixture.supabase.co?p=abc",
     "https://fixture.supabase.co/path", "https://fixture.supabase.co#secret", "file:///tmp/rpc",
@@ -216,13 +217,32 @@ test("a job deadline reached during staging is unconfirmed even if a late succes
   assert.deepEqual(calls.map(({ action }) => action), ["claim", "stage"]);
 });
 
-test("the worker reports a failed stage with only its lease and never retries publication", async (t) => {
-  const { run, calls } = await fixture(t, {
-    rpc(action) { if (action === "stage") return new Response("private RPC response", { status: 409 }); },
-  });
-  await assert.rejects(run(), { message: "Catalog check failed." });
-  assert.deepEqual(calls.map(({ action }) => action), ["claim", "stage", "fail"]);
-  assert.deepEqual(calls[2].payload, lease);
+test("lost, incomplete and unreadable stage responses leave the lease to the server", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => (now += 301));
+  for (const reply of [
+    () => { throw new Error("connection reset"); },
+    () => new Response("unreadable JSON"),
+    () => Response.json({}),
+    () => new Response(null, { status: 504 }),
+  ]) {
+    const { run, calls } = await fixture(t, {
+      rpc(action) { if (action === "stage") return reply(); },
+    });
+    await assert.rejects(run(), { message: "Catalog staging could not be confirmed." });
+    assert.deepEqual(calls.map(({ action }) => action), ["claim", "stage"]);
+  }
+});
+
+test("the worker reports an explicit stage rejection with only its lease and never retries publication", async (t) => {
+  for (const response of [new Response("private RPC response", { status: 409 }), Response.json({ ok: false })]) {
+    const { run, calls } = await fixture(t, {
+      rpc(action) { if (action === "stage") return response; },
+    });
+    await assert.rejects(run(), { message: "Catalog check failed." });
+    assert.deepEqual(calls.map(({ action }) => action), ["claim", "stage", "fail"]);
+    assert.deepEqual(calls[2].payload, lease);
+  }
 });
 
 test("unknown universities, missing calendars and malformed terms fail without contacting SFU", async (t) => {

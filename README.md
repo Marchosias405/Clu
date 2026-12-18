@@ -121,6 +121,11 @@ Open **Requests → Leaderboard** with A in the top 50. Refresh after each chang
 - [ ] **L8 · Interrupted save.** On a test account, choose **Show my name**, tap **Save preference** and immediately switch away from Clu. Return and open **Privacy** as soon as it’s available. Check that the saved choice matches what another student sees. Repeat with **Keep my identity private**.
 - [ ] **L9 · Hidden viewer.** Once C’s cooldown allows it, hide C’s profile. C should now see the same limited cards as B. Restore sharing after the test and confirm the four-hour timer starts.
 
+**After PR #48’s fixes reach Preview and a newer build is available**
+
+- [ ] **L10 · Cold restart.** Repeat L8, this time force-stopping Clu immediately after tapping **Save preference**. Reopen and refresh. Confirm the preference agrees with another student’s view and stays consistent after a second refresh. Restore anonymous mode.
+- [ ] **L11 · Privacy preview.** Change your test name and enable profile sharing on another device. Refresh the board on the first phone, open **Leaderboard privacy** and select **Show my name**. Check the new name appears and the hidden-profile warning clears. Close without saving and confirm your leaderboard choice stayed unchanged.
+
 ### SFU verification and rewards
 
 Use separate unverified logins for S1 and S2 so B can finish the invite test. Use only SFU mailboxes you control. If a mailbox receives nothing, leave that check open.

@@ -13,13 +13,17 @@ export type Semester = {
 export type CatalogJob = {
   id: string; status: 'queued' | 'running' | 'ready' | 'failed' | 'approved' | 'discarded';
   origin: 'manual' | 'scheduled'; created_at: string; finished_at: string | null;
+  review_expires_at?: string | null;
   source_errors: number; quarantined: number; counts: Record<PreviewKind | 'unchanged', number>;
 };
 export type CatalogTerm = Semester & {
   code: string; display_name: string; status: 'current' | 'upcoming' | 'past';
   offering_count: number; next_refresh_at: string | null; job: CatalogJob | null;
+  term_ends_at?: string;
 };
-export type CatalogDashboard = { universities: University[]; terms: CatalogTerm[]; last_worker_at: string | null };
+export type CatalogDashboard = {
+  universities: University[]; terms: CatalogTerm[]; last_worker_at: string | null; server_now?: string;
+};
 export type Offering = {
   title: string; units: number | null; delivery_mode: string | null; status: string; section_codes: string[];
 };
@@ -61,19 +65,28 @@ export function semesterIssue(input: Semester, school: University, terms: Catalo
 
 export const fetching = (job: CatalogJob | null) => job?.status === 'queued' || job?.status === 'running';
 export const hasGaps = (job: CatalogJob) => job.source_errors > 0 || job.quarantined > 0;
-export const approvalDeadline = (job: CatalogJob) => job.finished_at ? Date.parse(job.finished_at) + 7 * 86400000 : 0;
+// Older servers do not provide a clock reference. Leave eligibility to the
+// approval RPC in that case instead of guessing from a phone's wall clock.
+export function approvalDeadline(term: CatalogTerm, job: CatalogJob, serverNow?: string) {
+  if (!serverNow || !job.review_expires_at || !term.term_ends_at) return null;
+  const termEnds = Date.parse(term.term_ends_at);
+  const expires = Math.min(termEnds, Date.parse(job.review_expires_at));
+  return { expires, termEnds, remaining: expires - Date.parse(serverNow) };
+}
 
 function validJob(job: CatalogJob) {
   return !!job && isReportId(job.id)
     && ['queued', 'running', 'ready', 'failed', 'approved', 'discarded'].includes(job.status)
     && ['manual', 'scheduled'].includes(job.origin) && time(job.created_at)
     && (job.finished_at === null ? job.status !== 'ready' : time(job.finished_at))
+    && (job.review_expires_at == null || time(job.review_expires_at))
     && count(job.source_errors) && count(job.quarantined) && !!job.counts
     && [...PREVIEW_KINDS, 'unchanged' as const].every(k => count(job.counts[k]));
 }
 
 function readDashboard(data: unknown): CatalogDashboard {
   if (!record(data) || !Array.isArray(data.universities) || !Array.isArray(data.terms)
+    || (data.server_now !== undefined && !time(data.server_now))
     || (data.last_worker_at !== null && !time(data.last_worker_at))) invalid();
   const { universities, terms } = data as CatalogDashboard;
   if (!universities.every(s => s && label(s.code) && label(s.name) && label(s.timezone))) invalid();
@@ -88,6 +101,7 @@ function readDashboard(data: unknown): CatalogDashboard {
       || !validYear(t.year) || !SEASONS.includes(t.season) || !date(t.starts_on) || !date(t.ends_on)
       || t.ends_on <= t.starts_on || !['current', 'upcoming', 'past'].includes(t.status)
       || typeof t.refresh_enabled !== 'boolean' || !count(t.offering_count)
+      || (t.term_ends_at !== undefined && !time(t.term_ends_at))
       || (t.next_refresh_at !== null && !time(t.next_refresh_at)) || (t.job !== null && !validJob(t.job))) invalid();
     const key = t.university + ':' + t.code;
     if (seen.has(key) || (t.job && seen.has(t.job.id))) invalid();
@@ -112,7 +126,7 @@ function payload(action: CatalogAction) {
   if (action.type === 'fetch' && !fetching(job) && job?.status !== 'ready') return { university, term_code };
   if (!job || !validJob(job)) invalid();
   if (action.type === 'discard' && (fetching(job) || job.status === 'ready')) return { job_id: job.id };
-  if (action.type === 'approve' && job.status === 'ready' && Date.now() < approvalDeadline(job)
+  if (action.type === 'approve' && job.status === 'ready'
     && (!hasGaps(job) || action.acknowledgeGaps === true)) return { job_id: job.id, allow_gaps: hasGaps(job) };
   return invalid();
 }

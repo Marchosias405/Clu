@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 import {
   leaderboardPhotos, readLeaderboard, setLeaderboardPrivacy, type Leaderboard,
 } from '@/lib/leaderboard';
-import { startLeaderboardConversation } from '@/lib/messages';
+import { messagingError, startLeaderboardConversation } from '@/lib/messages';
 
 type Action =
   | { kind: 'refresh' }
@@ -70,7 +70,16 @@ export function useLeaderboard(userId: string) {
       setEditing(false);
       const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
       if (action.kind === 'message' && code === '42501') {
-        const fresh = await readLeaderboard(userId).catch(() => null);
+        let fresh: Leaderboard | null = null;
+        try {
+          fresh = await readLeaderboard(userId);
+        } catch (refreshError) {
+          if (ticket !== request.current) return;
+          if (refreshError && typeof refreshError === 'object' && 'code' in refreshError && refreshError.code === 'PT403') {
+            setNotice(messagingError(refreshError));
+            return;
+          }
+        }
         if (ticket !== request.current) return;
         if (fresh) {
           setBoard(fresh);
@@ -78,7 +87,8 @@ export function useLeaderboard(userId: string) {
           return;
         }
       }
-      setNotice(code === 'PT409' ? 'Your leaderboard preference changed on another device. Refresh to review it.'
+      setNotice(code === 'PT403' ? messagingError(error)
+        : code === 'PT409' ? 'Your leaderboard preference changed on another device. Refresh to review it.'
         : action.kind === 'message' ? 'Couldn’t open this chat. Refresh the leaderboard to check access.'
         : action.kind === 'save' ? 'Couldn’t confirm your preference. Refresh to check it before trying again.'
         : 'Couldn’t load the leaderboard. Check your connection and try again.');

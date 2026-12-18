@@ -7,7 +7,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useProfile } from '@/context/ProfileContext';
 import { useLeaderboard } from '@/hooks/useLeaderboard';
 import { useMotionAllowed } from '@/lib/motionPreference';
 import type { Leaderboard, LeaderboardEntry } from '@/lib/leaderboard';
@@ -144,10 +143,10 @@ function ProfileSheet({ entry, url, busy, messaging, close, message }: {
 function PrivacySheet({ board, saving, close, save }: {
   board: Leaderboard; saving: boolean; close: () => void; save: (privateMode: boolean) => void;
 }) {
-  const { profile } = useProfile();
+  const profile = board.viewer;
   const [draft, setDraft] = useState(board.identity_private);
   const mine = board.entries.find(e => e.is_self);
-  const showName = !draft && profile?.displayName ? profile.displayName : null;
+  const showName = draft ? null : profile?.display_name || mine?.display_name || 'Your name';
   function option(privateMode: boolean, title: string, hint: string) {
     const selected = draft === privateMode;
     return (
@@ -166,11 +165,11 @@ function PrivacySheet({ board, saving, close, save }: {
         {option(false, 'Show my name', 'Show my name, major and points. If I share my profile, SFU-verified students who share theirs can also open it and message me.')}
         {option(true, 'Keep my identity private', 'Show Anonymous User above my major. My rank and points stay visible, with no profile link.')}
       </View>
-      {!draft && !profile?.isDiscoverable && <Text style={s.hint}>Your profile is hidden. Students can see your name, major and points, but can’t open your profile or message you here.</Text>}
+      {!draft && profile?.is_discoverable === false && <Text style={s.hint}>Your profile is hidden. Students can see your name, major and points, but can’t open your profile or message you here.</Text>}
       <Text style={s.caption}>{mine ? 'HOW OTHER STUDENTS SEE YOU' : 'WHEN YOU REACH THE TOP 50'}</Text>
       <View style={s.preview} accessibilityLiveRegion="polite">
         {mine && <Text style={s.number}>#{mine.rank}</Text>}
-        <Portrait name={profile?.isDiscoverable ? showName : null} size={38} />
+        <Portrait name={profile?.is_discoverable ? showName : null} size={38} />
         <View style={s.fill}>
           <Text style={s.optionTitle}>{showName || anonymous}</Text>
           <Text style={s.hint}>{mine?.major || profile?.major || 'Major not listed'}</Text>

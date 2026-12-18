@@ -101,9 +101,9 @@ function StudentDirectory({ userId, invalidate, query, setQuery, page, setPage }
             </View>
           </Pressable>;
         })}
-      {rows && <View style={styles.row}>
+      {(rows || (failed && previous)) && <View style={styles.row}>
         {previous && <ModerationButton title="Previous" onPress={() => open({ search, cursors: cursors.slice(0, -1) })} />}
-        {rows.length === STUDENT_PAGE_SIZE && <ModerationButton title="Next" onPress={() =>
+        {rows && rows.length === STUDENT_PAGE_SIZE && <ModerationButton title="Next" onPress={() =>
           open({ search, cursors: [...cursors, rows[rows.length - 1].profileId] })} />}
       </View>}
     </ModerationRegion>

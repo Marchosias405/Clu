@@ -155,7 +155,10 @@ const codeIs = code => error => error.code === code;
     await assert.rejects(api.startLeaderboardConversation(A, B), codeIs('42501'));
     state.rpcError = { code: 'PGRST202' };
     await assert.rejects(api.startLeaderboardConversation(A, B), codeIs('UNCONFIRMED'));
-    assert.deepEqual(state.calls.map(call => call.name), Array(2).fill('start_leaderboard_conversation'));
+    state.rpcError = { code: 'PT403', message: 'untrusted backend details' };
+    await assert.rejects(api.startLeaderboardConversation(A, B),
+      { code: 'PT403', message: 'Your Clu account is temporarily suspended.' });
+    assert.deepEqual(state.calls.map(call => call.name), Array(3).fill('start_leaderboard_conversation'));
     state.rpcError = null;
     state.onExecute = async () => { state.session = session(B); return { data: CHAT, error: null }; };
     await assert.rejects(api.startLeaderboardConversation(A, B), codeIs('ACCOUNT_CHANGED'));

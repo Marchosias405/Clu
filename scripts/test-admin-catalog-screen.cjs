@@ -12,6 +12,7 @@ const pending = status => withJob({ status, finished_at: null });
 // access checks, timers, and the server response are controlled by the harness.
 function harness(role = 'admin', os = 'android') {
   const state = { role, user: { id: actor }, invalidations: 0, paths: [], reply: dashboard,
+    elapsed: 0,
     preview: params => preview(params) };
   const { calls, api, moderation } = client((action, params) => {
     const response = action === 'preview' ? state.preview(params) : state.reply;
@@ -67,6 +68,7 @@ function harness(role = 'admin', os = 'android') {
     '../../context/AuthContext': { useAuth: () => ({ user: state.user }) },
     '../../components/ModerationRegion': 'Region', '../../components/ModerationShell': shell,
   }, {
+    performance: { now: () => state.elapsed },
     setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; }, clearTimeout: fn => timers.delete(fn),
   }).default;
   function expand(n, key, seen) {
@@ -256,10 +258,48 @@ async function main() {
   h.press('Approve changes'); h.press('Confirm approval'); await h.settle();
   assert.equal(h.calls.at(-1).p_payload.allow_gaps, false);
   assert.match(h.content(), /changed.*Reload/); assert.doesNotMatch(h.content(), /Private response/);
-  h.state.reply = withJob({ finished_at: new Date(Date.now() - 8 * 86400000).toISOString() });
+  h.state.reply = { ...page({ term_ends_at: '2027-05-01T07:00:00Z',
+    job: { ...job, review_expires_at: '2027-04-15T07:00:00Z' } }), server_now: '2027-04-16T07:00:00Z' };
   h.press('Reload catalog'); await h.settle(); h.press('Review changes'); await h.settle();
   assert.match(h.content(), /expired/); assert.equal(h.button('Approve changes'), undefined); h.close();
   console.log('PASS empty previews, conflicts, safe error handling and expiration');
+
+  h = harness(); await h.settle();
+  h.state.reply = { ...page({ term_ends_at: '2019-05-01T07:00:00Z',
+    job: { ...job, finished_at: '2019-04-30T07:00:00Z', review_expires_at: '2019-05-07T07:00:00Z' } }),
+    server_now: '2019-05-01T06:59:55Z' };
+  h.press('Refresh status'); await h.settle();
+  h.state.elapsed = 2000;
+  h.press('Review changes'); await h.settle();
+  assert.match(h.content(), /Approve by/);
+  h.press('Approve changes');
+  assert.ok(h.button('Confirm approval'));
+  const [[expire, ms]] = h.timers;
+  assert.equal(ms, 3000, 'Remaining eligibility uses server time less elapsed time on the list');
+  h.state.elapsed = 5000;
+  expire(); await h.settle();
+  assert.equal(h.button('Confirm approval'), undefined);
+  assert.match(h.content(), /semester has ended.*All semesters/);
+  assert.doesNotMatch(h.content(), /fetch again/);
+  h.close();
+  console.log('PASS approval follows server time and closes at local semester end even during confirmation');
+
+  for (const transition of ['category', 'list', 'closed']) {
+    h = harness(); await h.settle();
+    let deny;
+    h.state.preview = () => new Promise((_, reject) => { deny = reject; });
+    h.press('Review changes');
+    h.state.preview = preview;
+    if (transition === 'category') h.press('Changed offerings, 1');
+    else if (transition === 'list') h.press('All semesters');
+    else h.close();
+    await h.settle();
+    deny(failed('42501')); await h.settle();
+    assert.equal(h.state.invalidations, transition === 'closed' ? 0 : 1);
+    assert.doesNotMatch(h.content(), /Previous title|Simon Fraser University/);
+    h.close();
+  }
+  console.log('PASS superseded previews invalidate only their original, still-open access gate');
 
   h = harness(); await h.settle();
   h.state.preview = () => failed('offline');

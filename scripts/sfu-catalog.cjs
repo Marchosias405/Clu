@@ -161,6 +161,11 @@ class ApiCache {
     this.directory = directory; this.refresh = refresh; this.intervalMs = intervalMs; this.maxRequests = maxRequests;
     this.nextStart = 0; this.networkRequests = 0; this.cacheHits = 0; this.sources = new Map();
   }
+  requireCapacity(count) {
+    if (count > this.maxRequests - this.networkRequests) {
+      throw Object.assign(new Error(`Request safety limit (${this.maxRequests}) reached`), { code: "REQUEST_LIMIT" });
+    }
+  }
   async get(query, kind) {
     this.signal?.throwIfAborted();
     if (!this.queryPattern.test(query)) throw new Error(`Refused query outside ${this.term.display_name}: ${query}`);
@@ -176,9 +181,7 @@ class ApiCache {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const start = Math.max(Date.now(), this.nextStart); this.nextStart = start + this.intervalMs;
       if (this.networkRequests < this.maxRequests) await delay(Math.max(0, start - Date.now()), undefined, { signal: this.signal });
-      if (this.networkRequests >= this.maxRequests) {
-        throw Object.assign(new Error(`Request safety limit (${this.maxRequests}) reached`), { code: "REQUEST_LIMIT" });
-      }
+      this.requireCapacity(1);
       this.networkRequests += 1;
       try {
         const timeout = AbortSignal.timeout(20000);
@@ -214,14 +217,17 @@ class ApiCache {
 async function boundedMap(items, worker, concurrency = 4) {
   let cursor = 0;
   // Drain outstanding cache writes before the worker removes its temporary directory.
+  let failed = false;
   let failure;
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (!failure && cursor < items.length) {
+    while (!failed && cursor < items.length) {
       const index = cursor++;
-      try { await worker(items[index], index); } catch (error) { failure = error; }
+      try { await worker(items[index], index); } catch (error) {
+        if (!failed) { failed = true; failure = error; }
+      }
     }
   }));
-  if (failure) throw failure;
+  if (failed) throw failure;
 }
 
 async function collect(options) {
@@ -242,18 +248,25 @@ async function collect(options) {
       return null;
     }
   };
-  const uniqueList = (list, parent, field = "value") => {
-    const entries = new Map();
+  // The worker always fetches fresh data. Fail before retaining more pending
+  // requests than it can make. CLI collectors can save an incomplete inventory.
+  const checkPending = count => { if (options.failOnRequestLimit) cache.requireCapacity(count); };
+  function* uniqueList(list, parent, field = "value") {
+    const entries = new Set();
     for (const entry of list) {
       const key = safePart(entry?.[field]);
       if (!key) { quarantine.push(issue(parent, "invalid_inventory_identifier", { value: entry?.[field] ?? null })); continue; }
       if (entries.has(key)) { duplicates.push(issue(`${parent}/${key}`, "duplicate_inventory_item")); continue; }
-      entries.set(key, entry);
+      entries.add(key);
+      yield { key, value: entry };
     }
-    return [...entries].map(([key, value]) => ({ key, value }));
-  };
+  }
   const departmentsResult = await get(termPath, "departments");
-  const departments = departmentsResult ? uniqueList(departmentsResult.data, termPath) : [];
+  const departments = [];
+  for (const department of uniqueList(departmentsResult?.data ?? [], termPath)) {
+    checkPending(departments.length + 1);
+    departments.push(department);
+  }
   coverage.departments_discovered = departments.length;
   const courses = [];
   await boundedMap(departments, async ({ key }) => {
@@ -261,8 +274,12 @@ async function collect(options) {
     const result = await get(query, "courses");
     if (!result) return;
     coverage.departments_read += 1;
-    for (const course of uniqueList(result.data, query)) courses.push({ sourcePath: `${query}/${course.key}`, course: course.value });
+    for (const course of uniqueList(result.data, query)) {
+      checkPending(courses.length + 1);
+      courses.push({ sourcePath: `${query}/${course.key}` });
+    }
   });
+  checkPending(courses.length);
   coverage.courses_discovered = courses.length;
   log(`Read ${coverage.departments_read}/${departments.length} departments; found ${courses.length} courses. Fetching section inventory.`);
   const sections = [];
@@ -275,10 +292,13 @@ async function collect(options) {
       const sectionPath = `${sourcePath}/${entry.key}`;
       if (text(entry.value.classType).toLowerCase() === "n") { exclusions.push(issue(sectionPath, "non_enrollment_section")); continue; }
       if (text(entry.value.classType).toLowerCase() !== "e") { quarantine.push(issue(sectionPath, "unknown_enrollment_type")); continue; }
+      checkPending(sections.length + 1);
       sections.push({ sourcePath: sectionPath, section: entry.value });
     }
     if (coverage.course_section_lists_read % 200 === 0) log(`Section inventory: ${coverage.course_section_lists_read}/${courses.length} courses.`);
   });
+  // Other inventory callbacks can spend additional requests, including retries.
+  checkPending(sections.length);
   coverage.enrollment_sections_discovered = sections.length;
   log(`Found ${sections.length} enrollment sections. Fetching eligibility and campus details.`);
   await boundedMap(sections, async (context) => {

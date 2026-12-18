@@ -95,8 +95,10 @@ from unnest(array['anon', 'authenticated', 'service_role']) role_name;
 select ok(not has_table_privilege(role_name, 'safety_private.profile_review_edits', 'select,insert,update,delete'),
   role_name || ' cannot read or change review timestamps directly')
 from unnest(array['anon', 'authenticated', 'service_role']) role_name;
-select is(safety_private.trim_profile_name(chr(160) || E'\t' || chr(65279)), null::text,
+select is(safety_private.trim_review_text(chr(160) || E'\t' || chr(65279)), null::text,
   'A legacy display name containing only Unicode whitespace needs the admin fallback');
+select is(coalesce(safety_private.trim_review_text('   '), 'Unnamed student'), 'Unnamed student',
+  'Legacy names of ordinary spaces also use the admin fallback');
 select throws_ok($$update public.profiles set display_name = chr(160) where id = pg_temp.uid(3)$$,
   '22023', null, 'New blank display names are rejected');
 select ok(exists (
@@ -165,6 +167,12 @@ select throws_ok($$select pg_temp.act(3, 496, 'warn', repeat(E'\t\n', 10),
 select throws_ok($$select pg_temp.act(3, 497, 'suspend_7_days', repeat(E'\n\t', 10),
   (pg_temp.result('profile')->>'updated_at')::timestamptz)$$, '22023', null,
   'Whitespace cannot substitute for the suspension notice');
+select throws_ok($$select pg_temp.act(3, 482, 'warn', repeat(chr(160), 10),
+  (pg_temp.result('profile')->>'updated_at')::timestamptz)$$, '22023', null,
+  'Nonbreaking spaces cannot substitute for a warning notice');
+select throws_ok($$select pg_temp.act(3, 483, 'suspend_7_days', repeat(chr(160), 10),
+  (pg_temp.result('profile')->>'updated_at')::timestamptz)$$, '22023', null,
+  'Nonbreaking spaces cannot substitute for a suspension notice');
 
 reset role;
 update public.profiles set major = 'Updated design' where id = pg_temp.uid(3);

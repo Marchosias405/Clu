@@ -224,6 +224,22 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     app.press(label); app.switchAccount(B); await app.settle();
     assert.doesNotMatch(app.content(), /unlisted reviews|Fall 2020|Delete review/);
   });
+  await test('refocus waits until the pending deletion settles before listing retained reviews', async () => {
+    const removal = deferred();
+    let deleted = false, reads = 0;
+    const saved = { id: 'mine', code: 'ZZXY 223W', term: 'Fall 2020', hidden: false };
+    const app = harness('directory', {
+      unlisted: async () => { reads++; return { reviews: deleted ? [] : [saved], nextId: null }; },
+      removeReview: async () => { await removal.promise; deleted = true; },
+    });
+    await app.settle();
+    app.press('Delete your ZZXY 223W Fall 2020 review'); app.press('Delete review');
+    app.blur(); app.focus(); await app.settle();
+    assert.equal(reads, 1, 'A refocus cannot race the still-pending removal');
+    removal.resolve(); await app.settle();
+    assert.equal(reads, 2);
+    assert.doesNotMatch(app.content(), /Your unlisted reviews|Fall 2020/);
+  });
   await test('directory distinguishes search failures from misses and never offers an unlisted code', async () => {
     const app = harness('directory'); await app.settle(); app.query(' zzxy223w '); app.advance();
     app.searches[0].resolve({ error: { code: 'offline' } }); await app.settle();

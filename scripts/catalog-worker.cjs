@@ -18,6 +18,8 @@ const RPC_TIMEOUT_MS = 30_000;
 const POLL_MS = 30_000;
 const MAX_SECTIONS = 100;
 
+class RpcRejected extends Error {}
+
 class StageUnconfirmed extends Error {
   constructor() { super("Catalog staging could not be confirmed."); }
 }
@@ -47,27 +49,31 @@ function workerRpc(env, fetchImpl) {
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key || /\s/.test(key)) throw new Error("Set SUPABASE_SERVICE_ROLE_KEY in the worker environment.");
   const url = URL.canParse(env.SUPABASE_URL) ? new URL(env.SUPABASE_URL) : null;
-  const hosted = url?.protocol === "https:" && /^[a-z0-9-]+\.supabase\.co$/.test(url.hostname) && !url.port;
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url?.hostname) &&
-    ["http:", "https:"].includes(url.protocol);
-  if ((!hosted && !local) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
-    throw new Error("SUPABASE_URL must be an HTTPS Supabase project origin or a loopback origin.");
+  const hosted = /^[a-z0-9-]+\.supabase\.co$/.test(url?.hostname) && !url.port;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url?.hostname);
+  if (url?.protocol !== "https:" || (!hosted && !local) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("SUPABASE_URL must be an HTTPS Supabase project or HTTPS loopback origin.");
   }
   const endpoint = `${url.origin}/rest/v1/rpc/catalog_worker`;
   const headers = { "Content-Type": "application/json", apikey: key };
   if (!key.startsWith("sb_secret_")) headers.Authorization = `Bearer ${key}`;
   return async (action, payload = {}, signal = AbortSignal.timeout(RPC_TIMEOUT_MS)) => {
     const body = JSON.stringify({ p_action: action, p_payload: payload });
-    if (Buffer.byteLength(body) > 16 * 1024 * 1024) throw new Error("Catalog payload exceeded the size limit.");
+    if (Buffer.byteLength(body) > 16 * 1024 * 1024) throw new RpcRejected("Catalog payload exceeded the size limit.");
     const response = await fetchImpl(endpoint, {
       method: "POST", headers, body, redirect: "error", signal,
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      try { await response.body?.cancel(); } catch { /* preserve the HTTP outcome */ }
+      // An upstream timeout or gateway error can arrive after the write committed.
+      if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+        throw new RpcRejected("Catalog RPC rejected.");
+      }
       throw new Error("Catalog RPC failed.");
     }
     const result = await response.json();
-    if (action !== "claim" && result?.ok !== true) throw new Error("Catalog lease rejected.");
+    if (action !== "claim" && result?.ok === false) throw new RpcRejected("Catalog lease rejected.");
+    if (action !== "claim" && result?.ok !== true) throw new Error("Invalid catalog acknowledgement.");
     return result;
   };
 }
@@ -110,10 +116,10 @@ async function poll(rpc, options) {
     await rpc("stage", { ...lease, rows, source_errors, quarantined }, stageSignal);
     stageSignal.throwIfAborted();
     return true;
-  } catch {
-    // A cancelled wait cannot tell us if the stage committed. Leave the lease to
+  } catch (error) {
+    // A lost or unreadable acknowledgement cannot tell us if the stage committed. Leave the lease to
     // the server rather than sending a competing failure or replaying the write.
-    if (stageSignal?.aborted) throw new StageUnconfirmed();
+    if (stageSignal && !(error instanceof RpcRejected)) throw new StageUnconfirmed();
     // A disconnected worker may also fail to report. The lease then expires.
     await rpc("fail", lease);
     throw new Error("Catalog job failed.");

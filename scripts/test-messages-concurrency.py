@@ -111,7 +111,7 @@ try:
     for user in users:
         sql(f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values('{user}','messaging-race-{user}@sfu.ca',now(),jsonb_build_object('provider','email')); "
             f"update public.profiles set display_name='Messaging Race Tester',major='Testing',year_of_study=2,"
-            f"is_discoverable=true,campus_id=(select id from public.campuses where slug='burnaby') where id='{user}';")
+            f"onboarding_completed_at=now(),is_discoverable=true,campus_id=(select id from public.campuses where slug='burnaby') where id='{user}';")
 
     results = race(pair_lock(users[0], users[1]), [
         as_user(users[0], f"select public.start_direct_conversation('{users[1]}')"),
@@ -233,8 +233,12 @@ try:
     sql(f"insert into auth.sessions(id,user_id,created_at) values ('{session}','{viewer}',now()); "
         f"insert into points_private.leaderboard_preferences(profile_id,identity_private) "
         f"values ('{existing}',false),('{fresh}',false); "
-        f"update public.points_wallets set balance=9900 where profile_id in ('{existing}','{fresh}');")
+        "update public.points_wallets set balance=(select max(balance)+1 from public.points_wallets) "
+        f"where profile_id in ('{existing}','{fresh}');")
     claims = json.dumps(dict(sub=viewer, role='authenticated', session_id=session))
+    entries = json.loads(value(as_user(viewer, f"select set_config('request.jwt.claims','{claims}',true); "
+                                       "select public.get_points_leaderboard()->'entries'")))
+    assert {row['profile_id'] for row in entries[:2]} == {existing, fresh}, 'Race peers must both be visible leaders'
     results = race(
         "lock table public.conversation_members,public.conversations in share row exclusive mode; "
         + conversation_lock(bc),

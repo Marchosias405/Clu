@@ -106,6 +106,7 @@ select throws_ok($$select public.get_points_leaderboard()$$, '42501', null, 'An 
 
 select pg_temp.login(2);
 select is(public.get_points_leaderboard(), jsonb_build_object(
+  'viewer', jsonb_build_object('display_name', 'Student 2', 'major', 'Major 2', 'is_discoverable', true),
   'identity_private', true, 'revision', pg_temp.uid(2), 'entries', jsonb_build_array(
     pg_temp.private_entry(1, 9800, 'Major 1'), pg_temp.private_entry(2, 9600, 'Major 2', true),
     pg_temp.private_entry(3, 9500, 'Major 4'), pg_temp.private_entry(4, 0, 'Major 3')
@@ -248,6 +249,17 @@ from generate_series(10, 59) n where w.profile_id = pg_temp.uid(n);
 set local role authenticated;
 select pg_temp.login(3);
 select is(jsonb_array_length(public.get_points_leaderboard()->'entries'), 50, 'Only the top 50 places are returned');
+select is(public.get_points_leaderboard()->'viewer',
+  jsonb_build_object('display_name', 'Student 3', 'major', 'Major 3', 'is_discoverable', true),
+  'Only the viewer gets their own preview, even outside the top 50');
+reset role;
+update public.profile_visibility_cooldowns set hide_available_at = clock_timestamp() where profile_id = pg_temp.uid(3);
+update public.profiles set display_name = 'Updated Student', is_discoverable = false where id = pg_temp.uid(3);
+set local role authenticated;
+select pg_temp.login(3);
+select is(public.get_points_leaderboard()->'viewer',
+  jsonb_build_object('display_name', 'Updated Student', 'major', 'Major 3', 'is_discoverable', false),
+  'Refresh reflects a name and visibility change from another device');
 select results_eq(
   $$select (e->>'rank')::integer, (e->>'points')::integer, e->>'major', (e->>'is_self')::boolean
     from jsonb_array_elements(public.get_points_leaderboard()->'entries') with ordinality rows(e, i) order by i$$,
