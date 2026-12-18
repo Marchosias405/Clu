@@ -2,6 +2,24 @@ begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 
+-- Only the validated page drives the feed. With an inner join PostgreSQL
+-- could scan an empty reviews table first and skip the course check entirely.
+create or replace function course_reviews_private.list_reviews_with_major(
+  p_course_code text, p_before_created_at timestamptz, p_before_id uuid, p_limit integer
+) returns table (
+  id uuid, term_id uuid, term_name text, difficulty integer, workload integer,
+  recommend boolean, grade text, comment text, tips text, instructor text, tags text[],
+  created_at timestamptz, updated_at timestamptz, is_mine boolean, major text
+)
+language sql stable security definer set search_path = '' as $$
+  select safety_private.check_account_access();
+  select page.*, p.major
+  from course_reviews_private.list_reviews(p_course_code, p_before_created_at, p_before_id, p_limit) page
+  left join course_reviews_private.reviews r on r.id = page.id
+  left join public.profiles p on p.id = r.author_id
+  order by page.created_at desc, page.id desc;
+$$;
+
 -- Older clients allowed reviews of syntactically valid, uncatalogued codes.
 -- Give only the author a deletion path, independent of public course lookup.
 create function course_reviews_private.my_unlisted_reviews(p_after_id uuid)

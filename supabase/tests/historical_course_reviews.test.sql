@@ -40,6 +40,12 @@ select throws_ok($$select * from public.list_course_reviews('ZZQA 398B')$$,'2202
   'An older client cannot list reviews for an invented code');
 select throws_ok($$select * from public.list_course_reviews_with_major('zzqa398b')$$,'22023','Course not found.',
   'A direct link cannot list reviews for an invented code');
+set local enable_nestloop = off;
+set local enable_mergejoin = off;
+select throws_ok($$select * from public.list_course_reviews_with_major('zzqa398b')$$,'22023','Course not found.',
+  'An empty review table cannot short-circuit course validation under a hash join');
+reset enable_mergejoin;
+reset enable_nestloop;
 select throws_ok($$select public.get_course_review_summary('anything I want')$$,'22023',null,
   'A free-form course name cannot create a review page');
 select is(public.get_course_review_summary('TEST X91')->'eligible_terms','[]'::jsonb,
