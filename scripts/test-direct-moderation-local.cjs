@@ -128,8 +128,22 @@ async function checkReviewLocks(target, admin) {
     blockedEdit();
   });
   await holdTransaction(`${reviewer} do $$begin perform public.get_direct_moderation_context('student','${target.id}'); end$$;`, () => {
+    assert.equal(sql(`select is_sfu_verified from public.profiles where id='${target.id}'`), 't');
+    // Clearing a badge outside account deletion must still respect the review lock.
+    sql(`begin; set local "request.jwt.claims" = '{}';
+      do $$begin
+        update public.profiles set is_sfu_verified=false where id='${target.id}';
+        raise exception 'Expected badge update to conflict with the review';
+      exception when lock_not_available then null; end$$; rollback;`);
     assert.equal(sql(`begin; ${owner}
-      select public.begin_my_account_deletion('${randomUUID()}',repeat('d',64),'DELETE')->>'accepted'; rollback;`), 'true');
+      do $$begin
+        if public.begin_my_account_deletion('${randomUUID()}',repeat('d',64),'DELETE')->>'accepted' is distinct from 'true' then
+          raise exception 'Expected account deletion to succeed';
+        end if;
+      end$$;
+      reset role;
+      select deleted_at is not null and not is_sfu_verified from public.profiles where id='${target.id}';
+      rollback;`), 't');
   });
   pass('pending renames exclude edits, reviewers share stable reads and legacy reads permit deletion');
 }

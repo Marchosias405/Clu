@@ -31,6 +31,18 @@ create trigger serialize_social_link_edits before insert or update or delete on 
 create trigger serialize_interest_edits before insert or update or delete on public.profile_interests
   for each statement execute function safety_private.lock_profile_edits();
 
+-- begin_deletion clears the actor after authorization and locks every
+-- public table against writes before removing children, clearing the SFU
+-- badge and tombstoning the profile. A read may still hold a shared lock.
+create function safety_private.in_profile_deletion_cleanup() returns boolean
+language sql volatile security invoker set search_path = '' as $$
+  select auth.uid() is null and current_setting('request.jwt.claims', true) is not distinct from '{}'
+    and exists (select from pg_catalog.pg_locks where pid = pg_backend_pid()
+      and locktype = 'relation' and relation = 'public.profiles'::regclass
+      and mode = 'ShareRowExclusiveLock' and granted);
+$$;
+revoke all on function safety_private.in_profile_deletion_cleanup() from public, anon, authenticated, service_role;
+
 -- A delete must also advance the revision, even for the last link. Keep only
 -- one timestamp per profile. Do not retain deleted values or interest IDs.
 create or replace function safety_private.touch_reviewed_profile() returns trigger
@@ -38,14 +50,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   subject uuid;
 begin
-  -- begin_deletion clears the actor after authorization and locks every
-  -- public table against writes before removing children and tombstoning
-  -- the profile. A legacy read may still hold a shared review lock. Do not
-  -- fail that cleanup to record a revision that nobody can review.
-  if tg_op = 'DELETE' and auth.uid() is null and current_setting('request.jwt.claims', true) = '{}'
-    and exists (select from pg_catalog.pg_locks where pid = pg_backend_pid()
-      and locktype = 'relation' and relation = 'public.profiles'::regclass
-      and mode = 'ShareRowExclusiveLock' and granted) then
+  if tg_op = 'DELETE' and safety_private.in_profile_deletion_cleanup() then
     return null;
   end if;
   for subject in
@@ -98,8 +103,12 @@ begin
   -- timestamp cannot mask an uncommitted profile change. This trigger
   -- already owns the profile row, so never wait for the lock here.
   if tg_op = 'UPDATE' then
+    -- Removing the verified membership clears the badge before deleted_at
+    -- is set. Ordinary verification changes must still acquire the lock.
     if new.deleted_at is null
-       and not pg_try_advisory_xact_lock(hashtextextended('clu:profile-edits:' || new.id::text, 0)) then
+       and not pg_try_advisory_xact_lock(hashtextextended('clu:profile-edits:' || new.id::text, 0))
+       and not (old.is_sfu_verified and not new.is_sfu_verified
+                and safety_private.in_profile_deletion_cleanup()) then
       raise exception using errcode='55P03', message='Profile update in progress. Please retry.';
     end if;
     new.updated_at := greatest(clock_timestamp(), old.updated_at + interval '1 microsecond',
