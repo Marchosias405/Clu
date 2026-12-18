@@ -6,9 +6,12 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { Buffer } = require("node:buffer");
+const { setTimeout: delay } = require("node:timers/promises");
 const { catalogTerm } = require("./sfu-catalog-terms.cjs");
 
 const BASE_URL = "https://www.sfu.ca/bin/wcm/course-outlines";
+const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 const TERM = catalogTerm();
 // SFU Student Services identifies Goldcorp and the DT Visual Art Studio as Vancouver sites:
 // https://www.sfu.ca/students/enrolment-services/exams/study-spaces/building-and-locations.html
@@ -19,7 +22,7 @@ const ONLINE = /^(online|distance education|remote|online asynchronous|online sy
 function text(value) { return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : ""; }
 function apiUrl(query) { return `${BASE_URL}?${query}`; }
 function issue(sourcePath, reason, extra = {}) { return { path: sourcePath, source_url: apiUrl(sourcePath), reason, ...extra }; }
-function safePart(value) { return typeof value === "string" && /^[a-z0-9]+$/i.test(value) ? value.toLowerCase() : null; }
+function safePart(value) { return typeof value === "string" && /^[a-z0-9]{1,32}$/i.test(value) ? value.toLowerCase() : null; }
 function unitsValue(value) {
   const normalized = typeof value === "number" ? String(value) : text(value);
   if (!/^\d+(?:\.\d+)?$/.test(normalized)) return null;
@@ -46,7 +49,7 @@ function sanitizeResponse(data, kind) {
 
 function classifySection(detail, context) {
   const { sourcePath, section, fetched_at } = context;
-  const term = catalogTerm(context.termCode);
+  const term = catalogTerm(context.term ?? context.termCode);
   const info = detail?.info;
   if (!info) return { quarantine: issue(sourcePath, "missing_section_info") };
   const expected = sourcePath.split("/");
@@ -67,11 +70,15 @@ function classifySection(detail, context) {
   if (level === "GRAD" || level === "GRADUATE") return { exclusion: issue(sourcePath, "graduate") };
   if (level !== "UGRD" && level !== "UNDERGRADUATE") return { quarantine: issue(sourcePath, "unknown_degree_level", { value: level }) };
   const units = unitsValue(info.units);
-  if (units === null) return { quarantine: issue(sourcePath, "unknown_or_variable_units", { value: info.units ?? null }) };
+  if (units === null || Number(units.toFixed(2)) !== units) return { quarantine: issue(sourcePath, "unknown_or_variable_units", { value: info.units ?? null }) };
   if (units < 3) return { exclusion: issue(sourcePath, "below_three_units", { units }) };
   const title = text(info.title);
-  if (!title || [...title].length > 160) return { quarantine: issue(sourcePath, "invalid_title") };
+  if (!title || [...title].length > 160 || /\p{Cc}/u.test(title)) return { quarantine: issue(sourcePath, "invalid_title") };
   const sectionCode = text(section.sectionCode).toUpperCase();
+  if (!/^[a-z]+$/.test(expected[2]) || expected[2].length + expected[3].length + 1 > 32 ||
+      !/^[a-z0-9]{1,12}$/.test(expected[4]) || !/^[A-Z0-9 -]{0,24}$/.test(sectionCode)) {
+    return { quarantine: issue(sourcePath, "invalid_section_identifier") };
+  }
   // classType/type are SFU's documented enrollment indicators. Component names
   // vary (CAP, OLC, COP, STD, etc.) and must not be mistaken for degree level.
   const delivery = text(info.deliveryMethod);
@@ -130,14 +137,32 @@ function aggregateCandidates(candidates) {
   return { rows, quarantine };
 }
 
+// Limit decoded bytes, including compressed or chunked responses without
+// a reliable Content-Length. Leaving the loop closes an oversized stream.
+async function readSourceJson(response) {
+  let bytes = 0;
+  const chunks = [];
+  for await (const chunk of response.body) {
+    bytes += chunk.byteLength;
+    if (bytes > MAX_RESPONSE_BYTES) {
+      throw Object.assign(new Error("SFU response exceeded the size limit."), { permanent: true });
+    }
+    chunks.push(chunk);
+  }
+  return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks, bytes)));
+}
+
 class ApiCache {
-  constructor(directory, { refresh = false, intervalMs = 300, maxRequests = 10000, termCode } = {}) {
-    this.term = catalogTerm(termCode);
+  constructor(directory, { refresh = false, intervalMs = 300, maxRequests = 10000, termCode, term, signal, fetchImpl = fetch } = {}) {
+    this.term = catalogTerm(term ?? termCode);
+    this.signal = signal;
+    this.fetchImpl = fetchImpl;
     this.queryPattern = new RegExp(`^${this.term.year}/${this.term.season}(?:/[a-z0-9]+){0,3}$`);
     this.directory = directory; this.refresh = refresh; this.intervalMs = intervalMs; this.maxRequests = maxRequests;
     this.nextStart = 0; this.networkRequests = 0; this.cacheHits = 0; this.sources = new Map();
   }
   async get(query, kind) {
+    this.signal?.throwIfAborted();
     if (!this.queryPattern.test(query)) throw new Error(`Refused query outside ${this.term.display_name}: ${query}`);
     const filename = path.join(this.directory, `${query.replace(/\//g, "_")}.json`);
     let cached;
@@ -150,27 +175,36 @@ class ApiCache {
     let lastError;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const start = Math.max(Date.now(), this.nextStart); this.nextStart = start + this.intervalMs;
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, start - Date.now())));
-      if (this.networkRequests >= this.maxRequests) throw new Error(`Request safety limit (${this.maxRequests}) reached`);
+      if (this.networkRequests < this.maxRequests) await delay(Math.max(0, start - Date.now()), undefined, { signal: this.signal });
+      if (this.networkRequests >= this.maxRequests) {
+        throw Object.assign(new Error(`Request safety limit (${this.maxRequests}) reached`), { code: "REQUEST_LIMIT" });
+      }
       this.networkRequests += 1;
       try {
-        const response = await fetch(apiUrl(query), { headers: { Accept: "application/json", "User-Agent": "Clu-CourseCatalog/1.0 (public academic catalog, low-rate cached GET)" }, signal: AbortSignal.timeout(20000) });
+        const timeout = AbortSignal.timeout(20000);
+        const response = await this.fetchImpl(apiUrl(query), {
+          headers: { Accept: "application/json", "User-Agent": "Clu-CourseCatalog/1.0 (public academic catalog, low-rate cached GET)" },
+          redirect: "error",
+          signal: this.signal ? AbortSignal.any([this.signal, timeout]) : timeout,
+        });
         if (!response.ok) {
+          await response.body?.cancel();
           if (response.status === 429 || response.status >= 500) {
             const retryAfter = Number(response.headers.get("retry-after"));
-            await new Promise((resolve) => setTimeout(resolve, Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30000) : 1500 * (attempt + 1)));
+            await delay(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30000) : 1500 * (attempt + 1),
+              undefined, { signal: this.signal });
             throw new Error(`HTTP ${response.status}`);
           }
           throw Object.assign(new Error(`HTTP ${response.status}`), { permanent: true });
         }
-        const original = await response.json();
+        const original = await readSourceJson(response);
         if (original?.errorMessage) throw Object.assign(new Error(String(original.errorMessage)), { permanent: true });
         if (kind !== "detail" && !Array.isArray(original)) throw Object.assign(new Error("Expected an array from inventory endpoint"), { permanent: true });
         const result = { schema_version: 1, kind, source_url: apiUrl(query), fetched_at: new Date().toISOString(), data: sanitizeResponse(original, kind) };
         await fs.writeFile(filename, `${JSON.stringify(result, null, 2)}\n`);
         this.sources.set(query, { source_url: result.source_url, fetched_at: result.fetched_at });
         return result;
-      } catch (error) { lastError = error; if (error.permanent) break; }
+      } catch (error) { this.signal?.throwIfAborted(); lastError = error; if (error.permanent) break; }
     }
     throw lastError;
   }
@@ -178,28 +212,40 @@ class ApiCache {
 
 async function boundedMap(items, worker, concurrency = 4) {
   let cursor = 0;
+  // Drain outstanding cache writes before the worker removes its temporary directory.
+  let failure;
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (cursor < items.length) { const index = cursor++; await worker(items[index], index); }
+    while (!failure && cursor < items.length) {
+      const index = cursor++;
+      try { await worker(items[index], index); } catch (error) { failure = error; }
+    }
   }));
+  if (failure) throw failure;
 }
 
 async function collect(options) {
-  const term = catalogTerm(options.termCode);
-  const termPath = `${term.year}/${term.season}`;
   const output = path.resolve(options.output);
-  await fs.mkdir(path.join(output, "cache"), { recursive: true });
   const cache = new ApiCache(path.join(output, "cache"), options);
+  const term = cache.term;
+  const termPath = `${term.year}/${term.season}`;
+  const log = options.quiet ? () => {} : console.log;
+  await fs.mkdir(path.join(output, "cache"), { recursive: true });
   const started_at = new Date().toISOString();
   const errors = []; const quarantine = []; const exclusions = []; const duplicates = []; const candidates = [];
   const coverage = { departments_discovered: 0, departments_read: 0, courses_discovered: 0, course_section_lists_read: 0, sections_discovered: 0, enrollment_sections_discovered: 0, section_details_read: 0 };
   const get = async (query, kind) => {
-    try { return await cache.get(query, kind); } catch (error) { errors.push(issue(query, "fetch_failed", { message: error.message })); return null; }
+    try { return await cache.get(query, kind); } catch (error) {
+      options.signal?.throwIfAborted();
+      if (options.refresh && error.code === "REQUEST_LIMIT") throw error;
+      errors.push(issue(query, "fetch_failed", { message: error.message }));
+      return null;
+    }
   };
   const uniqueList = (list, parent, field = "value") => {
     const entries = new Map();
     for (const entry of list) {
-      const key = safePart(entry[field]);
-      if (!key) { quarantine.push(issue(parent, "invalid_inventory_identifier", { value: entry[field] ?? null })); continue; }
+      const key = safePart(entry?.[field]);
+      if (!key) { quarantine.push(issue(parent, "invalid_inventory_identifier", { value: entry?.[field] ?? null })); continue; }
       if (entries.has(key)) { duplicates.push(issue(`${parent}/${key}`, "duplicate_inventory_item")); continue; }
       entries.set(key, entry);
     }
@@ -217,7 +263,7 @@ async function collect(options) {
     for (const course of uniqueList(result.data, query)) courses.push({ sourcePath: `${query}/${course.key}`, course: course.value });
   });
   coverage.courses_discovered = courses.length;
-  console.log(`Read ${coverage.departments_read}/${departments.length} departments; found ${courses.length} courses. Fetching section inventory.`);
+  log(`Read ${coverage.departments_read}/${departments.length} departments; found ${courses.length} courses. Fetching section inventory.`);
   const sections = [];
   await boundedMap(courses, async ({ sourcePath }) => {
     const result = await get(sourcePath, "sections");
@@ -230,19 +276,19 @@ async function collect(options) {
       if (text(entry.value.classType).toLowerCase() !== "e") { quarantine.push(issue(sectionPath, "unknown_enrollment_type")); continue; }
       sections.push({ sourcePath: sectionPath, section: entry.value });
     }
-    if (coverage.course_section_lists_read % 200 === 0) console.log(`Section inventory: ${coverage.course_section_lists_read}/${courses.length} courses.`);
+    if (coverage.course_section_lists_read % 200 === 0) log(`Section inventory: ${coverage.course_section_lists_read}/${courses.length} courses.`);
   });
   coverage.enrollment_sections_discovered = sections.length;
-  console.log(`Found ${sections.length} enrollment sections. Fetching eligibility and campus details.`);
+  log(`Found ${sections.length} enrollment sections. Fetching eligibility and campus details.`);
   await boundedMap(sections, async (context) => {
     const result = await get(context.sourcePath, "detail");
     if (!result) return;
     coverage.section_details_read += 1;
-    const parsed = classifySection(result.data, { ...context, fetched_at: result.fetched_at, termCode: term.code });
+    const parsed = classifySection(result.data, { ...context, fetched_at: result.fetched_at, term });
     if (parsed.exclusion) exclusions.push(parsed.exclusion);
     if (parsed.quarantine) quarantine.push(parsed.quarantine);
     if (parsed.candidates) candidates.push(...parsed.candidates);
-    if (coverage.section_details_read % 200 === 0) console.log(`Section details: ${coverage.section_details_read}/${sections.length}.`);
+    if (coverage.section_details_read % 200 === 0) log(`Section details: ${coverage.section_details_read}/${sections.length}.`);
   });
   const grouped = aggregateCandidates(candidates);
   quarantine.push(...grouped.quarantine);
@@ -263,7 +309,7 @@ async function collect(options) {
   snapshot.rows_sha256 = crypto.createHash("sha256").update(JSON.stringify(snapshot.rows)).digest("hex");
   const filename = path.join(output, `${term.season}-${term.year}-undergraduate-3plus.json`);
   await fs.writeFile(filename, `${JSON.stringify(snapshot, null, 2)}\n`);
-  console.log(JSON.stringify({ snapshot: filename, coverage: snapshot.coverage }, null, 2));
+  log(JSON.stringify({ snapshot: filename, coverage: snapshot.coverage }, null, 2));
   return snapshot;
 }
 

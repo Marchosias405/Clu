@@ -72,7 +72,7 @@ function harness(screen = 'add', initial = {}) {
     if (slot.callback !== callback) effectQueue.push(() => { slot.cleanup?.(); slot.callback = callback; slot.cleanup = focused ? callback() : null; });
   }
   const api = {
-    getAcademicTerms: async () => { calls.push(['terms']); return [fall, spring]; },
+    getAcademicTerms: async () => { calls.push(['terms']); return initial.terms ?? [fall, spring]; },
     getMyCourses: async id => {
       calls.push(['memberships', id]);
       return membershipQueue.length ? membershipQueue.shift().promise : memberships.get(id) ?? [];
@@ -195,15 +195,45 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     assert.match(app.content(), /CMPT 120/);
     assert.equal(app.calls.length, 0); assert.equal(app.joins.length, 0);
   });
-  await test('directory offers an exact older code only after a successful search', async () => {
+  await test('directory distinguishes search failures from misses and never offers an unlisted code', async () => {
     const app = harness('directory'); await app.settle(); app.query(' zzxy223w '); app.advance();
     app.searches[0].resolve({ error: { code: 'offline' } }); await app.settle();
-    assert.doesNotMatch(app.content(), /Open reviews for/);
+    assert.doesNotMatch(app.content(), /Course not found|Open reviews for/);
     app.press('Try again'); app.searches[1].resolve({ data: [] }); await app.settle();
-    app.press('Open reviews for ZZXY 223W');
+    assert.match(app.content(), /Course not found/);
+    assert.deepEqual(app.allNodes().filter(node => node.type === 'Pressable')
+      .map(node => node.props.accessibilityLabel), ['Back', 'Clear search']);
+    app.query('missing title'); app.advance();
+    assert.doesNotMatch(app.content(), /Course not found/);
+    app.searches[2].resolve({ data: [] }); await app.settle();
+    assert.match(app.content(), /Course not found/);
+    assert.equal(app.navigation.length, 0);
+  });
+  await test('a partial match allows only the returned catalog course to open', async () => {
+    const app = harness('directory'); await app.settle(); app.query('ZZXY 223'); app.advance();
+    app.searches[0].resolve({ data: [{ course_code: 'ZZXY 223W', title: 'Archived class' }] });
+    await app.settle();
+    assert.doesNotMatch(app.content(), /Open reviews for|Course not found/);
+    app.press('ZZXY 223W, Archived class');
     assert.equal(app.navigation[0].params.code, 'ZZXY 223W');
-    app.query('zzz'); app.advance(); app.searches[2].resolve({ data: [] }); await app.settle();
-    assert.doesNotMatch(app.content(), /Open reviews for/);
+  });
+  await test('a catalog miss offers no join or review action, even after a late result', async () => {
+    const app = await ready(); app.query('ZZXY 223W'); app.advance();
+    assert.doesNotMatch(app.content(), /Course not found/);
+    app.searches[1].resolve(page([])); await app.settle();
+    app.searches[0].resolve(page([course()])); await app.settle();
+    assert.match(app.content(), /Course not found/);
+    assert.ok(!app.allNodes().some(node => /^(Add |Read reviews for )/.test(node.props.accessibilityLabel)));
+    assert.equal(app.joins.length, 0);
+    assert.equal(app.navigation.length, 0);
+  });
+  await test('My Courses scopes a miss to the student’s courses and clearing restores them', async () => {
+    const app = harness('index', { memberships: [course()] }); await app.settle();
+    app.query('ZZXY 223W');
+    assert.match(app.content(), /Course not found in your current courses/);
+    app.press('Clear course search');
+    assert.match(app.content(), /CMPT 120/);
+    assert.doesNotMatch(app.content(), /Course not found/);
   });
   await test('directory paginates distinct course codes and retains earlier results on retry', async () => {
     const app = harness('directory'); await app.settle(); app.advance();
@@ -238,6 +268,16 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     const oldRow = app.reviewCard(); const oldAdd = app.button('Add CMPT 120').props.onPress;
     app.query('Math'); oldRow.props.onPress(); oldAdd(); await app.settle();
     assert.equal(app.joins.length, 0); assert.equal(app.navigation.length, 0); assert.equal(app.allNodes().filter(node => node.props.accessibilityLabel?.startsWith('Add CMPT')).length, 0);
+  });
+  await test('a term break selects the nearest upcoming semester and labels new offerings dynamically', async () => {
+    const summer = { id: 'summer', displayName: 'Summer 2028', year: 2028, season: 'summer', status: 'upcoming' };
+    const later = { ...fall, id: 'later', displayName: 'Fall 2028', year: 2028, status: 'upcoming' };
+    const app = await ready({ terms: [later, summer, { ...spring, status: 'past' }] });
+    assert.equal(app.searches[0].args[0].id, summer.id);
+    assert.match(app.content(), /Summer 2028 undergraduate courses with 3\+ units/);
+    app.press('Fall 2028'); app.advance();
+    assert.equal(app.searches[1].args[0].id, later.id);
+    assert.match(app.content(), /Fall 2028 undergraduate courses with 3\+ units/);
   });
   await test('term switch clears previous cards, labels Spring coverage and rejects stale responses', async () => {
     const app = await ready(); app.searches[0].resolve(page([course()])); await app.settle();

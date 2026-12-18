@@ -50,40 +50,60 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 
 ## 🚧 Remaining before launch
 
-- **Preview rollout.** Complete the [manual phone tests](#manual-phone-tests) with Android Preview v12 and its matching Preview backend. [Preview release workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) · [Release guide](docs/preview-deployment.md)
+- **Android Preview v15.** Complete the [remaining phone tests](#manual-phone-tests), including [student course search](#student-course-search), [leaderboard privacy](#leaderboard), [admin profile reviews](#admin-profile-reviews) and [catalog administration](#course-catalog). See the [Preview workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) and [release guide](docs/preview-deployment.md).
 - **Privacy and production readiness.** Retention holds and cleanup passed local tests, including preserving held evidence after account deletion. Deploy the schedules and deferred migrations, verify a hosted backup restore, configure the production sign-in providers and SFU verification mail delivery, and publish the operator name, privacy mailbox and final policies.
 - **Phases 16–17 · Store submission and operations (planned).** Finish production credentials and internal testing, submit the store listings and privacy disclosures, and set up crash monitoring, support and rollback procedures.
 
 ## Manual phone tests
 
-### Android Preview v12
+### Android Preview v15
 
-Install **Clu-Preview-v12.apk** (version code 12) over the existing local v11 build. Android should offer **Update**. If Android reports an incompatible signature, stop and record the installed version before uninstalling anything. The older tester emulator below runs a different build.
+Use **Clu-Preview-v15.apk** (version code **15**). For P1, note your session and points on v14 before choosing **Update**. If Android reports a signature mismatch, stop and record the installed version before uninstalling anything. The Windows tester below uses a much older build.
 
-Start with the [leaderboard checks](#leaderboard-on-android-preview-v12) after launch. Keep the [SFU mailbox checks](#follow-up-checks-after-the-client-and-backend-update) separate so an unverified account remains available for the privacy tests.
+The local v15 APK’s SHA-256 is `4dc130a4ae458ce284c373e12d2583a9b1309b713547bbda07218da69d00ff2b`.
 
-Use Preview test accounts only. Record the phone model, Android version, build number and result for each check. Keep emails, verification codes, reset links and student information out of public reports.
+**Already verified on December 18, 2026.** The signed APK upgraded v14 in place on an Android 15 Pixel 7 emulator. Two cold starts showed email, Google and Discord sign-in. Preview’s review lookup rejected unlisted codes and still recognized current and archived courses. Physical phone results and actual sign-ins remain open.
 
-**Start with two students in the same course.** A is SFU-verified, shares their profile, has a major and posts a request. B has confirmed a personal email but has not verified an SFU address. Use a fresh B with A’s invite for the reward checks. Do the restricted-profile checks before starting a conversation or verifying B.
+Use only test accounts and mailboxes you control. Record the check ID, phone model, Android version, build and result. Keep email addresses, codes, reset links, profile photos and other personal details out of public reports.
 
-### On one Android phone
+| Test account | Starting state |
+| --- | --- |
+| A | SFU-verified, sharing a profile with a major, in a current course, has posted a request and can share an invite. |
+| B | Fresh personal-email account using A’s invite. Confirm the sign-in email, join A’s course and leave SFU verification pending. |
+| C | Another SFU-verified student who shares their profile. Use a second device for the live privacy checks. |
 
-- [ ] **Update and launch.** Install v12 over v11. Open Clu without a development server. Force-close and reopen it. Check that the existing session and points history survive, navigation works and the tab mascots animate.
-- [ ] **M6 · Sign-in and setup.** Try signing in before confirming a fresh email. Check that Clu offers verification recovery and the normal sign-in screen has no permanent verification shortcut. On profile setup, confirm clear space between **Continue** and **Delete account** without tapping Delete.
-- [ ] **Email confirmation.** Open the latest confirmation email on the phone. The page should identify Clu and direct you back to sign in. Finish onboarding and confirm that an ordinary email alone grants no welcome points.
-- [ ] **Google and Discord.** Cancel each provider once and retry. The phone browser should return to Clu. With the same confirmed email as an existing account, check that the same profile, balance and messages appear. An unfamiliar provider account should reach onboarding. Check that email sign-in still works.
-- [ ] **Restricted class list.** As B, check **Profile** says **SFU email not verified**. In **Courses → Classmates**, cards say **Classmate** and offer no **View Profile**, **Message**, **Block** or **Report student**. Check that B can read reviews but cannot publish one.
-- [ ] **Restricted profile link.** Open a saved link to A’s student profile as B. Expect **Check SFU verification** and **Go Back**, with no block or report actions. On a verified test account with a hidden profile, check the same safety restrictions and that **Go Back** fits the other buttons.
-- [ ] **Request chat before verification.** As B, message A from **Requests** before making an offer. Leave an unsent draft and tap A’s avatar or name in the chat header. Expect **Request contact** without private details or social links. Return and check the draft is intact.
-- [ ] **Inbox navigation.** Reopen Clu. In **Messages**, tap A’s initials to open the contact view. Tap the rest of the row to open the conversation.
-- [ ] **Conversation safety.** Use the chat shield to block A. Neither the chat nor inbox should open A’s profile while blocked. Unblock A under **Profile → Blocked students**.
-- [ ] **SFU mailbox and rewards.** Use an unused SFU test mailbox you control to verify B. Check the badge, B’s single +100 and eligible A’s single +50 in points history. Reopen both accounts and verify neither reward repeats. Repeat the invite path with a fresh social sign-up if available.
-- [ ] **Full profiles and badges.** With both accounts verified and sharing, check the badges on **Profile** and the class list. Send a classmate message. Tap the picture in the chat and in the inbox. The full profile should open with **Block** and **Report student**. Don’t submit a report.
-- [ ] **Anonymous reviews.** As the other student, read a new review and an older one. Expect **Anonymous student · Computing Science** or the author’s current major, without a name or photo. An author without a major should show just **Anonymous student**.
+Run [sign-in](#install-and-sign-in) and [course search](#student-course-search) first. Finish [restricted access](#before-verifying-b) and [leaderboard privacy](#leaderboard) before verifying B. The [SFU mailbox](#sfu-verification-and-rewards) and [password reset](#email-recovery-on-the-phone) checks can wait for email access. Use separate staff and student fixtures for [admin reviews](#admin-profile-reviews) and [catalog changes](#course-catalog).
 
-### Leaderboard on Android Preview v12
+### Install and sign in
 
-Use **Requests → Leaderboard** on the local v12 APK. The [leaderboard migration](supabase/migrations/20261216015244_points_leaderboard.sql) must be on Preview before testing. Follow the [database guard instructions](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database) for hosted changes. Use two devices if possible. Start with A and B above, then use a verified student C who shares their profile. Check the cards of students in the top 50 and refresh after each change.
+- [ ] **P1 · Update and launch.** On v14, note the signed-in account and points history. Update to v15, open Clu without a development server, force-close it and reopen. Check the session, balance and history survive. Switch tabs and check navigation and mascot animations.
+- [ ] **M6 · Sign-in and setup.** Try signing in before confirming a fresh email. Check Clu offers verification recovery and ordinary sign-in has no permanent verification shortcut. After confirmation, check the space between **Continue** and **Delete account** on profile setup. Leave the account intact.
+- [ ] **P2 · Email confirmation.** Open the latest confirmation email on the phone. The page should identify Clu and direct you back to sign in. Finish onboarding with a personal email and confirm the balance starts at zero.
+- [ ] **P3 · Google and Discord.** Cancel each provider once, retry and confirm the browser returns to Clu. With the same confirmed email as an existing account, check the same profile, balance and messages appear. A new provider account should reach onboarding. Check email sign-in still works.
+- [ ] **P4 · Invite isolation.** Leave one social sign-up incomplete, then start another with a different invite. Restart Clu during the handoff. Only the latest invite should reach its own setup screen. Check that an older callback cannot claim it. See also the separate [two-tab browser test](docs/social-sign-in.md).
+
+### Student course search
+
+Use A for these checks. Preview has the [catalog-only review migration](supabase/migrations/20261218191747_require_catalog_course_for_reviews.sql). These checks do not require a catalog refresh.
+
+- [ ] **C5 · Missing courses.** Search for `ZZXY 223W` and `zzxy223w` in **Courses → Add a Course** and **Browse course reviews**. Try an unmatched title too. Expect **Course not found** with no option to add, open or review the missing course. Switch quickly from a real code to a miss and confirm late results do not reappear.
+- [ ] **C6 · My courses.** In **Search your courses**, repeat the miss under **Current Term**, **Upcoming** and **Previous Terms**. The message should refer to that list. Clear the search and check your original courses return.
+- [ ] **C7 · Listed courses.** Find an active course by code and part of its title. Check the term, campus and units in the confirmation. Cancel once, then add it and check it appears only once. In reviews, open `CMPT 120` and a listed historical course. Check that reading reviews never enrolls you.
+- [ ] **C8 · Direct link.** While signed in, open [a direct link to an unlisted course](https://clu--pilot.expo.app/courses/reviews?code=ZZXY%20223W) on the phone. Expect **Course not found** and no review editor. Confirm the code still has no directory entry.
+- [ ] **C9 · Connection failure.** With the search screen open, go offline and enter another query. Expect a loading error instead of a missing course. Reconnect and use **Retry course search** in Add or **Try again** in reviews. Confirm only the latest query appears.
+
+### Before verifying B
+
+- [ ] **B1 · Restricted class list.** B’s profile says **SFU email not verified**. In **Courses → Classmates**, cards say **Classmate** and offer no **View Profile**, **Message**, **Block** or **Report student**. B can read reviews but cannot publish one.
+- [ ] **B2 · Restricted profile link.** Open A’s saved student profile link as B. Expect **Check SFU verification** and **Go Back**, with no block or report actions. Repeat as a verified student with a hidden profile. Check the hidden-profile notice and that **Go Back** matches the other buttons’ width.
+- [ ] **B3 · Inbox actions.** On an unverified account with an empty classmate thread, tap the avatar. The conversation should open without a profile option. Do this before using the same contact for a request.
+- [ ] **B4 · Request chat.** Before making an offer, message A from **Requests** as B. Leave an unsent draft. Tap A’s avatar or name in the chat header. Expect **Request contact** without private details or social links. Go back and check the draft is intact.
+- [ ] **B5 · Inbox navigation.** Reopen Clu. In **Messages**, tap A’s initials to open the limited contact view. Tap the rest of the row to open the conversation.
+- [ ] **B6 · Conversation safety.** Use the chat shield to block A. Neither the chat nor inbox should open A’s profile while blocked. Unblock A under **Profile → Blocked students**.
+
+### Leaderboard
+
+Open **Requests → Leaderboard** with A in the top 50. Refresh after each change. B is still unverified. C is verified and sharing. Test C’s visible-profile cases before hiding C’s profile.
 
 | A’s leaderboard choice | A’s profile | What B sees before verification | What C sees |
 | --- | --- | --- | --- |
@@ -91,42 +111,64 @@ Use **Requests → Leaderboard** on the local v12 APK. The [leaderboard migratio
 | Show my name | Hidden | Name, major and points | Name, major and points |
 | Show my name | Visible | Name, major and points | A tappable card with A’s profile and **Message** |
 
-- [ ] **Rankings.** Compare your points with **Profile → Your points**, including reserved points. Check the order from highest to lowest, with at most 50 students. If ranked, tap **Your rank**. Check the raccoon and background animation, then enable reduced motion and reopen.
-- [ ] **Privacy.** Check every row above, including both profile settings for a private card. A new card should start anonymous. Restricted cards have no photo, badge, profile link or chat action. Hide C’s profile when the cooldown allows and confirm C now sees the same limited cards as B.
-- [ ] **Profile and chat.** As a verified student sharing your profile, tap another fully visible card. Check name, major, points, year, interests and any verified badge. Send a test message, reopen the card and confirm it opens the same thread. Your own card should never offer **Message**.
-- [ ] **Sender verification.** As C, start a new leaderboard chat with an opted-in unverified student who shares their profile and has no request chat with C. Check that they can read it but cannot reply before verifying. Confirm B can still message A about a request.
-- [ ] **Separate settings.** Change leaderboard privacy in both directions. Reopen Clu and check that profile sharing and its four-hour deadline stayed unchanged. Change profile visibility when eligible and check that the saved leaderboard choice persists.
-- [ ] **Stale access.** Open A’s shared card as C. Make A anonymous before C taps **Message**. Check the board refreshes and no chat opens, even with an existing thread. Repeat with the list still open and tap the old card. Check that blocking either way also hides A’s identity from C and disables contact from the board. Undo the test block.
-- [ ] **Device changes.** Save an unchanged private choice and confirm it stays private. Reopen Privacy, then select **Show my name** for the same account on another device. On the first device, tap **Save preference** without changing anything. Expect a refresh prompt. Tap **Try again** and check the new setting before restoring privacy. Switch accounts and confirm the previous rank, photo and open profile have cleared.
-- [ ] **Interrupted save.** On a test account, choose **Show my name**, tap **Save preference** and immediately switch away from Clu. Return and open **Privacy** as soon as it’s available. Check that the saved choice matches what another student sees. Repeat with **Keep my identity private**.
+- [ ] **L1 · Rankings.** Compare your points with **Profile → Your points**, including reserved points. Check the order from highest to lowest, with at most 50 students. If ranked, tap **Your rank**. Check the raccoon and background animation, then enable reduced motion and reopen. The board should stay usable without looping animation.
+- [ ] **L2 · Privacy.** Check every row above, including both profile settings for a private card. A new card should start anonymous. Restricted cards have no photo, badge, profile link or chat action.
+- [ ] **L3 · Profile and chat.** As a verified student sharing your profile, tap another fully visible card. Check name, major, points, year, interests and any verified badge. Send a test message, reopen the card and confirm it opens the same thread. Your own card should never offer **Message**.
+- [ ] **L4 · Sender verification.** As C, start a new leaderboard chat with an opted-in unverified student who shares their profile and has no request chat with C. Check that they can read it but cannot reply before verifying. Confirm B can still message A about a request.
+- [ ] **L5 · Separate settings.** Change leaderboard privacy in both directions. Reopen Clu and check that profile sharing and its four-hour deadline stayed unchanged. Change profile visibility when eligible and check that the saved leaderboard choice persists.
+- [ ] **L6 · Stale access.** Open A’s shared card as C. Make A anonymous before C taps **Message**. Check the board refreshes and no chat opens, even with an existing thread. Repeat with the list still open and tap the old card. Check that blocking either way also hides A’s identity from C and disables contact from the board. Undo the test block.
+- [ ] **L7 · Device changes.** Save an unchanged private choice and confirm it stays private. Reopen Privacy, then select **Show my name** for the same account on another device. On the first device, tap **Save preference** without changing anything. Expect a refresh prompt. Tap **Try again** and check the new setting before restoring privacy. Switch accounts and confirm the previous rank, photo and open profile have cleared.
+- [ ] **L8 · Interrupted save.** On a test account, choose **Show my name**, tap **Save preference** and immediately switch away from Clu. Return and open **Privacy** as soon as it’s available. Check that the saved choice matches what another student sees. Repeat with **Keep my identity private**.
+- [ ] **L9 · Hidden viewer.** Once C’s cooldown allows it, hide C’s profile. C should now see the same limited cards as B. Restore sharing after the test and confirm the four-hour timer starts.
 
-### Follow-up checks after the client and backend update
+### SFU verification and rewards
 
-- [ ] **Mailbox privacy.** With an unverified test login, request a code for an SFU mailbox you control that is already linked to another test account. Expect the same inbox prompt as for a fresh address. Only the correct code should show the in-use message. Confirm the login remains unverified and no points are granted.
-- [ ] **Inbox recovery.** On an unverified test account use your own SFU test mailbox. Request a code twice, waiting over a minute between requests. Wait another minute, then request again. At the prompt, paste the **Inbox key** from a recent email. Check that you still need the new 10-character code. Never share either value. Run this separately from the reward test so the account starts unverified.
-- [ ] **Invite isolation.** Start a social sign-up, cancel, then retry with a different invite. Only the latest invite should reach setup. Also run the [two-tab browser test](docs/social-sign-in.md).
-- [ ] **Inbox actions.** For an unverified account with an empty classmate thread, tapping the avatar should open the conversation without offering a profile. A request introduction should still open the limited contact view.
-- [ ] **Reciprocal safety.** With two sharing, verified test accounts that have never interacted, block one from the other. On the receiving account open the saved profile link. The profile should stay hidden. Check that a failed lookup can be retried, that reporting is available without submitting a report, and that a block back survives the first student unblocking.
-- [ ] **Sharing across devices.** Leave an older edit screen open on another device. Hide a previously visible profile with no active hold. Save a name edit on the other device. The profile should stay hidden. On the updated client opt into sharing, save and confirm that the four-hour deadline survives reopening the app.
+Use separate unverified logins for S1 and S2 so B can finish the invite test. Use only SFU mailboxes you control. If a mailbox receives nothing, leave that check open.
+
+- [ ] **S1 · Mailbox privacy.** With an unverified test login, request a code for an SFU mailbox you control that is already linked to another test account. Expect the same inbox prompt as for a fresh address. Only the correct code should show the in-use message. Confirm the login remains unverified and no points are granted.
+- [ ] **S2 · Inbox recovery.** On an unverified test account use your own SFU test mailbox. Request a code twice, waiting over a minute between requests. Wait another minute, then request again. At the prompt, paste the 32-character **Inbox key** from an email sent to that address within the last hour. Check that you still need the new 10-character code. Never share either value.
+- [ ] **S3 · SFU mailbox and rewards.** Use an unused SFU test mailbox you control to verify B. Check the badge, B’s single +100 and eligible A’s single +50 in points history. Reopen both accounts and verify neither reward repeats. Repeat with a fresh social sign-up and another unused SFU mailbox if available. Check no reward is credited before verification.
+- [ ] **S4 · Full profiles and badges.** With both accounts verified and sharing, check the badges on **Profile** and the class list. Send a classmate message. Tap the picture in the chat and in the inbox. The full profile should open with **Block** and **Report student**. Don’t submit a report.
+- [ ] **S5 · Anonymous reviews.** As the other student, read a new review and an older one. Expect **Anonymous student · Computing Science** or the author’s current major, without a name or photo. An author without a major should show just **Anonymous student**.
 
 ### Email recovery on the phone
 
 Use an account whose **sign-in email** is an SFU address. An SFU address added only for student verification is a different case.
 
-- [ ] **SFU delivery and reset.** Choose **Forgot password?**, check delivery to the SFU mailbox, open the [Preview recovery page](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) from the email, use the newest code and set a password. Return to Clu and sign in.
-- [ ] **Expired or reused code.** Re-enter the same email and used code. Check for an invalid, expired or already-used warning and directions to request another code. The password fields must stay hidden.
-- [ ] **Legacy link, if available.** Open a previously used or expired reset link from before the switch to codes. Tap **Continue to password reset** if prompted. Expect a clear warning and no usable password form.
+- [ ] **R1 · SFU delivery and reset.** Choose **Forgot password?**, check delivery to the SFU mailbox, open the [Preview recovery page](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) from the email, use the newest code and set a password. If the page says **Password saved**, use **Retry sign-out**. Once it says **Password updated**, return to Clu and sign in with the new password.
+- [ ] **R2 · Expired or reused code.** Re-enter the same email and used code. Check for an invalid, expired or already-used warning and directions to request another code. The password fields must stay hidden.
+- [ ] **R3 · Legacy link, if available.** Open a previously used or expired reset link from before the switch to codes. Tap **Continue to password reset** if prompted. Expect a clear warning and no usable password form.
 
-### With an admin or additional devices
+### Safety and additional devices
 
-- [ ] **19 · Overturn a warning.** Have an existing Preview admin overturn a warning that triggered a test student’s automatic suspension. The warning count should decrease and access should return unless an independent suspension applies. Check that points stay unchanged.
+- [ ] **T1 · Reciprocal safety.** With two sharing, verified test accounts that have never interacted, block one from the other. On the receiving account open the saved profile link. The profile should stay hidden. Check that a failed lookup can be retried, that reporting is available without submitting a report, and that a block back survives the first student unblocking.
+- [ ] **T2 · Sharing across devices.** Leave an older edit screen open on another device. Hide a previously visible profile with no active hold. Save a name edit on the other device. The profile should stay hidden. Opt into sharing on v15. Reopen Clu and confirm hiding is blocked until the same four-hour deadline.
 - [ ] **D1 · Android TalkBack.** Navigate sign-in, classmates, messages and a request. Check that buttons and verification status are announced clearly and Back restores focus.
 - [ ] **D2 · Notification pilot.** Use distinct accounts on multiple devices. With the recipient in the background, send a DM and respond to an offer. Check delivery and tap targets. Disable the relevant preference, then sign out and switch accounts. Confirm the old account’s notifications stop.
 - [ ] **D3 · Multiple admins.** With existing authorized test staff, try concurrent report and appeal decisions on disposable cases. Check that only one final decision sticks, role changes take effect and private evidence stays restricted. Do not grant extra roles for this test.
 
+### Admin profile reviews
+
+Use **Profile → Admin tools → Student profiles** with existing authorized staff and disposable student accounts. Use separate accounts for the automatic and direct suspension checks. See the [admin profile guide](docs/admin-profile-reviews.md) and [Preview migration](supabase/migrations/20261218163924_admin_student_profiles.sql).
+
+- [ ] **A1 · Access.** Confirm an admin can open the directory. Check that students and moderators have no entry and cannot open the directory or action screen from a saved link.
+- [ ] **A2 · Privacy.** Search by part of a hidden student’s display name. Check their current photo, major, year, campus, interests, verification status and shared links. Confirm private links, sign-in email, messages, staff and deleted accounts stay out. Switch accounts and check that no profile data carries over.
+- [ ] **A3 · Warning.** Edit the student’s profile from another device after the admin opens it. A stale action should require a refresh. Match the short account ID, enter a reason of at least 10 characters, then choose **Review action → Keep editing**. Check no notice was sent. Confirm once and check that the same decision appears once in the bell inbox and in **Account decisions & appeals**, with the exact reason.
+- [ ] **A4 · Direct suspension.** Confirm a seven-day suspension with a reason for a disposable account with a visible profile. Reopen as that student. Check ordinary access is blocked, the reason and end date appear and an appeal can be submitted. Check the student disappears from a refreshed roster. Overturn the suspension and confirm access and the previous visibility return.
+- [ ] **19 · Overturn a warning.** Use a test account automatically suspended by a third warning. Appeal the warning. In **Review appeals**, have an admin overturn it. Check the count falls from three to two with one **Warning overturned** notice. Access should return unless a separate suspension applies. Points must stay unchanged.
+
+### Course catalog
+
+Open **Profile → Admin tools → Course catalog**. Preview has the [catalog migration](supabase/migrations/20261218174148_admin_course_catalog.sql) and a configured worker. Use a disposable environment with its own worker for C2–C4. Leave real pending imports untouched. See the [operator guide](docs/admin-course-catalog.md) and [student searches C5–C9](#student-course-search).
+
+- [ ] **C1 · Access and worker.** Confirm an admin can open the catalog and **Last worker check** advances on refresh. A student and moderator should have no menu entry or access through a direct link to `/moderation/catalog`.
+- [ ] **C2 · Semester.** Check **Weekly refresh** starts off. Try reversed dates, an overlap and a duplicate semester. All should fail. Save an announced semester with official dates, change the refresh setting and reopen to check that both persist.
+- [ ] **C3 · Review and discard.** Choose **Fetch from SFU**, leave Clu and return. Refresh the status. Compare counts and pages of added, changed and missing offerings. If a fetch fails, try **Retry fetch**. Discard a test fetch. Check course details, enrolments and reviews stay unchanged.
+- [ ] **C4 · Publish.** Review a fresh test fetch. If it has gaps, check **Confirm approval** stays disabled until the gaps are acknowledged. Confirm once. Reopen **Courses → Add a Course** as a student and check term, campus, units and title. Verify prior enrolments, reviews and courses missing from the fetch remain accessible.
+
 ### Already recorded
 
-The earlier phone checklist has **32 of 33** passes and the UI and policy checklist has **13 of 14**. **19** and **M6** remain open. **33 · Restore points once** passed on December 13, 2026. The balance returned once without a second welcome grant. The v12 checks above are separate from those historical totals.
+Earlier checklists have **32 of 33** phone checks and **13 of 14** UI and policy checks passed. The two remaining checks, **19** and **M6**, appear above. **33 · Restore points once** passed on December 13, 2026. The balance returned once without a second welcome grant. Track v15 results separately from those totals.
 
 Group conversations and creator-made quests remain deferred.
 

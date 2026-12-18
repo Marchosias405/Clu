@@ -1,0 +1,380 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+} from 'react-native';
+import ModerationRegion from '../../components/ModerationRegion';
+import {
+  ModerationButton as Button, ModerationFrame, ModerationGate, moderationStyles as styles, triageLabel,
+} from '../../components/ModerationShell';
+import { useAuth } from '../../context/AuthContext';
+import {
+  approvalDeadline, catalogAction, fetching, hasGaps, PAGE_SIZE, PREVIEW_KINDS, previewCatalog, SEASONS, semesterIssue,
+} from '../../lib/adminCatalog';
+import type {
+  CatalogAction, CatalogDashboard, CatalogJob, CatalogTerm, Offering, PreviewKind, PreviewRow, Semester, University,
+} from '../../lib/adminCatalog';
+import { moderationAccessLost, moderationCode } from '../../lib/moderation';
+
+export default function CourseCatalogScreen() {
+  const { user } = useAuth();
+  if (!user) return null;
+  return <ModerationFrame title="Course catalog">
+    <ModerationGate key={user.id} userId={user.id} adminOnly>
+      {invalidate => <Catalog userId={user.id} invalidate={invalidate} />}
+    </ModerationGate>
+  </ModerationFrame>;
+}
+
+type Access = { userId: string; invalidate(): void };
+type Actions = { busy: boolean; run(action: CatalogAction): void };
+const timestamp = (value: string | number) => new Date(value).toLocaleString(undefined, {
+  year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+});
+const day = (value: string) => new Date(value).toLocaleDateString(undefined, {
+  month: 'short', day: 'numeric', timeZone: 'UTC',
+});
+const jobLabels = {
+  queued: 'Queued', running: 'Fetching courses', ready: 'Ready for review',
+  failed: 'Fetch failed', approved: 'Approved', discarded: 'Discarded',
+};
+
+function Catalog({ userId, invalidate }: Access) {
+  const scroll = useRef<ScrollView>(null);
+  const request = useRef({ ticket: 0, saving: false });
+  const [data, setData] = useState<CatalogDashboard | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [selected, setSelected] = useState('');
+  const [page, setPage] = useState('list');
+  const [past, setPast] = useState(false);
+  const top = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
+  const open = useCallback((next: string) => {
+    if (!request.current.saving) ++request.current.ticket;
+    setPage(next); top();
+  }, [top]);
+
+  const run = useCallback(async (action: CatalogAction, poll = false) => {
+    // An explicit action supersedes a poll. Never replay a write on timeout.
+    const state = request.current;
+    if (state.saving) return;
+    const ticket = ++state.ticket;
+    if (!poll) { state.saving = true; setBusy(true); setFormError(''); }
+    try {
+      const next = await catalogAction(userId, action);
+      if (ticket !== state.ticket) return;
+      setData(next);
+      setError('');
+      if (action.type !== 'dashboard' && action.type !== 'set_refresh') open('list');
+    } catch (cause) {
+      if (ticket !== state.ticket) return;
+      if (moderationAccessLost(cause)) { invalidate(); return; }
+      const code = moderationCode(cause);
+      if (code === '22023' && action.type === 'add_term') {
+        setFormError('Check that these dates are valid and do not overlap another semester.');
+        return;
+      }
+      setError(code === '40001' ? 'This fetch changed. Reload to check its latest status.'
+        : code === '22023' ? 'Check the semester dates and fetch status, then try again.'
+        : action.type === 'dashboard' ? 'Couldn’t load the catalog. Check your connection.'
+        : 'Couldn’t confirm the change. Reload to check whether it was saved.');
+      top();
+    } finally {
+      if (!poll && ticket === state.ticket) { state.saving = false; setBusy(false); }
+    }
+  }, [userId, invalidate, open, top]);
+
+  useEffect(() => {
+    const state = request.current;
+    void run({ type: 'dashboard' });
+    return () => { ++state.ticket; state.saving = false; };
+  }, [run]);
+  const waiting = page === 'list' && !error && data?.terms.some(t => fetching(t.job));
+  useEffect(() => {
+    if (!waiting || busy) return;
+    const timer = setTimeout(() => { void run({ type: 'dashboard' }, true); }, 10000);
+    return () => clearTimeout(timer);
+  }, [waiting, busy, data, run]);
+
+  const reload = () => { open('list'); void run({ type: 'dashboard' }); };
+  if (error || !data) return <View style={styles.center}>
+    {error ? <>
+      <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>
+      <Button title="Reload catalog" disabled={busy} onPress={reload} />
+    </> : <ActivityIndicator color="#9B1C31" accessibilityLabel="Loading course catalog" />}
+  </View>;
+
+  const school = data.universities.find(s => s.code === selected) ?? data.universities[0];
+  if (!school) return <View style={styles.center}>
+    <Text style={styles.body}>No university sources are configured.</Text>
+    <Button title="Reload catalog" disabled={busy} onPress={reload} />
+  </View>;
+  const terms = data.terms.filter(t => t.university === school.code);
+  const review = terms.find(t => t.job?.id === page && t.job.status === 'ready' && t.status !== 'past');
+  const active = terms.filter(t => t.status !== 'past').sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+  const history = terms.filter(t => t.status === 'past').sort((a, b) => b.starts_on.localeCompare(a.starts_on));
+  const adding = page === 'add';
+
+  return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ScrollView ref={scroll} nativeID="clu-mod-scroll-catalog" contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      {review?.job ? <Review key={review.job.id} term={review} job={review.job} userId={userId} invalidate={invalidate}
+        busy={busy} run={run} close={reload} top={top} /> : <>
+        <ModerationRegion area="context">
+          <Text style={local.eyebrow}>UNIVERSITY</Text>
+          {data.universities.length === 1 ? <Text style={styles.subheading}>{school.name}</Text>
+            : data.universities.map(s => <Button key={s.code} title={s.name} disabled={busy}
+              primary={school.code === s.code} onPress={() => { setSelected(s.code); setPast(false); setFormError(''); }} />)}
+          <Text style={styles.small}>Semesters start and end on {school.timezone.split('/').pop()?.replace(/_/g, ' ')} time.</Text>
+          {adding ? <Text style={styles.body}>Use the official dates, including final exams. Students can see the semester once you save it. Fetch and approve courses separately.</Text> : <>
+            <Button title="Add semester" primary disabled={busy} onPress={() => open('add')} />
+            <Text style={styles.small} accessibilityLiveRegion="polite">
+              {data.last_worker_at ? 'Last worker check · ' + timestamp(data.last_worker_at) : 'No worker check-in yet.'}
+            </Text>
+            <Button title={busy ? 'Updating…' : 'Refresh status'} disabled={busy} onPress={reload} />
+          </>}
+        </ModerationRegion>
+        {adding ? <SemesterForm key={school.code} school={school} terms={terms} run={run} busy={busy} close={reload} error={formError} />
+          : <ModerationRegion area="records">
+            <Text accessibilityRole="header" style={styles.heading}>Semesters</Text>
+            {!active.length && <Text style={styles.body}>Add a current or upcoming semester to fetch courses.</Text>}
+            {active.map(term => <SemesterCard key={term.university + term.code + term.job?.id + term.job?.status}
+              term={term} run={run} busy={busy} open={open} />)}
+            {!!history.length && <Button title={(past ? 'Hide' : 'Show') + ' past semesters (' + history.length + ')'}
+              onPress={() => setPast(value => !value)} />}
+            {past && history.map(term => <SemesterCard key={term.code} term={term} run={run} busy={busy} open={open} />)}
+          </ModerationRegion>}
+      </>}
+    </ScrollView>
+  </KeyboardAvoidingView>;
+}
+
+function Weekly({ label, value, disabled, change, detail }: {
+  label: string; value: boolean; disabled: boolean; change(value: boolean): void; detail?: string;
+}) {
+  return <View style={local.between}>
+    <View style={local.flex}>
+      <Text style={local.label}>Weekly refresh</Text>
+      <Text style={styles.small}>{detail || 'Fetch automatically for admin review.'}</Text>
+    </View>
+    <Switch accessibilityLabel={label} disabled={disabled} value={value} onValueChange={change}
+      trackColor={{ true: '#9B1C31', false: '#D7CFCE' }} thumbColor="#FFFFFF"
+      {...(Platform.OS === 'web' ? { activeThumbColor: '#FFFFFF' } : {})} />
+  </View>;
+}
+
+function SemesterCard({ term, busy, run, open }: Actions & { term: CatalogTerm; open(id: string): void }) {
+  const [discard, setDiscard] = useState(false);
+  const job = term.job;
+  const ready = job?.status === 'ready';
+  const past = term.status === 'past';
+  const pending = fetching(job);
+  const source = term.university.toUpperCase();
+  return <View testID={'catalog-term-' + term.university + '-' + term.code} style={[styles.card, local.paper]}>
+    <View style={local.between}>
+      <Text accessibilityRole="header" style={styles.subheading}>{term.display_name}</Text>
+      <Text style={[local.badge, term.status === 'current' && local.current]}>{triageLabel(term.status)}</Text>
+    </View>
+    <Text style={styles.body}>{day(term.starts_on)} – {day(term.ends_on)} · {term.offering_count.toLocaleString()} {term.offering_count === 1 ? 'offering' : 'offerings'}</Text>
+    {!past && <Weekly label={'Weekly refresh for ' + term.display_name} value={term.refresh_enabled} disabled={busy || discard}
+      change={enabled => run({ type: 'set_refresh', term, enabled })}
+      detail={term.refresh_enabled && term.next_refresh_at ? 'Next fetch · ' + timestamp(term.next_refresh_at) : undefined} />}
+    {job && <View style={local.summary}>
+      <View style={local.line}>
+        {pending && <ActivityIndicator color="#9B1C31" />}
+        <Text accessibilityLiveRegion="polite" style={job.status === 'failed' ? styles.error : local.label}>{jobLabels[job.status]}</Text>
+      </View>
+      <Text style={styles.small}>{job.origin === 'manual' ? 'Manual' : 'Weekly'} · {timestamp(job.finished_at ?? job.created_at)}</Text>
+      {!past && pending && <Text style={styles.small}>{job.status === 'queued' ? 'Waiting for the catalog worker. ' : ''}Status updates automatically.</Text>}
+      {!past && job.status === 'failed' && <Text style={styles.small}>The catalog is unchanged. Check the worker and retry the fetch.</Text>}
+      {(ready || job.status === 'approved') && <Text style={styles.small}>{job.counts.added} added · {job.counts.changed} changed · {job.counts.missing} missing · {job.counts.unchanged} unchanged</Text>}
+      {hasGaps(job) && <Text style={styles.error}>{job.source_errors} source errors · {job.quarantined} quarantined</Text>}
+    </View>}
+    {!past && (discard ? <View style={styles.notice}>
+      <Text style={styles.value}>Discard the fetch for {term.display_name}? The live catalog stays the same.</Text>
+      <View style={styles.row}>
+        <Button title="Confirm discard" primary disabled={busy} onPress={() => run({ type: 'discard', term })} />
+        <Button title="Cancel" disabled={busy} onPress={() => setDiscard(false)} />
+      </View>
+    </View> : <View style={styles.row}>
+      {ready && <Button title="Review changes" primary disabled={busy} onPress={() => open(job.id)} />}
+      {!pending && !ready && <Button primary title={job?.status === 'failed' ? 'Retry fetch' : 'Fetch from ' + source}
+        disabled={busy} onPress={() => run({ type: 'fetch', term })} />}
+      {(pending || ready) && <Button title="Discard" disabled={busy} onPress={() => setDiscard(true)} />}
+    </View>)}
+  </View>;
+}
+
+function SemesterForm({ school, terms, busy, run, close, error }: Actions & {
+  school: University; terms: CatalogTerm[]; close(): void; error: string;
+}) {
+  const [year, setYear] = useState('');
+  const [season, setSeason] = useState<Semester['season']>('spring');
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const [weekly, setWeekly] = useState(false);
+  const semester = { university: school.code, year: Number(year), season, starts_on: start, ends_on: end, refresh_enabled: weekly };
+  const issue = semesterIssue(semester, school, terms);
+  const field = (name: string, value: string, update: (next: string) => void, isYear = false) =>
+    <View style={local.field}>
+      <Text style={local.label}>{name}</Text>
+      <TextInput style={[styles.input, local.input]} accessibilityLabel={name} value={value} editable={!busy}
+        placeholder={isYear ? 'YYYY' : 'YYYY-MM-DD'} placeholderTextColor="#766C6C" keyboardType="number-pad"
+        maxLength={isYear ? 4 : 10} onChangeText={text => {
+          const digits = text.replace(/\D/g, '').slice(0, isYear ? 4 : 8);
+          update([digits.slice(0, 4), digits.slice(4, 6), digits.slice(6)].filter(Boolean).join('-'));
+        }} />
+    </View>;
+  return <ModerationRegion area="panel">
+    <Text accessibilityRole="header" style={styles.heading}>New semester</Text>
+    {field('Year', year, setYear, true)}
+    <Text style={local.label}>Season</Text>
+    <View style={styles.row}>{SEASONS.map(s => <Button key={s} title={triageLabel(s)}
+      primary={s === season} disabled={busy} onPress={() => setSeason(s)} />)}</View>
+    <View style={styles.row}>
+      {field('Start date', start, setStart)}
+      {field('End date', end, setEnd)}
+    </View>
+    <Weekly label="Weekly refresh for new semester" value={weekly} disabled={busy} change={setWeekly} />
+    {!!year && !!start && !!end && !!(issue || error) &&
+      <Text style={styles.error} accessibilityLiveRegion="polite">{issue || error}</Text>}
+    <View style={styles.row}>
+      <Button title="Save semester" primary disabled={busy || !!issue} onPress={() => run({ type: 'add_term', semester })} />
+      <Button title="Cancel" disabled={busy} onPress={close} />
+    </View>
+  </ModerationRegion>;
+}
+
+function Review({ userId, invalidate, term, job, run, busy, close, top }: Access & Actions & {
+  term: CatalogTerm; job: CatalogJob; close(): void; top(): void;
+}) {
+  const [{ kind, offset }, setPage] = useState({ kind: PREVIEW_KINDS.find(k => job.counts[k] > 0), offset: 0 });
+  const [rows, setRows] = useState<PreviewRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [confirm, setConfirm] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const expires = approvalDeadline(job);
+  const [expired, setExpired] = useState(() => expires <= Date.now());
+  const gaps = hasGaps(job);
+  const total = kind ? job.counts[kind] : 0;
+  useEffect(() => {
+    if (expired) return;
+    const timer = setTimeout(() => setExpired(true), Math.max(0, expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expired, expires]);
+
+  useEffect(() => {
+    if (!kind) return;
+    let active = true;
+    void previewCatalog(userId, job, kind, offset).then(result => {
+      if (active) setRows(result);
+    }).catch(cause => {
+      if (!active) return;
+      if (moderationAccessLost(cause)) invalidate();
+      else setFailed(true);
+    });
+    return () => { active = false; };
+  }, [userId, invalidate, job, kind, offset, attempt]);
+
+  function choose(next: PreviewKind, start = 0) {
+    setConfirm(false); setAcknowledged(false);
+    setFailed(false); setRows(null);
+    setPage({ kind: next, offset: start }); setAttempt(n => n + 1);
+    top();
+  }
+  const pager = kind && rows && total > PAGE_SIZE && <View style={styles.row}>
+    {offset > 0 && <Button title="Previous" disabled={busy} onPress={() => choose(kind, offset - PAGE_SIZE)} />}
+    {offset + PAGE_SIZE < total && <Button title="Next" disabled={busy} onPress={() => choose(kind, offset + PAGE_SIZE)} />}
+  </View>;
+  return <>
+    <ModerationRegion area="context">
+      <Button title="All semesters" disabled={busy} onPress={close} />
+      <Text accessibilityRole="header" style={styles.heading}>{term.display_name}</Text>
+      <Text style={styles.small}>{term.university.toUpperCase()} · {job.counts.unchanged} unchanged</Text>
+      {PREVIEW_KINDS.map(k =>
+        <Pressable key={k} accessibilityRole="button" accessibilityLabel={triageLabel(k) + ' offerings, ' + job.counts[k]}
+          accessibilityState={{ selected: k === kind, disabled: busy || !job.counts[k] }}
+          disabled={busy || !job.counts[k]} style={[styles.button, local.between, k === kind && styles.selected]}
+          onPress={() => choose(k)}>
+          <Text style={styles.buttonText}>{triageLabel(k)}</Text>
+          <Text style={local.label}>{job.counts[k].toLocaleString()}</Text>
+        </Pressable>)}
+      <Text style={styles.small}>Missing offerings stay in the catalog.</Text>
+      {gaps && <View style={styles.notice}>
+        <Text style={local.label}>Incomplete fetch</Text>
+        <Text style={styles.error}>{job.source_errors} source errors · {job.quarantined} quarantined</Text>
+        <Text style={styles.small}>Only validated offerings will be published.</Text>
+      </View>}
+      {expired ? <Text style={styles.error}>This preview expired. Return to All semesters and fetch again.</Text>
+        : confirm ? <View style={local.summary}>
+          <Text style={local.label}>Publish to {term.display_name}?</Text>
+          <Text style={styles.body}>Apply the entire fetch, including {job.counts.added} additions and {job.counts.changed} changes.</Text>
+          {gaps && <Pressable accessibilityRole="checkbox" accessibilityLabel="I accept the gaps in this fetch"
+            accessibilityState={{ checked: acknowledged, disabled: busy }}
+            disabled={busy} style={local.check} onPress={() => setAcknowledged(value => !value)}>
+            <Text style={styles.buttonText}>{acknowledged ? '☑' : '☐'} I accept the gaps in this fetch</Text>
+          </Pressable>}
+          <Button title="Confirm approval" primary disabled={busy || (gaps && !acknowledged)}
+            onPress={() => run({ type: 'approve', term, acknowledgeGaps: acknowledged })} />
+          <Button title="Keep reviewing" disabled={busy} onPress={() => { setConfirm(false); setAcknowledged(false); }} />
+        </View> : <>
+          <Text style={styles.small}>Approve by {timestamp(expires)}</Text>
+          <Button title="Approve changes" primary disabled={busy || (!!kind && !rows)} onPress={() => setConfirm(true)} />
+        </>}
+    </ModerationRegion>
+    <ModerationRegion area="panel">
+      <View style={local.between}>
+        <Text accessibilityRole="header" style={styles.subheading}>{kind ? triageLabel(kind) + ' offerings' : 'Preview'}</Text>
+        {rows && <Text style={styles.small}>{offset + 1}–{offset + rows.length} of {total}</Text>}
+      </View>
+      {!kind ? <Text style={styles.body}>No additions, changes or missing offerings in this fetch.</Text>
+        : failed ? <View style={styles.notice}>
+          <Text accessibilityLiveRegion="polite" style={styles.error}>Couldn’t load this preview. Retry or return to All semesters to check the latest status.</Text>
+          <Button title="Retry preview" onPress={() => choose(kind, offset)} />
+        </View> : !rows ? <ActivityIndicator color="#9B1C31" accessibilityLabel="Loading preview" />
+          : <>
+            {pager}
+            {rows.map(row => <View key={row.code + ':' + row.campus_slug} style={local.offering}>
+              <View style={local.between}>
+                <Text style={local.label}>{row.code}</Text>
+                <Text style={local.badge}>{row.campus_slug ? triageLabel(row.campus_slug) : 'Online'}</Text>
+              </View>
+              <View style={styles.row}>
+                {row.before && <Details label={row.after ? 'Before' : 'Retained'} item={row.before} />}
+                {row.after && <Details label={row.before ? 'After' : 'New'} item={row.after} />}
+              </View>
+            </View>)}
+            {pager}
+            {rows.length > 3 && <Button title="Back to summary" onPress={top} />}
+          </>}
+    </ModerationRegion>
+  </>;
+}
+
+function Details({ label, item }: { label: string; item: Offering }) {
+  return <View style={local.details}>
+    <Text style={local.eyebrow}>{label.toUpperCase()}</Text>
+    <Text style={styles.value}>{item.title}</Text>
+    <Text style={styles.small}>{item.units === null ? 'Units unknown' : item.units + ' units'} · {item.delivery_mode?.replace(/_/g, ' ') || 'Mode unknown'} · {item.status}</Text>
+    <Text style={styles.small}>{item.section_codes.length ? 'Sections · ' + item.section_codes.join(', ') : 'No sections listed'}</Text>
+  </View>;
+}
+
+const local = StyleSheet.create({
+  paper: { backgroundColor: '#FFFFFF' },
+  eyebrow: { color: '#9B1C31', fontSize: 12, fontWeight: '800', letterSpacing: 1.1 },
+  label: { color: '#2B2525', fontSize: 16, lineHeight: 22, fontWeight: '700' },
+  badge: { color: '#654B50', backgroundColor: '#F6EFF0', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5,
+    fontSize: 14, fontWeight: '700', overflow: 'hidden' },
+  current: { backgroundColor: '#E3F4EA', color: '#1F664C' },
+  flex: { flex: 1, gap: 3 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  between: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  summary: { backgroundColor: '#F8F6F5', padding: 14, borderRadius: 14, gap: 8 },
+  check: { justifyContent: 'center', minHeight: 48, paddingVertical: 6 },
+  field: { flexGrow: 1, flexBasis: 'auto', minWidth: 146, gap: 6 },
+  input: { minHeight: 48, textAlignVertical: 'center' },
+  offering: { borderTopWidth: 1, borderColor: '#E6DCDC', paddingTop: 16, gap: 10 },
+  details: { flexGrow: 1, flexBasis: 208, gap: 4 },
+});

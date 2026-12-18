@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+"use strict";
+
+// Server-side only. Both manual requests and scheduled checks use the same
+// leased queue. The worker may stage a review but never approve or apply it.
+const fs = require("node:fs/promises");
+const { Buffer } = require("node:buffer");
+const os = require("node:os");
+const path = require("node:path");
+const timers = require("node:timers/promises");
+const { collect } = require("./sfu-catalog.cjs");
+const { validateSnapshot } = require("./import-sfu-catalog.cjs");
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const HEARTBEAT_MS = 60_000;
+const JOB_TIMEOUT_MS = 2 * 60 * 60_000;
+const POLL_MS = 30_000;
+
+async function collectSfu({ term, output, signal, fetchImpl }) {
+  const snapshot = await collect({
+    term, output, signal, fetchImpl, refresh: true, quiet: true, maxRequests: 10_000,
+  });
+  // SFU sometimes lists unpublished sections. Stage the verified subset
+  // and gap counts for human review. Absence is never evidence of removal.
+  const { rows, complete, sourceErrors, quarantined } = validateSnapshot(snapshot, { term, allowSourceGaps: true });
+  return { rows, source_errors: complete ? 0 : Math.max(1, sourceErrors), quarantined };
+}
+
+// Add a trusted collector and its validation here for each new university.
+// The queue cannot supply module names, request URLs or collector settings.
+const adapters = new Map([["sfu", collectSfu]]);
+
+function workerRpc(env, fetchImpl) {
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key || /\s/.test(key)) throw new Error("Set SUPABASE_SERVICE_ROLE_KEY in the worker environment.");
+  const url = URL.canParse(env.SUPABASE_URL) ? new URL(env.SUPABASE_URL) : null;
+  const hosted = url?.protocol === "https:" && /^[a-z0-9-]+\.supabase\.co$/.test(url.hostname) && !url.port;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url?.hostname) &&
+    ["http:", "https:"].includes(url.protocol);
+  if ((!hosted && !local) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("SUPABASE_URL must be an HTTPS Supabase project origin or a loopback origin.");
+  }
+  const endpoint = `${url.origin}/rest/v1/rpc/catalog_worker`;
+  const headers = { "Content-Type": "application/json", apikey: key };
+  if (!key.startsWith("sb_secret_")) headers.Authorization = `Bearer ${key}`;
+  return async (action, payload = {}) => {
+    const body = JSON.stringify({ p_action: action, p_payload: payload });
+    if (Buffer.byteLength(body) > 16 * 1024 * 1024) throw new Error("Catalog payload exceeded the size limit.");
+    const response = await fetchImpl(endpoint, {
+      method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error("Catalog RPC failed.");
+    }
+    const result = await response.json();
+    if (action !== "claim" && result?.ok !== true) throw new Error("Catalog lease rejected.");
+    return result;
+  };
+}
+
+async function collectWithLease(job, lease, rpc, { fetchImpl, signal, tempRoot }) {
+  const adapter = adapters.get(job.university);
+  if (!adapter || !job.term || typeof job.term !== "object") throw new Error("Unsupported catalog job.");
+  const lost = new AbortController();
+  const active = AbortSignal.any([signal, lost.signal, AbortSignal.timeout(JOB_TIMEOUT_MS)]);
+  const output = await fs.mkdtemp(path.join(tempRoot, "clu-catalog-"));
+  let pending;
+  const timer = setInterval(() => {
+    if (active.aborted || pending) return;
+    pending = rpc("heartbeat", lease).catch(() => lost.abort()).finally(() => { pending = undefined; });
+  }, HEARTBEAT_MS);
+  let result;
+  try {
+    result = await adapter({ term: job.term, output, signal: active, fetchImpl });
+  } finally {
+    clearInterval(timer);
+    // A late heartbeat failure must prevent staging even after collection.
+    await pending;
+    await fs.rm(output, { recursive: true, force: true, maxRetries: 3 });
+  }
+  active.throwIfAborted();
+  return result;
+}
+
+async function poll(rpc, options) {
+  const job = await rpc("claim");
+  if (job === null) return false;
+  const lease = { job_id: job.job_id, lease_id: job.lease_id };
+  if (![lease.job_id, lease.lease_id].every((id) => typeof id === "string" && UUID.test(id))) {
+    throw new Error("Invalid catalog lease.");
+  }
+  try {
+    const { rows, source_errors, quarantined } = await collectWithLease(job, lease, rpc, options);
+    await rpc("stage", { ...lease, rows, source_errors, quarantined });
+    return true;
+  } catch {
+    // A disconnected worker may also fail to report. The lease then expires.
+    await rpc("fail", lease);
+    throw new Error("Catalog job failed.");
+  }
+}
+
+async function runWorker(args, {
+  env = process.env, fetchImpl = fetch, signal = new AbortController().signal, tempRoot = os.tmpdir(),
+} = {}) {
+  if (args.length > 1 || (args.length && !["--once", "--loop"].includes(args[0]))) {
+    throw new Error("Usage: node scripts/catalog-worker.cjs [--once | --loop]");
+  }
+  const loop = args[0] === "--loop";
+  const rpc = workerRpc(env, fetchImpl);
+  while (!signal.aborted) {
+    try {
+      const staged = await poll(rpc, { fetchImpl, signal, tempRoot });
+      if (staged) console.log("Catalog staged for review.");
+      if (!loop) return;
+    } catch {
+      // Never print a response body, API error, key, lease or source data.
+      if (signal.aborted) return;
+      if (!loop) throw new Error("Catalog check failed.");
+      console.error("Catalog check failed. Resuming polling after the delay.");
+    }
+    if (!signal.aborted) {
+      try { await timers.setTimeout(POLL_MS, undefined, { signal }); }
+      catch { if (!signal.aborted) throw new Error("Catalog polling timer failed."); }
+    }
+  }
+}
+
+module.exports = { runWorker };
+if (require.main === module) {
+  const shutdown = new AbortController();
+  process.once("SIGINT", () => shutdown.abort());
+  process.once("SIGTERM", () => shutdown.abort());
+  runWorker(process.argv.slice(2), { signal: shutdown.signal }).catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

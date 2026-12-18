@@ -1,4 +1,5 @@
 import ModerationRegion from '../../components/ModerationRegion';
+import { AdminProfileAvatar } from '../../components/AdminProfileAvatar';
 import { useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
@@ -17,7 +18,7 @@ export default function DirectAdminRoute() {
   const params = useLocalSearchParams<{ targetType?: string; targetId?: string }>();
   if (!user) return null;
   const target = params.targetType; const id = params.targetId;
-  return <ModerationFrame title="Admin action">
+  return <ModerationFrame title={target === 'student' ? 'Student profile' : 'Admin action'}>
     {!isDirectTarget(target) || !isReportId(id) ? <Text style={styles.error}>Open a student, request or review to take an action.</Text>
       : <ModerationGate key={user.id} userId={user.id} adminOnly>{invalidate =>
         <DirectAction key={`${user.id}:${target}:${id}`} userId={user.id} target={target} id={id!} invalidate={invalidate} />
@@ -75,9 +76,18 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
           <ModerationRegion area="stack">
             <View testID="direct-evidence" style={styles.card}>
               <Text style={styles.heading}>{context.label}</Text>
+              {context.student && <>
+                <Text style={styles.small}>
+                  {context.student.isDiscoverable ? 'Visible profile' : 'Hidden profile'} · {context.student.isSfuVerified ? 'SFU verified' : 'SFU unverified'} · #{id.slice(0, 8)}
+                </Text>
+                {context.student.avatarPath
+                  ? <AdminProfileAvatar userId={userId} profileId={id} path={context.student.avatarPath} />
+                  : <Text style={styles.small}>No profile photo</Text>}
+              </>}
               {context.evidence.map(field => <View key={field.label}><Text style={styles.small}>{field.label}</Text><Text style={styles.value}>{field.value}</Text></View>)}
               <Text style={styles.small}>{context.warningCount % 3}/3 warnings in this cycle. Every third warning triggers a 7-day suspension.</Text>
-              {context.suspendedUntil && <Text style={styles.small}>Suspended until {new Date(context.suspendedUntil).toLocaleString()}.</Text>}
+              {context.suspendedUntil && Date.parse(context.suspendedUntil) > Date.now() &&
+                <Text style={styles.error}>Suspended until {new Date(context.suspendedUntil).toLocaleString()}.</Text>}
             </View>
           </ModerationRegion>
           <ModerationRegion area="stack">
@@ -89,8 +99,9 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
               <TextInput accessibilityLabel="Explanation for the student" multiline value={reason} editable={!frozen} style={styles.input}
                 placeholder="Briefly explain why this action is needed." placeholderTextColor="#635C5C"
                 onChangeText={value => { setReason(Array.from(value).slice(0, 2000).join('')); setConfirming(false); }} />
-              <Text style={styles.small}>At least 10 characters. Keep private reports and staff notes out.</Text>
+              <Text style={styles.small}>The student will see this notice in Clu. Explain what needs to change in at least 10 characters. Leave out private reports and staff notes.</Text>
               {confirming ? <View style={styles.notice}>
+                {context.student && <Text style={styles.value}>For {context.label} · #{id.slice(0, 8)}</Text>}
                 <Text style={styles.subheading}>{enforcementLabel(kind)}</Text><Text style={styles.body}>{effect}</Text>
                 <Text style={styles.value}>{reason.trim()}</Text>
                 <ModerationButton title="Confirm action" primary disabled={frozen || Boolean(decisionValidation(reason))} onPress={() => {

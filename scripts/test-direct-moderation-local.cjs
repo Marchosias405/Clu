@@ -53,7 +53,20 @@ async function main() {
     grant(admin,'admin');grant(mod,'moderator');
     const args={p_target_type:'student',p_target_id:target.id};
     await denied(target,'get_direct_moderation_context',args);await denied(mod,'get_direct_moderation_context',args);
-    const context=await rpc(admin,'get_direct_moderation_context',args);
+    const name = 'Hidden fixture ' + target.id.slice(0, 8);
+    sql(`update public.profiles set display_name='${name}', is_discoverable=false where id='${target.id}'`);
+    const lookup = { p_profile_id: target.id };
+    for (const actor of [target, mod]) {
+      await denied(actor, 'list_admin_student_profiles');
+      await denied(actor, 'get_admin_student_profile', lookup);
+    }
+    const directory = await rpc(admin, 'list_admin_student_profiles', { p_search: name });
+    assert.deepEqual(directory.map(row => row.profile_id), [target.id]);
+    const context = await rpc(admin, 'get_admin_student_profile', lookup);
+    assert.equal(context.label, name);
+    assert.equal(context.is_discoverable, false);
+    assert.equal(context.updated_at, (await rpc(admin,'get_direct_moderation_context',args)).updated_at);
+    pass('only the admin can find and inspect a hidden profile and load its action version');
     const action={...args,p_operation_id:randomUUID(),p_kind:'warn',p_reason:'Please follow the community rules.',p_updated_at:context.updated_at};
     await denied(target,'take_direct_moderation_action',action);await denied(mod,'take_direct_moderation_action',action);
     pass('real student and moderator JWTs cannot inspect or execute direct actions');
@@ -82,6 +95,8 @@ async function main() {
     assert.ok((await rpc(target,'get_my_notifications_v3')).some(item=>item.title==='Request removed'&&item.body.includes(requestAction.p_reason)));
     pass('request removal REST action and receipt retry both succeed with explained notification');
     grant(admin,'admin',false);await denied(admin,'take_direct_moderation_action',action);
+    await denied(admin, 'list_admin_student_profiles');
+    await denied(admin, 'get_admin_student_profile', lookup);
     pass('revoked admin cannot even replay a privileged receipt');
   } finally {
     if (fixtures.length) {

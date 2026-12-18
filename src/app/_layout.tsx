@@ -214,6 +214,8 @@ function RootNavigator() {
           <Stack.Screen name="moderation/[id]" />
           <Stack.Screen name="moderation/appeals" />
           <Stack.Screen name="moderation/direct" />
+          <Stack.Screen name="moderation/students" />
+          <Stack.Screen name="moderation/catalog" />
           <Stack.Screen name="moderation/holds" />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="notification-preferences" />

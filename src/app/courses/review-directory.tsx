@@ -8,7 +8,7 @@ import { LoadingNotice, LoadingSkeleton } from "@/components/LoadingState";
 import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "../../components/ScreenHeader";
 import { useAuth } from "@/context/AuthContext";
-import { exactReviewCourseCode, searchReviewCourses, type ReviewCourse } from "@/lib/courseReviewDirectory";
+import { searchReviewCourses, type ReviewCourse } from "@/lib/courseReviewDirectory";
 
 export default function ReviewDirectoryRoute() {
   const { user } = useAuth();
@@ -72,14 +72,6 @@ function ReviewDirectory() {
     list.current?.scrollToOffset({ offset: 0, animated: false });
   }
 
-  function openCourse(code: string) {
-    router.push({ pathname: "/courses/reviews", params: { code } });
-  }
-
-  const exactCode = exactReviewCourseCode(query);
-  const showOlderCourse = exactCode && !cursor && !loading && !failed &&
-    !courses.some(course => course.course_code === exactCode);
-
   return <CoursePage nativeID="clu-course-page-directory" style={styles.screen}>
     <ScreenHeader rowID="clu-course-header-directory">
       <Pressable accessibilityRole="button" accessibilityLabel="Back"
@@ -107,7 +99,8 @@ function ReviewDirectory() {
         contentContainerStyle={[styles.results, { paddingBottom: insets.bottom + 24 }]}
         renderItem={({ item }) => <Pressable accessibilityRole="button"
           accessibilityLabel={item.title === item.course_code ? item.course_code : `${item.course_code}, ${item.title}`}
-          accessibilityHint="Opens course reviews" onPress={() => openCourse(item.course_code)} style={styles.row}>
+          accessibilityHint="Opens course reviews" style={styles.row}
+          onPress={() => router.push({ pathname: "/courses/reviews", params: { code: item.course_code } })}>
           <View style={styles.course}>
             <Text style={styles.code}>{item.course_code}</Text>
             {item.title !== item.course_code && <Text style={styles.title}>{item.title}</Text>}
@@ -116,21 +109,14 @@ function ReviewDirectory() {
         </Pressable>}
         ListEmptyComponent={loading ? <LoadingSkeleton variant="courses" label="Loading courses for review…" /> :
           failed ? null : <View style={styles.feedback} accessibilityLiveRegion="polite">
-            <Text style={styles.code}>{exactCode ? "Course not listed" : query.trim() ? "No matching courses" : "No courses available"}</Text>
-            <Text style={styles.title}>{exactCode ? "You can still review it if you took it in a past term."
-              : "For an older course, enter its full code, such as CMPT 120."}</Text>
+            <Text style={styles.code}>{query.trim() ? "Course not found" : "No courses available"}</Text>
+            {!!query.trim() && <Text style={styles.title}>Check the course code or try part of the title.</Text>}
           </View>}
         ListFooterComponent={<>
           {loading && courses.length > 0 && <LoadingNotice label="Loading more courses…" />}
           {failed && <Text accessibilityLiveRegion="polite" style={styles.error}>Course search couldn’t load. Try again.</Text>}
           {!loading && (failed || cursor) && <Pressable style={styles.action} accessibilityRole="button"
             onPress={() => void fetchPage(cursor)}><Text style={styles.actionText}>{failed ? "Try again" : "Show more courses"}</Text></Pressable>}
-          {showOlderCourse && <View style={styles.fallback}>
-            {courses.length > 0 && <Text style={styles.title}>Looking for an earlier course?</Text>}
-            <Pressable style={styles.action} accessibilityRole="button" onPress={() => openCourse(exactCode)}>
-              <Text style={styles.actionText}>Open reviews for {exactCode}</Text>
-            </Pressable>
-          </View>}
         </>} />
     </View>
   </CoursePage>;
@@ -154,7 +140,6 @@ const styles = StyleSheet.create({
   code: { color: "#2B2525", fontSize: 17, fontWeight: "700" },
   title: { color: "#635C5C", fontSize: 15, lineHeight: 21 },
   feedback: { paddingTop: 20, gap: 6 },
-  fallback: { paddingTop: 12 },
   action: { alignSelf: "flex-start", minHeight: 48, justifyContent: "center", paddingVertical: 10 },
   actionText: { color: "#9B1C31", fontSize: 15, fontWeight: "700" },
   error: { color: "#9B1C31", fontSize: 15, paddingTop: 16 },

@@ -177,6 +177,14 @@ async function test(name, run) { await run(); checks += 1; console.log('PASS ' +
     assert.deepEqual(app.navigation.at(-1).params, { targetType: 'course_review', targetId: 'review-1' });
     const stale = app.button('Admin actions').props.onPress; app.blur(); stale(); assert.equal(app.navigation.length, 1);
   });
+  await test('a rejected direct course link shows the server message without a review editor', async () => {
+    const app = harness(); await app.settle();
+    app.summaries[0].reject(new Error('Course not found.'));
+    app.pages[0].resolve(page()); await app.settle();
+    assert.match(app.content(), /Course not found/);
+    assert.equal(app.exists('Write a review'), false);
+    assert.equal(app.saves.length, 0);
+  });
   await test('empty shared course page has no fabricated statistics or grade chart', async () => {
     const app = harness(); await app.settle();
     assert.equal(app.allNodes().find(node => node.type === 'LoadingSkeleton')?.props.variant, 'reviews');

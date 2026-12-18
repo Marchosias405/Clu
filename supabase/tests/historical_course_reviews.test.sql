@@ -24,7 +24,7 @@ select pg_temp.uid(i), 'historic-review-' || i || case when i=3 then '@example.o
 update public.profiles set display_name='Review fixture', onboarding_completed_at=now()
   where id in (pg_temp.uid(1),pg_temp.uid(2),pg_temp.uid(3));
 insert into course_reviews_private.catalog_history(course_code,title)
-  values ('TEST X91','Archived course fixture');
+  values ('TEST X91','Archived course fixture'), ('ZZQA 399B','Retired course fixture');
 
 set local role authenticated;
 select pg_temp.login(1);
@@ -32,8 +32,14 @@ select is(public.get_course_review_summary('TEST X91')->>'title','Archived cours
   'An officially archived nonstandard code has its original title');
 select is(public.get_course_review_summary('  zzqa399b  ')->>'course_code','ZZQA 399B',
   'An exact retired code and compact input share one canonical page');
-select is(public.get_course_review_summary('ZZQA 399B')->>'title','ZZQA 399B',
-  'An unlisted course uses its code instead of inventing a title');
+select is(public.get_course_review_summary('ZZQA 399B')->>'title','Retired course fixture',
+  'A historical course uses its catalog title');
+select throws_ok($$select public.get_course_review_summary(' zzqa398b ')$$,'22023','Course not found.',
+  'A well-formed but unlisted code cannot open a review page');
+select throws_ok($$select * from public.list_course_reviews('ZZQA 398B')$$,'22023','Course not found.',
+  'An older client cannot list reviews for an invented code');
+select throws_ok($$select * from public.list_course_reviews_with_major('zzqa398b')$$,'22023','Course not found.',
+  'A direct link cannot list reviews for an invented code');
 select throws_ok($$select public.get_course_review_summary('anything I want')$$,'22023',null,
   'A free-form course name cannot create a review page');
 select is(public.get_course_review_summary('TEST X91')->'eligible_terms','[]'::jsonb,
@@ -48,6 +54,10 @@ select throws_ok($$select pg_temp.save('TEST X91',pg_temp.item('Spring 2002'))$$
   'An archived course and historical term still require a verified SFU mailbox to review');
 select pg_temp.login(1);
 select is((select count(*) from chosen),3::bigint,'A semester can predate the entire offering catalog');
+select throws_ok($$select pg_temp.save('ZZQA 398B',pg_temp.item('Spring 2002'))$$,'22023','Course not found.',
+  'Even a verified student with a valid past term cannot introduce a new course');
+select is((select count(*) from public.search_review_courses('zzqa398b')),0::bigint,
+  'A rejected review leaves no searchable course');
 select is((select t->>'display_name' from jsonb_array_elements(
   public.get_course_review_summary('TEST X91')->'past_terms') with ordinality s(t,idx)
   order by idx desc limit 1),'Fall 1965','The first semester is Fall 1965');

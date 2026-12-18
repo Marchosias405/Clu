@@ -7,6 +7,7 @@ function harness({pending=null, unavailable=false, target='request', warningCoun
  const slots=[],effects=[],cleanups=[];let cursor=0,tree,listener,invalidations=0;const calls=[];
  const state={ready:false,busy:false,pending,receipt:null,conflict:false,accessLost:false,error:''};
  const context={label:'Fixture target',updatedAt:stamp,warningCount,suspendedUntil:null,evidence:[{label:'Description',value:'Please check this content.'}]};
+ if(target==='student')context.student={avatarPath:'target/photo.jpg',isDiscoverable:false,isSfuVerified:true};
  const React={createElement:(type,props,...children)=>({type,props:{...props,children}}),
   useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v;}];},
   useEffect(fn,deps){const i=cursor++;if(!(i in slots)||!deps.every((v,k)=>Object.is(v,slots[i][k]))){slots[i]=deps;effects.push(fn);}},
@@ -16,7 +17,7 @@ function harness({pending=null, unavailable=false, target='request', warningCoun
  const choices=target=>target==='request'?['remove_request','warn','suspend_7_days']:target==='course_review'?['remove_review','warn','suspend_7_days']:['warn','suspend_7_days'];
  const labels={remove_request:'Remove request',remove_review:'Hide course review',warn:'Issue a warning',suspend_7_days:'Suspend for 7 days'};
  const mocks={react:React,'expo-router':{},'react-native':{ActivityIndicator:'Spinner',KeyboardAvoidingView:'Keyboard',Platform:{OS:'android'},ScrollView:'Scroll',Text:'Text',TextInput:'Input',View:'View'},
-  '../../components/ModerationRegion':'Region', '../../context/AuthContext':{},'../../components/ModerationShell':{ModerationButton:'Button',moderationStyles:{}},
+  '../../components/ModerationRegion':'Region','../../components/AdminProfileAvatar':{AdminProfileAvatar:'Photo'}, '../../context/AuthContext':{},'../../components/ModerationShell':{ModerationButton:'Button',moderationStyles:{}},
   '../../lib/moderation':{decisionValidation:s=>s.trim().length<10,moderationAccessLost:e=>e.code==='42501'},
   '../../lib/directModeration':{directChoices:choices,createDirectAction:()=>model,getDirectContext:async()=>{if(unavailable)throw Error('removed');return context;}},
   '../../lib/moderationEnforcement':{enforcementLabel:k=>labels[k]},'../../lib/safetyReports':{},
@@ -41,7 +42,13 @@ function harness({pending=null, unavailable=false, target='request', warningCoun
  h=harness({target:'course_review'});await h.settle();assert.equal(h.button('Remove request'),undefined);h.fill('Misleading review must be revised.');h.press('Review action');assert.match(h.text(),/student can publish a revised review/);
  assert.equal(h.nodes().find(n=>n.type==='Keyboard').props.behavior,'height');assert.equal(h.nodes().find(n=>n.type==='Scroll').props.keyboardShouldPersistTaps,'handled');h.close();
  console.log('PASS review actions preserve revision option and keyboard-friendly layout');
- h=harness({target:'student',warningCount:2});await h.settle();assert.equal(h.button('Hide course review'),undefined);h.fill('This is a repeated community rule violation.');h.press('Review action');assert.match(h.text(),/third warning also suspends access/);h.close();
+ h=harness({target:'student',warningCount:2});await h.settle();assert.equal(h.button('Hide course review'),undefined);
+ assert.match(h.text(),/Hidden profile/);assert.match(h.text(),/SFU verified/);
+ assert.equal(h.nodes().find(n=>n.type==='Photo').props.path,'target/photo.jpg');
+ h.fill('This is a repeated community rule violation.');h.press('Review action');assert.match(h.text(),/third warning also suspends access/);
+ h.press('Keep editing');h.press('Suspend for 7 days');h.press('Review action');assert.equal(h.calls.length,0);
+ assert.match(h.text(),/Block app access for 7 days/);h.press('Confirm action');await h.settle();
+ assert.equal(h.calls[0].kind,'suspend_7_days');assert.equal(h.calls[0].reason,'This is a repeated community rule violation.');h.close();
  console.log('PASS student actions and third-warning confirmation');
  h=harness({unavailable:true,pending:{kind:'remove_request',reason:'Saved explanation after network loss.'}});await h.settle();assert.match(h.text(),/Saved explanation/);assert.ok(h.button('Retry saved action'));h.press('Retry saved action');await h.settle();assert.deepEqual(h.calls,['retry']);h.close();
  console.log('PASS committed removal can reconcile receipt even if target is now unavailable');

@@ -42,6 +42,10 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
         'Direct messages are available to the participants through the app. Messages are not end-to-end encrypted. Reporting a message shares captured evidence with assigned staff.',
         'Reports and appeals are private to authorized staff and the account-decision views available to the affected student.',
       ] },
+      { title: 'Profile safety reviews', paragraphs: [
+        'Assigned admins can search by display name and review your profile for inappropriate content, even when you hide it from other students. They can see your current photo, major, year, campus, interests, verification status, social links you choose to share and account warnings or suspensions.',
+        'The profile review screen excludes your sign-in email, private social links and messages. If an admin warns or suspends you, you can read the reason and appeal in Account decisions & appeals.',
+      ] },
       { title: 'Services that support the app', paragraphs: [
         'Supabase provides accounts, app data and photo storage. Resend delivers account emails and SFU verification codes. If you choose social sign-in, your provider shares your account identity with Supabase. Expo provides the password-reset website and push delivery. Google Firebase Cloud Messaging delivers Android push alerts.',
         'Optional social links open the linked service. Its own privacy rules apply there. Provider locations and backup/log retention are being verified before launch; this draft does not promise Canadian-only storage.',
@@ -96,7 +100,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
       ] },
       { title: 'Moderation and appeals', paragraphs: [
         'Assigned admins can remove requests, hide reviews, issue warnings or suspend accounts with a recorded reason. The affected student receives the reason in the bell inbox and Account decisions & appeals.',
-        'Every three effective warnings trigger a seven-day suspension and a new warning cycle. Admins can also issue a seven-day suspension directly. Overturned warnings do not count.',
+        'Every three effective warnings trigger a seven-day suspension and a new warning cycle. Admins can also issue a seven-day suspension directly. While suspended, your profile is hidden from class lists. Your sharing preferences stay the same. Overturned warnings do not count.',
         'You can appeal through Account decisions & appeals, including while suspended. Any assigned admin, including the original decision-maker, may review the appeal. The decision is recorded and you are notified.',
         'Removing content does not erase every copy. Captured evidence can remain for moderation and appeals. The Privacy Policy explains retained information.',
       ] },
