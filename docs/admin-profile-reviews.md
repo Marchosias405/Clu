@@ -2,9 +2,11 @@
 
 Open **Profile → Admin tools → Student profiles**. Search by display name and compare the short account ID with the one on the confirmation screen. Describe the problem and the change the student needs to make. The student receives the explanation in Clu and can appeal through **Account decisions & appeals**.
 
-Clu uses the existing warning cycle and seven-day suspension. Each third effective warning also suspends the account. A profile edit can invalidate an open review. Reload it and check the content again before confirming.
+Every third effective warning suspends the account for seven days. If the profile or warning count changes, choose **Review latest item**. Check the new count, content and suspension message before confirming again.
 
 ## Preview rollout
+
+Include the [direct warning confirmation migration](../supabase/migrations/20261218220400_direct_warning_confirmation.sql) before distributing the matching admin client. It adds a warning count parameter to the direct action RPC and checks it under the student's profile lock. A stale confirmation returns a conflict without creating a case or notice. Existing receipts remain valid. Older clients can issue a first warning, but must upgrade for subsequent warnings on profiles, requests and course reviews. Pause direct warnings if the client rollout is interrupted.
 
 The intended project is Clu Preview (`udbijakeasbvoycjyghe`). The [initial admin profile migration](../supabase/migrations/20261218163924_admin_student_profiles.sql) precedes the [profile edit concurrency fix](../supabase/migrations/20261218220100_profile_link_concurrency.sql). Check migration history and apply only pending changes. Follow the [database safeguards](backend-setup.md#installing-the-scope-guard-on-a-hosted-database) and get specific maintainer approval before submitting each migration. Deploy the matching client after the migrations succeed.
 

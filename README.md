@@ -162,6 +162,8 @@ Use **Profile → Admin tools → Student profiles** with existing authorized st
 - [ ] **A4 · Direct suspension.** Confirm a seven-day suspension with a reason for a disposable account with a visible profile. Reopen as that student. Check ordinary access is blocked, the reason and end date appear and an appeal can be submitted. Check the student disappears from a refreshed roster. Overturn the suspension and confirm access and the previous visibility return.
 - [ ] **19 · Overturn a warning.** Use a test account automatically suspended by a third warning. Appeal the warning. In **Review appeals**, have an admin overturn it. Check the count falls from three to two with one **Warning overturned** notice. Access should return unless a separate suspension applies. Points must stay unchanged.
 
+- [ ] **A5 · Concurrent warnings (updated build only).** After the [warning confirmation migration](supabase/migrations/20261218220400_direct_warning_confirmation.sql), have two admins open the same disposable student with one warning. Both confirm a second warning. Expect one new notice, two warnings total and no suspension. The other admin must reload. Check the next warning shows the seven-day suspension before confirming, then cancel.
+
 ### Course catalog
 
 Open **Profile → Admin tools → Course catalog**. Preview has the [catalog migration](supabase/migrations/20261218174148_admin_course_catalog.sql) and a configured worker. Use a disposable environment with its own worker for C2–C4. Leave real pending imports untouched. See the [operator guide](docs/admin-course-catalog.md) and [student searches C5–C9](#student-course-search).

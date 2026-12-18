@@ -4,6 +4,8 @@ Before changing recovery emails or the Expo Hosting `account` alias, follow the 
 
 GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the four Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
 
+Before promoting the catalog and [warning confirmation changes](admin-profile-reviews.md#preview-rollout), test the matching client and migrations together on disposable fixtures. Confirm the author can delete a retained review under **Browse course reviews → Your unlisted reviews**. Older builds lack that list. Keep the matching Android build available to testers and verify the updated web client as an alternative. If deployment stops after the migrations, check which RPCs are live before directing testers to either client. Pause rollout until a verified deletion path is available. Preserve the catalog restrictions and private review data.
+
 ## SFU verification before promotion
 
 1. Open [Resend domains](https://resend.com/domains). Confirm that `auth.joinclu.app` is verified for sending. In [API keys](https://resend.com/api-keys), use a sending key authorized for `verification@auth.joinclu.app`. Restrict a new key to the sending domain. A working key needs no rotation.

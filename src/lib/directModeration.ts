@@ -78,7 +78,9 @@ export async function takeDirectAction(userId: string, target: DirectTarget, inp
   const value = normalizeEnforcement(input);
   if (!isDirectTarget(target) || !directChoices(target).includes(value.kind) || !date(value.reviewUpdatedAt) || decisionValidation(value.reason)) invalid();
   const data = await moderationRpc(userId, 'take_direct_moderation_action', { p_target_type: target, p_target_id: value.reportId,
-    p_operation_id: value.operationId, p_kind: value.kind, p_reason: value.reason, p_updated_at: value.reviewUpdatedAt });
+    p_operation_id: value.operationId, p_kind: value.kind, p_reason: value.reason, p_updated_at: value.reviewUpdatedAt,
+    // Use the count saved with the confirmation, including on retry after a restart.
+    ...(value.kind === 'warn' ? { p_expected_warning_count: value.expectedVersion } : {}) });
   return readEnforcementReceipt(data, value.kind);
 }
 export function createDirectAction(userId: string, target: DirectTarget, id: string) {

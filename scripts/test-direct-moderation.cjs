@@ -165,6 +165,16 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
     assert.equal(calls.length,0);response={...receipt,subject_id:id(7)};
     assert.deepEqual(plain(await api.takeDirectAction(id(1),'request',attempt)),receipt);
     assert.equal(calls[0][2].p_updated_at,stamp);assert.equal(calls[0][2].p_target_id,id(2));
+    assert.equal('p_expected_warning_count' in calls[0][2],false);
+  });
+  await test('a direct warning retries the count the admin confirmed across restarts',async()=>{
+    const a=api.createDirectAction(id(1),'student',id(2));await a.restore();
+    failure='network';await a.submit({...attempt,kind:'warn',expectedVersion:1});a.dispose();
+    assert.equal(calls[0][2].p_expected_warning_count,1);
+    const b=api.createDirectAction(id(1),'student',id(2));await b.restore();
+    failure='PT409';await b.submit({...attempt,kind:'warn',expectedVersion:2});
+    assert.deepEqual(calls[1],calls[0]);assert.equal(b.getState().conflict,true);
+    assert.equal(await b.clearConflict(),true);assert.equal(entries.size,0);
   });
   await test('malformed action receipts cannot be mistaken for success',async()=>{
     response={...receipt,kind:'warn'};await assert.rejects(api.takeDirectAction(id(1),'request',attempt));

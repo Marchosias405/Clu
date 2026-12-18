@@ -68,7 +68,7 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
         <Text style={styles.subheading}>{enforcementLabel(state.pending.kind)}</Text>
         <Text style={styles.value}>{state.pending.reason}</Text>
         <Text style={styles.body}>Retry checks the same action without applying it twice.</Text>
-        {state.conflict ? <><Text style={styles.body}>The item changed or this action was already taken. Reload before choosing another action.</Text>
+        {state.conflict ? <><Text style={styles.body}>The item or warning count changed, or the action was already taken. Reload and review the latest details.</Text>
           <ModerationButton title="Review latest item" disabled={state.busy} onPress={() => { void model.clearConflict().then(cleared => { if (cleared) reload(); }); }} /></>
           : <ModerationButton title={state.busy ? 'Confirming…' : 'Retry saved action'} primary disabled={state.busy} onPress={() => { void model.submit(); }} />}
       </View> : error ? <View style={styles.notice}><Text style={styles.error}>{error}</Text><ModerationButton title="Reload item" onPress={reload} /></View>
@@ -105,7 +105,8 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
                 <Text style={styles.subheading}>{enforcementLabel(kind)}</Text><Text style={styles.body}>{effect}</Text>
                 <Text style={styles.value}>{reason.trim()}</Text>
                 <ModerationButton title="Confirm action" primary disabled={frozen || Boolean(decisionValidation(reason))} onPress={() => {
-                  void model.submit({ kind, reason, expectedVersion: 0, reviewUpdatedAt: context.updatedAt }); setConfirming(false);
+                  void model.submit({ kind, reason, expectedVersion: kind === 'warn' ? context.warningCount : 0,
+                    reviewUpdatedAt: context.updatedAt }); setConfirming(false);
                 }} />
                 <ModerationButton title="Keep editing" disabled={frozen} onPress={() => setConfirming(false)} />
               </View> : <ModerationButton title="Review action" primary disabled={frozen || Boolean(decisionValidation(reason))} onPress={() => setConfirming(true)} />}

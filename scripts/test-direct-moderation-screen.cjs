@@ -49,7 +49,13 @@ function harness({pending=null, unavailable=false, target='request', warningCoun
  h.press('Keep editing');h.press('Suspend for 7 days');h.press('Review action');assert.equal(h.calls.length,0);
  assert.match(h.text(),/Block app access for 7 days/);h.press('Confirm action');await h.settle();
  assert.equal(h.calls[0].kind,'suspend_7_days');assert.equal(h.calls[0].reason,'This is a repeated community rule violation.');h.close();
- console.log('PASS student actions and third-warning confirmation');
+ for(const target of ['student','request','course_review']){
+  h=harness({target,warningCount:1});await h.settle();
+  h.press('Issue a warning');h.fill('Please follow the community rules.');h.press('Review action');
+  assert.doesNotMatch(h.text(),/third warning also suspends access/);
+  h.press('Confirm action');await h.settle();assert.equal(h.calls[0].expectedVersion,1);h.close();
+ }
+ console.log('PASS student actions, confirmed warning counts and third-warning confirmation');
  h=harness({unavailable:true,pending:{kind:'remove_request',reason:'Saved explanation after network loss.'}});await h.settle();assert.match(h.text(),/Saved explanation/);assert.ok(h.button('Retry saved action'));h.press('Retry saved action');await h.settle();assert.deepEqual(h.calls,['retry']);h.close();
  console.log('PASS committed removal can reconcile receipt even if target is now unavailable');
  h=harness({unavailable:true});await h.settle();assert.ok(h.button('Reload item'));assert.equal(h.button('Review action'),undefined);h.close();

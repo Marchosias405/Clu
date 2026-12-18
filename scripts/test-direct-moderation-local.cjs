@@ -147,6 +147,39 @@ async function checkReviewLocks(target, admin) {
   });
   pass('pending renames exclude edits, reviewers share stable reads and legacy reads permit deletion');
 }
+async function checkConcurrentWarnings(target, admin, mod, action) {
+  const name = 'take_direct_moderation_action';
+  const lookup = { p_profile_id: target.id };
+  const attempt = { ...action, p_operation_id: randomUUID(), p_expected_warning_count: 1 };
+  await denied(target, name, attempt);
+  await denied(mod, name, attempt);
+  grant(mod, 'admin');
+  const admins = [admin, mod];
+  const contexts = await Promise.all(admins.map(actor => rpc(actor, 'get_admin_student_profile', lookup)));
+  const actions = contexts.map(context => {
+    assert.equal(context.warning_count, 1);
+    return { ...action, p_operation_id: randomUUID(), p_updated_at: context.updated_at,
+      p_expected_warning_count: context.warning_count };
+  });
+  // Both confirmations describe a second warning. Only one may commit.
+  const results = await Promise.allSettled(admins.map((actor, index) => api(actor, name, actions[index])));
+  const responses = results.map(result => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  });
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+  const winner = responses.findIndex(response => response.status === 200);
+  assert.equal(responses[1 - winner].data.code, 'PT409');
+  const receipt = responses[winner].data;
+  assert.equal(receipt.warning_count, 2);
+  assert.equal(receipt.automatic_suspension, false);
+  assert.deepEqual(await rpc(admins[winner], name, actions[winner]), receipt);
+  const after = await rpc(admin, 'get_admin_student_profile', lookup);
+  assert.equal(after.warning_count, 2);
+  assert.equal(after.suspended_until, null);
+  assert.equal((await rpc(target, 'get_my_notifications_v3')).length, 2);
+  pass('concurrent second warnings yield one replayable decision, one stale confirmation and no suspension');
+}
 async function main() {
   const before=fingerprint();
   try {
@@ -178,6 +211,7 @@ async function main() {
     const notices=await rpc(target,'get_my_notifications_v3');assert.equal(notices.length,1);assert.ok(notices[0].body.includes(action.p_reason));
     assert.equal((await api(admin,'take_direct_moderation_action',{...action,p_reason:'A different explanation for this operation.'})).status,400);
     pass('simultaneous identical submissions produce one warning and one explained notification');
+    await checkConcurrentWarnings(target, admin, mod, action);
     const reviewId=randomUUID();
     sql(`insert into course_reviews_private.reviews(id,course_code,term_id,author_id,difficulty,workload,recommend,comment)
       select '${reviewId}',code,term_id,'${target.id}',4,5,true,'Disposable direct moderation review.' from public.courses limit 1;`);
