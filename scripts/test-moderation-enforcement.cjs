@@ -40,6 +40,9 @@ async function test(name,fn){await fn();checks++;console.log('PASS '+name);}
     response={...receipt,subject_id:id(7)};
     assert.deepEqual(plain(await api.enforceReport(id(1),attempt)),receipt);
     assert.equal(calls[0][2].p_kind,'warn');
+    assert.equal(calls[0][2].p_expected_warning_count,0);
+    for(const expectedWarningCount of [null,-1,1.5,'2']) assert.throws(()=>api.normalizeEnforcement({...attempt,expectedWarningCount}));
+    assert.throws(()=>api.normalizeEnforcement({...attempt,kind:'suspend_7_days',expectedWarningCount:1}));
     response={...receipt,kind:'remove_review'};await assert.rejects(api.enforceReport(id(1),attempt));
   });
   await test('current review and action history never forward author or staff identities',async()=>{
@@ -54,6 +57,16 @@ async function test(name,fn){await fn();checks++;console.log('PASS '+name);}
     const next=f.create();await next.restore();assert.equal(next.getState().pending.reason,fields.reason);
     f.fail(false);await next.submit({...fields,kind:'suspend_7_days'});
     assert.deepEqual(f.sent[0],f.sent[1]);assert.equal(next.getState().receipt.warning_count,1);assert.equal(f.entries.size,0);
+  });
+  await test('a saved report warning preserves the confirmed count independently of report version',async()=>{
+    const f=fixture();f.fail('network');const first=f.create();await first.restore();
+    await first.submit({...fields,expectedWarningCount:1});first.dispose();
+    const next=f.create();await next.restore();f.fail('PT409');
+    await next.submit({...fields,expectedWarningCount:2});
+    assert.deepEqual(f.sent[1],f.sent[0]);assert.equal(f.sent[1].expectedWarningCount,1);
+    response={...receipt,warning_count:2};await api.enforceReport(id(1),f.sent[1]);
+    assert.equal(calls.at(-1)[2].p_expected_warning_count,1);assert.equal(calls.at(-1)[2].p_expected_version,2);
+    assert.equal(next.getState().conflict,true);assert.equal(await next.clearConflict(),true);
   });
   await test('pending actions cannot cross accounts or backends',async()=>{
     const f=fixture();f.fail('network');const model=f.create();await model.restore();await model.submit(fields);

@@ -95,6 +95,7 @@ export default function ModerationActions({ userId, reportId, expectedVersion, d
               : `Issue one formal warning.${context.warning_count % 3 === 2 ? ' This is the third warning and will also suspend app access for 7 days.' : ''}`}</Text>
           <ModerationButton title="Confirm admin action" primary disabled={frozen || Boolean(decisionValidation(reason)) || !choices.includes(kind)} onPress={() => {
             void model.submit({ expectedVersion: context.version, kind, reason,
+              ...(kind === 'warn' ? { expectedWarningCount: context.warning_count } : {}),
               reviewUpdatedAt: kind === 'remove_review' ? context.review_updated_at : null }); setConfirming(false);
           }} />
           <ModerationButton title="Keep editing action" disabled={frozen} onPress={() => setConfirming(false)} />

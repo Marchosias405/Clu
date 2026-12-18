@@ -6,6 +6,9 @@ export type EnforcementKind = typeof ENFORCEMENT_ACTIONS[number];
 export const enforcementLabel = (kind: EnforcementKind) => ({ warn: 'Issue a warning', suspend_7_days: 'Suspend for 7 days', remove_review: 'Hide course review', remove_request: 'Remove request' })[kind];
 export type EnforcementAttempt = {
   reportId: string; operationId: string; expectedVersion: number; kind: EnforcementKind; reason: string; reviewUpdatedAt: string | null;
+  // A separate report or appeal can change standing without editing this report.
+  // Legacy saved attempts lack the count and can only replay or issue a first warning.
+  expectedWarningCount?: number;
 };
 export type EnforcementReceipt = { action_id: string; kind: EnforcementKind; automatic_suspension: boolean; suspended_until: string | null; warning_count: number };
 export type EnforcementContext = {
@@ -21,10 +24,12 @@ function invalid(): never { throw Object.assign(new Error('Moderation response u
 export function normalizeEnforcement(value: EnforcementAttempt): EnforcementAttempt {
   if (!value || !isReportId(value.reportId) || !isReportId(value.operationId) || !count(value.expectedVersion)
     || !isEnforcementKind(value.kind) || typeof value.reason !== 'string' || decisionValidation(value.reason)
+    || (value.expectedWarningCount !== undefined && (value.kind !== 'warn' || !count(value.expectedWarningCount)))
     || (value.reviewUpdatedAt !== null && !date(value.reviewUpdatedAt))
     || (value.kind === 'remove_review' && !date(value.reviewUpdatedAt))) invalid();
   return { reportId: value.reportId.toLowerCase(), operationId: value.operationId.toLowerCase(), expectedVersion: value.expectedVersion,
-    kind: value.kind, reason: value.reason.trim(), reviewUpdatedAt: value.reviewUpdatedAt };
+    kind: value.kind, reason: value.reason.trim(), reviewUpdatedAt: value.reviewUpdatedAt,
+    ...(value.expectedWarningCount !== undefined ? { expectedWarningCount: value.expectedWarningCount } : {}) };
 }
 export async function getEnforcementContext(userId: string, reportId: string): Promise<EnforcementContext> {
   if (!isReportId(reportId)) invalid();
@@ -53,7 +58,8 @@ export async function enforceReport(userId: string, input: EnforcementAttempt): 
   const value = normalizeEnforcement(input);
   const data = await moderationRpc(userId, 'enforce_moderation_report', { p_report_id: value.reportId,
     p_operation_id: value.operationId, p_expected_version: value.expectedVersion, p_kind: value.kind,
-    p_reason: value.reason, p_review_updated_at: value.reviewUpdatedAt }) as EnforcementReceipt;
+    p_reason: value.reason, p_review_updated_at: value.reviewUpdatedAt,
+    ...(value.kind === 'warn' ? { p_expected_warning_count: value.expectedWarningCount ?? 0 } : {}) }) as EnforcementReceipt;
   return readEnforcementReceipt(data, value.kind);
 }
 export function readEnforcementReceipt(input: unknown, kind: EnforcementKind): EnforcementReceipt {

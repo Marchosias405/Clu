@@ -163,6 +163,7 @@ Use **Profile → Admin tools → Student profiles** with existing authorized st
 - [ ] **19 · Overturn a warning.** Use a test account automatically suspended by a third warning. Appeal the warning. In **Review appeals**, have an admin overturn it. Check the count falls from three to two with one **Warning overturned** notice. Access should return unless a separate suspension applies. Points must stay unchanged.
 
 - [ ] **A5 · Concurrent warnings (updated build only).** After the [warning confirmation migration](supabase/migrations/20261218220400_direct_warning_confirmation.sql), have two admins open the same disposable student with one warning. Both confirm a second warning. Expect one new notice, two warnings total and no suspension. The other admin must reload. Check the next warning shows the seven-day suspension before confirming, then cancel.
+- [ ] **A6 · Warnings from reports (updated build only).** After the [report warning migration](supabase/migrations/20261218220500_report_warning_confirmation.sql), open an escalated report for a disposable student with one warning. Choose **Issue a warning → Review admin action**. Have another admin issue a second warning from the student's profile. Confirm the open report action. Expect a conflict, two total warnings and no suspension. Choose **Review latest report**. Preview the next warning, check the seven-day suspension is explicit and cancel. Repeat with two different reports for the same student on fresh fixtures.
 
 ### Course catalog
 

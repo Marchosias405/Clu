@@ -130,8 +130,15 @@ async function main() {
     assert.equal(await rpc(target,'get_my_notification_unread_count_v2'),0);
     assert.equal(await studentPage.getByText('This notification is no longer available.',{exact:true}).count(),0);
     pass('one warning appears in the bell inbox, remains after reading and reload, and never blocks normal access');
-    await rpc(admin,'enforce_moderation_report',{p_report_id:otherReports[0],p_operation_id:randomUUID(),p_expected_version:0,p_kind:'warn',p_reason:reason,p_review_updated_at:null});
     await openRoute(page, origin+'/moderation/'+otherReports[1]);await prepare('Issue a warning',reason);
+    await page.getByText('Issue one formal warning.',{exact:true}).waitFor();
+    await rpc(admin,'enforce_moderation_report',{p_report_id:otherReports[0],p_operation_id:randomUUID(),p_expected_version:0,p_kind:'warn',p_reason:reason,p_review_updated_at:null,p_expected_warning_count:1});
+    await page.getByRole('button',{name:'Confirm admin action',exact:true}).click();
+    await page.getByRole('button',{name:'Review latest report',exact:true}).click();
+    const afterConflict=await rpc(target,'get_my_account_standing');
+    assert.equal(afterConflict.warning_count,2);assert.equal(afterConflict.suspended,false);
+    await page.getByText('2 formal warnings in total',{exact:true}).waitFor();
+    await prepare('Issue a warning',reason);
     await page.getByText('Issue one formal warning. This is the third warning and will also suspend app access for 7 days.',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Confirm admin action',exact:true}).click();
     await page.getByText('Action recorded. The third warning also suspended this account for 7 days.',{exact:true}).waitFor();

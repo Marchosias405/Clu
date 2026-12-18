@@ -46,10 +46,6 @@ function grant(user, role, enabled = true) {
   assert.ok(['moderator', 'admin'].includes(role));
   sql(`select safety_private.assign_staff_role('${user.id}','${role}',${enabled},'Disposable local API test assignment')`);
 }
-const decide = (report, operation, version, status = 'reviewing', note = 'Reviewing the submitted evidence.') => ({
-  p_report_id: report, p_operation_id: operation, p_expected_version: version, p_status: status, p_note: note,
-});
-
 async function main() {
  const before=fingerprint();
  try {
@@ -58,8 +54,9 @@ async function main() {
    const reports=Array.from({length:8},()=>randomUUID());
    reports.forEach(id=>sql(`insert into safety_private.reports(id,reporter_id,reported_profile_id,operation_id,target_type,reason,details,payload_hash,evidence,triage_status)
      values('${id}','${reporter.id}','${target.id}',gen_random_uuid(),'student','spam','',extensions.digest('${id}','sha256'),'{}','escalated')`));
-   const issue=i=>rpc(admin,'enforce_moderation_report',{p_report_id:reports[i],p_operation_id:randomUUID(),p_expected_version:0,p_kind:'warn',p_reason:'Please follow the community rules.',p_review_updated_at:null});
-   const warnings=[];for(let i=0;i<3;i++)warnings.push(await issue(i));
+   const warning=(i,expected)=>({p_report_id:reports[i],p_operation_id:randomUUID(),p_expected_version:0,p_kind:'warn',
+     p_expected_warning_count:expected,p_reason:'Please follow the community rules.',p_review_updated_at:null});
+   const warnings=[];for(let i=0;i<3;i++)warnings.push(await rpc(admin,'enforce_moderation_report',warning(i,i)));
    const submit=i=>({p_action_id:warnings[i].action_id,p_operation_id:randomUUID(),p_explanation:'Please reconsider this decision with the additional context.'});
    const attempt=submit(0);
    const ids=await Promise.all([rpc(target,'submit_moderation_appeal',attempt),rpc(target,'submit_moderation_appeal',attempt)]);
@@ -92,8 +89,15 @@ async function main() {
    pass('competing admins get one committed result and one explicit conflict');
    const a3=await rpc(target,'submit_moderation_appeal',submit(2));
    const reverse={p_appeal_id:a3,p_operation_id:randomUUID(),p_expected_version:0,p_outcome:'overturned',p_reason:'The additional evidence clears this warning.'};
-   await Promise.all([rpc(admin,'resolve_moderation_appeal',reverse),issue(3)]);
+   const beforeRace=await rpc(colleague,'get_moderation_enforcement',{p_report_id:reports[3]});
+   const [appeal,decision]=await Promise.all([api(admin,'resolve_moderation_appeal',reverse),
+     api(colleague,'enforce_moderation_report',warning(3,beforeRace.warning_count))]);
+   assert.equal(appeal.status,200);
+   // If the appeal serialized first, the old warning must be rejected.
+   if(decision.status===409)assert.equal(decision.data.code,'PT409');
+   else {assert.equal(decision.status,200);assert.equal(decision.data.warning_count,beforeRace.warning_count+1);}
    const count=Number(sql(`select count(*) from safety_private.enforcement_actions where subject_id='${target.id}' and kind='warn' and revoked_at is null`));
+   assert.equal(count,beforeRace.warning_count-(decision.status===409?1:0));
    standing=await rpc(target,'get_my_account_standing');assert.equal(standing.warning_count,count);
    pass('new enforcement and appeal reversal serialize without losing a warning-count update');
    grant(admin,'admin',false);await denied(admin,'list_moderation_appeals');await denied(admin,'resolve_moderation_appeal',reverse);

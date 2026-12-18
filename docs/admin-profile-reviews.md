@@ -6,7 +6,9 @@ Every third effective warning suspends the account for seven days. If the profil
 
 ## Preview rollout
 
-Include the [direct warning confirmation migration](../supabase/migrations/20261218220400_direct_warning_confirmation.sql) before distributing the matching admin client. It adds a warning count parameter to the direct action RPC and checks it under the student's profile lock. A stale confirmation returns a conflict without creating a case or notice. Existing receipts remain valid. Older clients can issue a first warning, but must upgrade for subsequent warnings on profiles, requests and course reviews. Pause direct warnings if the client rollout is interrupted.
+Apply the [direct warning migration](../supabase/migrations/20261218220400_direct_warning_confirmation.sql) followed by the [report warning migration](../supabase/migrations/20261218220500_report_warning_confirmation.sql) before distributing the matching admin client. Both paths compare the confirmed count under the student's profile lock. A warning on another report or a successful appeal can change this count while a report stays open. A conflict leaves the report unchanged and sends no notice. Choose **Review latest report** and check the consequences again.
+
+Exact retries still return the original decision. Older clients can issue a first warning, but must upgrade to issue subsequent warnings. Pause warnings if the rollout is interrupted. Check both RPC signatures and the [two-admin phone tests](../README.md#admin-profile-reviews) before resuming.
 
 The intended project is Clu Preview (`udbijakeasbvoycjyghe`). The [initial admin profile migration](../supabase/migrations/20261218163924_admin_student_profiles.sql) precedes the [profile edit concurrency fix](../supabase/migrations/20261218220100_profile_link_concurrency.sql). Check migration history and apply only pending changes. Follow the [database safeguards](backend-setup.md#installing-the-scope-guard-on-a-hosted-database) and get specific maintainer approval before submitting each migration. Deploy the matching client after the migrations succeed.
 
