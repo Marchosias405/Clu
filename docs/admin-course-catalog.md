@@ -25,7 +25,7 @@ The [catalog migration](../supabase/migrations/20261218174148_admin_course_catal
 
 The worker and admin dashboard drive calendar rollover. A term is current from its first day through its final day in the school's time zone. After that, new fetches and approvals stop. You can still turn off weekly refresh for cleanup. The worker claims the oldest eligible job, skipping ended semesters. It renews a 30-minute lease every minute, including during long fetches. If it stops, jobs stay queued or eventually expire and unattended rollover pauses until the next check. No client or browser needs to stay open when the worker is running.
 
-Stopping the worker leaves its service-role credential valid. Restrict access to the host and secret store. If you suspect exposure, isolate the host and coordinate credential rotation with the owners of all services using the key. Verify those services and the worker heartbeat before resuming imports.
+Stopping the worker leaves its service-role credential valid. Restrict access to the host and secret store. If you suspect exposure, isolate the host and coordinate credential rotation with the owners of all services using the key. Update `SUPABASE_SERVICE_ROLE_KEY` in the worker's secret store and restart the supervised worker on a trusted host. It reads the key at startup. Verify the dependent services and confirm **Last worker check** advances after the restart before resuming imports.
 
 ## Access and recovery
 

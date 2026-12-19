@@ -91,7 +91,6 @@ Use A for these checks. Preview has the [catalog-only review migration](supabase
 - [ ] **C7 · Listed courses.** Find an active course by code and part of its title. Check the term, campus and units in the confirmation. Cancel once, then add it and check it appears only once. In reviews, open `CMPT 120` and a listed historical course. Check that reading reviews never enrolls you.
 - [ ] **C8 · Direct link.** While signed in, open [a direct link to an unlisted course](https://clu--pilot.expo.app/courses/reviews?code=ZZXY%20223W) on the phone. Expect **Course not found** and no review editor. Confirm the code still has no directory entry.
 - [ ] **C9 · Connection failure.** With the search screen open, go offline and enter another query. Expect a loading error instead of a missing course. Reconnect and use **Retry course search** in Add or **Try again** in reviews. Confirm only the latest query appears.
-- [ ] **C10 · Retained reviews (updated build only).** Use a disposable project with a test review saved before its course left the catalog. As its author, open **Courses → Browse course reviews** and clear the search. If the [owner-list migration](supabase/migrations/20261218220200_own_unlisted_reviews.sql) is still pending, expect **Retry unlisted reviews**. Retry after rollout and find the entry under **Your unlisted reviews**. Check that a second account cannot see it and searching the code returns **Course not found**. As the author, tap **Delete → Delete review** and confirm the entry is gone when you reopen the list on the updated web client.
 
 ### Before verifying B
 
@@ -180,6 +179,13 @@ Open **Profile → Admin tools → Course catalog**. Preview has the [catalog mi
 Earlier checklists have **32 of 33** phone checks and **13 of 14** UI and policy checks passed. The two remaining checks, **19** and **M6**, appear above. **33 · Restore points once** passed on December 13, 2026. The balance returned once without a second welcome grant. Track v15 results separately from those totals.
 
 Group conversations and creator-made quests remain deferred.
+
+## Local web test
+
+- [ ] **C10 · Retained reviews.** Follow the [local Expo and Supabase setup for C10](docs/backend-setup.md#local-web-fixture-for-c10). Use the legacy review for `ZZQB 501`, a code that never appeared in the catalog or its history. The Preview APK connects to a different backend. See the [Preview release check](docs/preview-deployment.md#catalog-and-review-rollout) for that environment.
+  1. In each local browser session, open **Courses → Browse course reviews**. Search for `ZZQB 501` and expect **Course not found** for both accounts.
+  2. Clear both searches. Only the author should see this entry under **Your unlisted reviews**. If **Retry unlisted reviews** appears, resolve the load failure and retry before checking privacy.
+  3. As the author, choose **Delete → Delete review**. Reload the directory and confirm the entry stays gone.
 
 ## 🧪 Run the tester emulator on Windows
 
