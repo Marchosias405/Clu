@@ -8,9 +8,19 @@ GitHub Actions builds an internal Android APK for the commit that passed CI on `
 
 Before promoting the catalog and [warning confirmation changes](admin-profile-reviews.md#preview-rollout), test the matching client and migrations together on disposable fixtures.
 
-1. Follow the [catalog worker setup](admin-course-catalog.md#run-the-backend) for the target project. Verify the existing supervised process or start one on a trusted host with credentials supplied by its secret store. Avoid duplicate workers. Confirm **Admin tools → Course catalog → Last worker check** advances before testing fetches.
-2. Verify the [owner-list migration](../supabase/migrations/20261218220200_own_unlisted_reviews.sql) is live. Use only a disposable Preview account with a known legacy test review whose code has never appeared in the catalog or its history. Keep the [local C10 fixture](backend-setup.md#local-web-fixture-for-c10) on the local database. If no suitable Preview fixture exists, leave the check pending. Clear the search under **Browse course reviews** and confirm only the author sees the entry under **Your unlisted reviews**. Delete it on the matching Android build and verify it stays gone in the updated [web review directory](https://clu--pilot.expo.app/courses/review-directory). Use a separate test review to verify deletion from the web client.
-3. Older Android builds lack this list. Provide the verified update or working web alternative to testers. If deployment stops partway, pause promotion and check that `list_my_unlisted_course_reviews` is callable by the signed-in author. **Retry unlisted reviews** indicates a failed load. Restore the missing service through the reviewed rollout and repeat the deletion check before resuming. Keep private reviews out of public course search.
+### Update the catalog worker
+
+**Deploy Preview** does not deploy the Node worker. A heartbeat alone cannot identify which revision is running.
+
+1. After the [guarded Preview migrations](#approving-a-hosted-migration) succeed, deploy the reviewed checkout for the tested release commit to the trusted worker host. Follow the [catalog worker setup](admin-course-catalog.md#run-the-backend) and supply Preview credentials from the host's secret store.
+2. Let any active fetch finish. Point the supervisor at the new checkout and restart the existing worker. For a first installation, start one supervised `npm run catalog:worker -- --loop` process. Verify that exactly one worker is running from the tested commit.
+3. Open **Admin tools → Course catalog** and choose **Refresh status**. Confirm **Last worker check** advances after the restart. Allow for the display's minute precision.
+4. Test **Fetch from SFU** on a designated current or upcoming SFU test semester with weekly refresh off and no open job. Wait for **Ready for review**, then use **Discard → Confirm discard** on that test fetch only. Leave existing jobs and reviews intact. If Preview has no suitable semester, run [C3](../README.md#course-catalog) in a disposable environment at the same revision and record the Preview fetch check as pending.
+
+### Verify private review deletion
+
+1. Verify the [owner-list migration](../supabase/migrations/20261218220200_own_unlisted_reviews.sql) is live. Use only a disposable Preview account with a known legacy test review whose code has never appeared in the catalog or its history. Keep the [local C10 fixture](backend-setup.md#local-web-fixture-for-c10) on the local database. If no suitable Preview fixture exists, leave the check pending. Clear the search under **Browse course reviews** and confirm only the author sees the entry under **Your unlisted reviews**. Delete it on the matching Android build and verify it stays gone in the updated [web review directory](https://clu--pilot.expo.app/courses/review-directory). Use a separate test review to verify deletion from the web client.
+2. Older Android builds lack this list. Provide the verified update or working web alternative to testers. If deployment stops partway, pause promotion and check that `list_my_unlisted_course_reviews` is callable by the signed-in author. **Retry unlisted reviews** indicates a failed load. Restore the missing service through the reviewed rollout and repeat the deletion check before resuming. Keep private reviews out of public course search.
 
 ## SFU verification before promotion
 
