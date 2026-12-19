@@ -284,6 +284,42 @@ async function main() {
   h.close();
   console.log('PASS approval follows server time and closes at local semester end even during confirmation');
 
+  h = harness(); await h.settle();
+  const nearCutoff = { ...page({ term_ends_at: '2027-05-01T07:00:00Z',
+    job: { ...job, counts: { added: 0, changed: 0, missing: 0, unchanged: 4 },
+      finished_at: '2027-04-30T07:00:00Z', review_expires_at: '2027-05-07T07:00:00Z' } }),
+    server_now: '2027-05-01T06:59:58Z' };
+  h.state.reply = nearCutoff;
+  h.press('Refresh status');
+  h.state.elapsed = 3000; // The response outlasted the two seconds remaining in the snapshot.
+  await h.settle(); h.press('Review changes'); await h.settle();
+  assert.match(h.content(), /deadline may have passed/);
+  assert.equal(h.button('Approve changes'), undefined);
+  assert.equal(h.button('Confirm approval'), undefined);
+  assert.equal(h.calls.length, 2, 'No background reload loop, even with no diff to preview');
+  h.state.reply = page({ status: 'past', job: null });
+  h.press('Refresh catalog'); await h.settle();
+  assert.equal(h.calls.at(-1).p_action, 'dashboard');
+  assert.equal(h.button('Review changes'), undefined);
+  h.close();
+
+  h = harness(); await h.settle();
+  h.state.reply = nearCutoff;
+  h.press('Refresh status'); h.state.elapsed = 500; await h.settle();
+  h.press('Review changes'); h.press('Approve changes');
+  assert.equal([...h.timers.values()][0], 1500, 'Approval window discounts the full round trip');
+  h.state.elapsed = 2000;
+  h.press('Confirm approval'); // A delayed timer must not let the tap through.
+  assert.equal(h.calls.filter(c => c.p_action === 'approve').length, 0);
+  assert.match(h.content(), /deadline may have passed/);
+  const [[end, wait]] = h.timers;
+  assert.equal(wait, 500);
+  h.state.elapsed = 2500; end(); await h.settle();
+  assert.match(h.content(), /semester has ended/);
+  assert.equal(h.button('Refresh catalog'), undefined);
+  h.close();
+  console.log('PASS delayed dashboards and taps require a fresh check during uncertain approval time');
+
   for (const transition of ['category', 'list', 'closed']) {
     h = harness(); await h.settle();
     let deny;

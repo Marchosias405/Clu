@@ -85,6 +85,8 @@ reset role;
 update catalog_private.settings set refresh_enabled = false, next_refresh_at = null;
 insert into public.academic_terms(id, code, display_name, year, season, status, review_only)
 values (pg_temp.uid(10), '2098-fall', 'Fall 2098', 2098, 'fall', 'past', true);
+insert into course_reviews_private.reviews(id, author_id, term_id, course_code, difficulty, workload, recommend, comment)
+values (pg_temp.uid(13), pg_temp.uid(3), pg_temp.uid(10), 'CMPT 120', 3, 4, true, 'Review before calendar import.');
 
 create function pg_temp.term(payload jsonb) returns jsonb language sql as $$
   select item from jsonb_array_elements(payload->'terms') item where item->>'code' = '2098-fall';
@@ -121,12 +123,18 @@ select ok(pg_temp.term(pg_temp.add_term()) @> '{
 }', 'Adding a term returns its complete initial state');
 select is((select id from public.academic_terms where code = '2098-fall'), pg_temp.uid(10),
   'Calendar promotion retains the review term ID');
+select is((select review_only from public.academic_terms where id = pg_temp.uid(10)), false,
+  'Calendar promotion clears the review-only flag');
 select throws_ok($$select pg_temp.add_term('{"season":"summer","starts_on":"2098-05-01","ends_on":"2098-09-01"}')$$,
   '22023', null, 'End and start dates are inclusive when checking overlaps');
 select ok(pg_temp.term(pg_temp.request('fetch')) @> '{"job":{"status":"queued","origin":"manual"}}',
   'Manual fetch queues a job without a scheduled refresh');
 select throws_ok($$select pg_temp.request('fetch')$$, '40001', null, 'Duplicate fetch cannot queue a second job');
 reset role;
+select ok(exists (select 1 from course_reviews_private.reviews r join public.academic_terms t on t.id = r.term_id
+  where r.id = pg_temp.uid(13) and r.author_id = pg_temp.uid(3) and t.id = pg_temp.uid(10)
+    and r.course_code = 'CMPT 120' and r.comment = 'Review before calendar import.' and r.archived_at is null),
+  'The original author and review remain linked to the promoted semester');
 
 -- A worker may stage source data and renew a lease. Only the admin RPC can
 -- make the preview visible to students.
@@ -532,9 +540,55 @@ select ok(pg_temp.term(public.admin_course_catalog('dashboard', '{}')) @>
 select throws_ok($$select pg_temp.request('fetch')$$, '22023', null, 'Past terms cannot be fetched');
 select throws_ok($$select pg_temp.request('set_refresh', '{"enabled":true}')$$, '22023', null,
   'Past schedules cannot be re-enabled');
+select ok(pg_temp.term(pg_temp.request('set_refresh', '{"enabled":false}')) @>
+  '{"refresh_enabled":false,"next_refresh_at":null}', 'An admin can still disable refresh on a past semester');
 reset role;
 
 set constraints all immediate;
+-- Model midnight between tick and the write without sleeping or replacing the
+-- scheduler. Suppress just this fixture's current-to-past update until rollback.
+create function pg_temp.defer_test_rollover() returns trigger language plpgsql as $$
+begin
+  return null;
+end;
+$$;
+create trigger defer_test_rollover before update of status on public.academic_terms
+  for each row when (old.id = pg_temp.uid(10) and old.status = 'current' and new.status = 'past')
+  execute function pg_temp.defer_test_rollover();
+update public.academic_terms set status = 'current' where id = pg_temp.uid(10);
+set local role authenticated;
+select pg_temp.login(1);
+select throws_ok($$select pg_temp.request('fetch')$$, '22023', null,
+  'A stale current status cannot allow a manual fetch after the local end date');
+select throws_ok($$select pg_temp.request('set_refresh', '{"enabled":true}')$$, '22023', null,
+  'A stale current status cannot allow weekly refresh after the local end date');
+reset role;
+select ok(not exists (select 1 from catalog_private.jobs where term_id = pg_temp.uid(10) and status = 'queued'),
+  'Rejected manual fetch leaves the queue unchanged');
+update catalog_private.settings set refresh_enabled = true, next_refresh_at = clock_timestamp() + interval '1 day'
+  where term_id = pg_temp.uid(10);
+set local role authenticated;
+select ok(pg_temp.term(pg_temp.request('set_refresh', '{"enabled":false}')) @>
+  '{"status":"current","refresh_enabled":false,"next_refresh_at":null}',
+  'A stale term can still have its schedule disabled');
+reset role;
+
+insert into public.academic_terms(id, code, display_name, year, season, starts_on, ends_on, status) values
+  (pg_temp.uid(14), '2099-spring', 'Spring 2099', 2099, 'spring', '2099-01-01', '2099-04-30', 'upcoming'),
+  (pg_temp.uid(15), '2099-summer', 'Summer 2099', 2099, 'summer', '2099-05-01', '2099-08-31', 'upcoming');
+insert into catalog_private.settings(term_id, university) values (pg_temp.uid(14), 'sfu'), (pg_temp.uid(15), 'sfu');
+insert into catalog_private.jobs(term_id, origin, created_at) values
+  (pg_temp.uid(10), 'scheduled', now() - interval '3 minutes'),
+  (pg_temp.uid(15), 'manual', now() - interval '1 minute'),
+  (pg_temp.uid(14), 'manual', now() - interval '2 minutes');
+set local role service_role;
+select pg_temp.worker();
+select is(public.catalog_worker('claim', '{}') #>> '{term,code}', '2099-spring',
+  'A worker skips a just-ended semester and claims the oldest eligible job in the same poll');
+select is(public.catalog_worker('claim', '{}') #>> '{term,code}', '2099-summer',
+  'The next eligible job remains claimable despite the expired queue head');
+select is(public.catalog_worker('claim', '{}'), null::jsonb, 'The expired job never receives a lease');
+reset role;
 select lives_ok($$select migration_guard_private.verify_scope_enrollment()$$,
   'Database protection remains intact after catalog operations');
 select * from finish();

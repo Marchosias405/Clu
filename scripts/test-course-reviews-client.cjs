@@ -54,6 +54,14 @@ async function test(name, run) { await run(); console.log('PASS ' + name); check
     state.execute = () => { state.account = 'b'; };
     await assert.rejects(api.getMyUnlistedReviews('a'), /account changed/);
   });
+  await test('an interrupted owner-list rollout cannot look like an empty list', async () => {
+    const { api, state } = client([]);
+    state.error = { code: 'PGRST202' };
+    await assert.rejects(api.getMyUnlistedReviews('a'), /temporarily unavailable/);
+    assert.deepEqual(state.calls.map(call => call.name), ['list_my_unlisted_course_reviews']);
+    state.error = null;
+    assert.deepEqual(plain(await api.getMyUnlistedReviews('a')), { reviews: [], nextId: null });
+  });
   await test('save pins the user, canonicalizes course, trims input and omits author identifiers', async () => {
     const { api, state } = client('review-id');
     assert.equal(await api.saveCourseReview(' cmpt   276 ', 'a', input()), 'review-id');

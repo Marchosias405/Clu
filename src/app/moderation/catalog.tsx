@@ -42,7 +42,7 @@ const jobLabels = {
 function Catalog({ userId, invalidate }: Access) {
   const scroll = useRef<ScrollView>(null);
   const request = useRef({ gate: 0, ticket: 0, saving: false });
-  const [data, setData] = useState<(CatalogDashboard & { receivedAt: number }) | null>(null);
+  const [data, setData] = useState<(CatalogDashboard & { requestedAt: number; receivedAt: number }) | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pollFailures, setPollFailures] = useState(0);
@@ -64,9 +64,10 @@ function Catalog({ userId, invalidate }: Access) {
     const ticket = ++state.ticket;
     if (!poll) { state.saving = true; setBusy(true); setFormError(''); }
     try {
+      const requestedAt = performance.now();
       const next = await catalogAction(userId, action);
       if (ticket !== state.ticket) return;
-      setData({ ...next, receivedAt: performance.now() });
+      setData({ ...next, requestedAt, receivedAt: performance.now() });
       setError('');
       setPollFailures(0);
       if (action.type !== 'dashboard' && action.type !== 'set_refresh') open('list');
@@ -142,7 +143,7 @@ function Catalog({ userId, invalidate }: Access) {
     <ScrollView ref={scroll} nativeID="clu-mod-scroll-catalog" contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       {review?.job ? <Review key={review.job.id} term={review} job={review.job} loadPreview={loadPreview}
-        serverNow={data.server_now} receivedAt={data.receivedAt}
+        serverNow={data.server_now} requestedAt={data.requestedAt} receivedAt={data.receivedAt}
         busy={busy} run={run} close={reload} top={top} /> : <>
         <ModerationRegion area="context">
           <Text style={local.eyebrow}>UNIVERSITY</Text>
@@ -272,8 +273,8 @@ function SemesterForm({ school, terms, busy, run, close, error }: Actions & {
   </ModerationRegion>;
 }
 
-function Review({ loadPreview, serverNow, receivedAt, term, job, run, busy, close, top }: Actions & {
-  loadPreview: LoadPreview; serverNow?: string; receivedAt: number;
+function Review({ loadPreview, serverNow, requestedAt, receivedAt, term, job, run, busy, close, top }: Actions & {
+  loadPreview: LoadPreview; serverNow?: string; requestedAt: number; receivedAt: number;
   term: CatalogTerm; job: CatalogJob; close(): void; top(): void;
 }) {
   const [{ kind, offset }, setPage] = useState({ kind: PREVIEW_KINDS.find(k => job.counts[k] > 0), offset: 0 });
@@ -282,18 +283,31 @@ function Review({ loadPreview, serverNow, receivedAt, term, job, run, busy, clos
   const [attempt, setAttempt] = useState(0);
   const [confirm, setConfirm] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
-  // Estimate elapsed time since the dashboard response with a monotonic
-  // clock. Only the database can authorize approval after its lock waits.
+  // The server sampled its clock somewhere between request and receipt.
+  // Stop offering approval at the earliest possible cutoff, but don't
+  // claim expiry until the latest one. The database still has final say.
   const deadline = approvalDeadline(term, job, serverNow);
-  const cutoff = deadline ? receivedAt + deadline.remaining : null;
-  const [expired, setExpired] = useState(() => cutoff !== null && cutoff <= performance.now());
+  const earliest = deadline ? requestedAt + deadline.remaining : null;
+  const latest = deadline ? receivedAt + deadline.remaining : null;
+  const [checkedAt, setCheckedAt] = useState(() => performance.now());
+  const expired = latest !== null && checkedAt >= latest;
+  const uncertain = !expired && earliest !== null && checkedAt >= earliest;
+  const nextCheck = expired ? null : uncertain ? latest : earliest;
   const gaps = hasGaps(job);
   const total = kind ? job.counts[kind] : 0;
   useEffect(() => {
-    if (expired || cutoff === null) return;
-    const timer = setTimeout(() => setExpired(true), Math.max(0, cutoff - performance.now()));
+    if (nextCheck === null) return;
+    const timer = setTimeout(() => setCheckedAt(performance.now()), Math.max(0, nextCheck - performance.now()));
     return () => clearTimeout(timer);
-  }, [expired, cutoff]);
+  }, [checkedAt, nextCheck]);
+
+  function canApproveNow() {
+    // A tap can arrive before a delayed timer runs after the app resumes.
+    const now = performance.now();
+    if (earliest === null || now < earliest) return true;
+    setCheckedAt(now);
+    return false;
+  }
 
   useEffect(() => {
     if (!kind) return;
@@ -340,7 +354,12 @@ function Review({ loadPreview, serverNow, receivedAt, term, job, run, busy, clos
           ? 'This semester has ended. Return to All semesters.'
           : 'This preview expired. Return to All semesters and fetch again.'}
       </Text>
-        : confirm ? <View style={local.summary}>
+        : uncertain ? <View style={styles.notice}>
+          <Text style={styles.body} accessibilityLiveRegion="polite">
+            The approval deadline may have passed. Refresh the catalog and reopen the review to check.
+          </Text>
+          <Button title="Refresh catalog" disabled={busy} onPress={close} />
+        </View> : confirm ? <View style={local.summary}>
           <Text style={local.label}>Publish to {term.display_name}?</Text>
           <Text style={styles.body}>Apply the entire fetch, including {job.counts.added} additions and {job.counts.changed} changes.</Text>
           {gaps && <Pressable accessibilityRole="checkbox" accessibilityLabel="I accept the gaps in this fetch"
@@ -349,12 +368,13 @@ function Review({ loadPreview, serverNow, receivedAt, term, job, run, busy, clos
             <Text style={styles.buttonText}>{acknowledged ? '☑' : '☐'} I accept the gaps in this fetch</Text>
           </Pressable>}
           <Button title="Confirm approval" primary disabled={busy || (gaps && !acknowledged)}
-            onPress={() => run({ type: 'approve', term, acknowledgeGaps: acknowledged })} />
+            onPress={() => { if (canApproveNow()) run({ type: 'approve', term, acknowledgeGaps: acknowledged }); }} />
           <Button title="Keep reviewing" disabled={busy} onPress={() => { setConfirm(false); setAcknowledged(false); }} />
         </View> : <>
           <Text style={styles.small}>{deadline ? 'Approve by ' + timestamp(deadline.expires)
             : 'The server checks the review deadline when you approve.'}</Text>
-          <Button title="Approve changes" primary disabled={busy || (!!kind && !rows)} onPress={() => setConfirm(true)} />
+          <Button title="Approve changes" primary disabled={busy || (!!kind && !rows)}
+            onPress={() => { if (canApproveNow()) setConfirm(true); }} />
         </>}
     </ModerationRegion>
     <ModerationRegion area="panel">

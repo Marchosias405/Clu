@@ -224,6 +224,25 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     app.press(label); app.switchAccount(B); await app.settle();
     assert.doesNotMatch(app.content(), /unlisted reviews|Fall 2020|Delete review/);
   });
+  await test('a missing owner list offers a retry without exposing private reviews in search', async () => {
+    let available = false;
+    const app = harness('directory', {
+      unlisted: async () => {
+        if (!available) throw Error('temporarily unavailable');
+        return { reviews: [{ id: 'mine', code: 'ZZXY 223W', term: 'Fall 2020', hidden: false }], nextId: null };
+      },
+    });
+    await app.settle();
+    assert.match(app.content(), /Couldn’t load your unlisted reviews/);
+    available = true;
+    app.press('Retry unlisted reviews'); await app.settle();
+    assert.match(app.content(), /Fall 2020/);
+    assert.doesNotMatch(app.content(), /Retry unlisted reviews/);
+    app.query('ZZXY 223W'); app.advance();
+    app.searches[0].resolve({ data: [] }); await app.settle();
+    assert.match(app.content(), /Course not found/);
+    assert.doesNotMatch(app.content(), /Fall 2020|Your unlisted reviews/);
+  });
   await test('refocus waits until the pending deletion settles before listing retained reviews', async () => {
     const removal = deferred();
     let deleted = false, reads = 0;

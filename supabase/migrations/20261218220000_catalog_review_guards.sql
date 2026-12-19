@@ -65,11 +65,13 @@ begin
     and (t.code = school_year || '-' || season_name or (starts <= t.ends_on and ends >= t.starts_on)))
   then raise exception using errcode = '22023', message = 'That semester exists or overlaps another term.'; end if;
 
+  -- Promote in place so existing reviews retain their term ID. State this
+  -- explicitly here as well as in the shared promote_review_only_term trigger.
   insert into public.academic_terms as t(code, display_name, year, season, starts_on, ends_on, status)
     values (school_year || '-' || season_name, initcap(season_name) || ' ' || school_year,
       school_year, season_name, starts, ends, catalog_private.term_status(starts, ends, school.timezone))
     on conflict (code) do update set starts_on = excluded.starts_on, ends_on = excluded.ends_on,
-      display_name = excluded.display_name, status = excluded.status where t.review_only
+      display_name = excluded.display_name, status = excluded.status, review_only = false where t.review_only
     returning id into new_id;
   insert into catalog_private.settings(term_id, university, refresh_enabled, next_refresh_at, created_by)
     values (new_id, school.code, scheduled, case when scheduled then clock_timestamp() + interval '7 days' end, actor);
@@ -212,6 +214,9 @@ language plpgsql security definer set search_path = '' as $$
 declare
   actor uuid := safety_private.require_profile_admin();
   target uuid;
+  term_start date;
+  term_end date;
+  school_tz text;
   job catalog_private.jobs;
   category text;
   skip_rows integer;
@@ -242,20 +247,29 @@ begin
   elsif action = 'add_term' then
     perform catalog_private.add_term(data, actor);
   elsif action in ('fetch','set_refresh') then
-    select s.term_id into target from catalog_private.settings s
+    select s.term_id, t.starts_on, t.ends_on, u.timezone into target, term_start, term_end, school_tz
+      from catalog_private.settings s
       join public.academic_terms t on t.id = s.term_id
+      join catalog_private.universities u on u.code = s.university
       where s.university = data->>'university' and t.code = data->>'term_code'
-        and not t.review_only and t.status <> 'past';
+        and not t.review_only and (disabling or t.status <> 'past')
+      for update of s, t;
     if not found then raise exception using errcode = '22023', message = 'Select a current or upcoming term.'; end if;
     if action = 'set_refresh' then
       if jsonb_typeof(data->'enabled') is distinct from 'boolean' then
         raise exception using errcode = '22023', message = 'Choose whether to refresh.'; end if;
       enabled := (data->>'enabled')::boolean;
+      -- A tick or row lock can cross midnight. Evaluate the school calendar
+      -- at the write, while still allowing an expired schedule to be disabled.
       update catalog_private.settings set refresh_enabled = enabled,
         next_refresh_at = case when enabled then clock_timestamp() + interval '7 days' end,
-        updated_by = actor, updated_at = clock_timestamp() where term_id = target;
+        updated_by = actor, updated_at = clock_timestamp()
+        where term_id = target and (disabling or catalog_private.term_status(term_start, term_end, school_tz) <> 'past');
+      if not found then raise exception using errcode = '22023', message = 'Select a current or upcoming term.'; end if;
       if disabling then perform catalog_private.tick(); end if;
     else
+      if catalog_private.term_status(term_start, term_end, school_tz) = 'past' then
+        raise exception using errcode = '22023', message = 'Select a current or upcoming term.'; end if;
       insert into catalog_private.jobs(term_id, origin, requested_by) values (target, 'manual', actor)
         on conflict do nothing;
       if not found then raise exception using errcode = '40001', message = 'A fetch or review is already open.'; end if;
@@ -308,12 +322,14 @@ begin
       on conflict (singleton) do update set last_worker_at = excluded.last_worker_at;
     update catalog_private.jobs q set status = 'running', lease_id = gen_random_uuid(),
       lease_until = clock_timestamp() + interval '30 minutes'
-      where q.id = (select id from catalog_private.jobs where status = 'queued' order by created_at limit 1)
-        and exists (select 1 from public.academic_terms t
-          join catalog_private.settings s on s.term_id = t.id
-          join catalog_private.universities u on u.code = s.university
-          where t.id = q.term_id and not t.review_only
-            and catalog_private.term_status(t.starts_on, t.ends_on, u.timezone) <> 'past')
+      where q.id = (
+        select candidate.id from catalog_private.jobs candidate
+        join public.academic_terms t on t.id = candidate.term_id
+        join catalog_private.settings s on s.term_id = t.id
+        join catalog_private.universities u on u.code = s.university
+        where candidate.status = 'queued' and not t.review_only
+          and catalog_private.term_status(t.starts_on, t.ends_on, u.timezone) <> 'past'
+        order by candidate.created_at, candidate.id limit 1)
       returning * into job;
     if not found then return null; end if;
     return (select jsonb_build_object('job_id', job.id, 'lease_id', job.lease_id, 'university', s.university,

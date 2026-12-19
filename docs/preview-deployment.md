@@ -4,7 +4,13 @@ Before changing recovery emails or the Expo Hosting `account` alias, follow the 
 
 GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the four Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
 
-Before promoting the catalog and [warning confirmation changes](admin-profile-reviews.md#preview-rollout), test the matching client and migrations together on disposable fixtures. Confirm the author can delete a retained review under **Browse course reviews → Your unlisted reviews**. Older builds lack that list. Keep the matching Android build available to testers and verify the updated web client as an alternative. If deployment stops after the migrations, check which RPCs are live before directing testers to either client. Pause rollout until a verified deletion path is available. Preserve the catalog restrictions and private review data.
+## Catalog and review rollout
+
+Before promoting the catalog and [warning confirmation changes](admin-profile-reviews.md#preview-rollout), test the matching client and migrations together on disposable fixtures.
+
+1. Follow the [catalog worker setup](admin-course-catalog.md#run-the-backend) for the target project. Verify the existing supervised process or start one on a trusted host with credentials supplied by its secret store. Avoid duplicate workers. Confirm **Admin tools → Course catalog → Last worker check** advances before testing fetches.
+2. Verify the [owner-list migration](../supabase/migrations/20261218220200_own_unlisted_reviews.sql) is live. Test deletion of a retained unlisted review as its author on the matching Android build and the updated [web review directory](https://clu--pilot.expo.app/courses/review-directory). Clear the search to see **Your unlisted reviews**. Check that a second account cannot see the entry.
+3. Older Android builds lack this list. Provide the verified update or working web alternative to testers. If deployment stops partway, pause promotion and check that `list_my_unlisted_course_reviews` is callable by the signed-in author. **Retry unlisted reviews** indicates a failed load. Restore the missing service through the reviewed rollout and repeat the deletion check before resuming. Keep private reviews out of public course search.
 
 ## SFU verification before promotion
 

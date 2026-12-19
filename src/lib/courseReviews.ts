@@ -52,8 +52,10 @@ async function reviewRpc(name: string, args: Record<string, unknown>, expectedUs
   const { data, error } = await supabase.rpc(name, args).setHeader("Authorization", `Bearer ${token}`);
   await reviewSession(expectedUserId);
   if (error) {
-    // Older servers have no separate list for uncatalogued reviews.
-    if (name === "list_my_unlisted_course_reviews" && error.code === "PGRST202") return [];
+    // A missing owner-list endpoint during rollout is not proof the author has no reviews.
+    if (name === "list_my_unlisted_course_reviews" && error.code === "PGRST202") {
+      throw new Error("Your unlisted reviews are temporarily unavailable. Please retry.");
+    }
     // Older API deployments still serve anonymous reviews without a major.
     if (name === "list_course_reviews_with_major" && error.code === "PGRST202") {
       return reviewRpc("list_course_reviews", args, expectedUserId);
