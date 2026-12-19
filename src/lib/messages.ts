@@ -57,6 +57,7 @@ function timestampMicros(value: string): bigint {
 function safeError(error: unknown): MessagingError {
   if (error instanceof MessagingError) return error;
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+  if (code === 'PT403') return new MessagingError(code, 'Your Clu account is temporarily suspended.');
   if (code === '42501' && error && typeof error === 'object' && 'message' in error
     && error.message === 'Verify your SFU email to message classmates.') return new MessagingError(code, error.message);
   if (code === '42501') return new MessagingError(code, 'This conversation is unavailable to your account. Refresh or sign in again.');
@@ -228,10 +229,20 @@ function conversationPage(
   });
 }
 
-export async function startDirectConversation(userId: string, otherProfileId: string): Promise<string> {
+function conversationPeer(userId: string, otherProfileId: string) {
   const otherId = uuid(otherProfileId, 'profile');
   if (otherId === uuid(userId, 'account')) invalid('Choose someone else to message.');
-  const data = await call(userId, 'start_direct_conversation', { p_other_profile_id: otherId });
+  return otherId;
+}
+
+export async function startDirectConversation(userId: string, otherProfileId: string): Promise<string> {
+  const data = await call(userId, 'start_direct_conversation', { p_other_profile_id: conversationPeer(userId, otherProfileId) });
+  return parse(() => uuid(data, 'conversation'));
+}
+
+export async function startLeaderboardConversation(userId: string, profileId: string): Promise<string> {
+  // The server rechecks both visibility settings even for an existing chat.
+  const data = await call(userId, 'start_leaderboard_conversation', { p_profile_id: conversationPeer(userId, profileId) });
   return parse(() => uuid(data, 'conversation'));
 }
 

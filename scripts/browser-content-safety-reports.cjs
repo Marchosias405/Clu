@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { openRoute, reloadSignedIn } = require('./browser-auth-navigation.cjs');
+const { openRoute, reloadSignedIn, logOutFromProfile } = require('./browser-auth-navigation.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { countStudentFixtureReports } = require('./local-student-fixtures.cjs');
@@ -17,10 +17,10 @@ async function fits(control) {
   assert.ok(box && box.width >= 48 && box.height >= 48 && box.x >= -1 && box.x + box.width <= 321,
     'Content report controls fit the 320px viewport with 48px targets');
 }
-async function switchAccount(page, origin, account, name) {
+async function switchAccount(page, origin, authOrigin, account, name) {
   await openRoute(page, origin);
   await page.getByRole('tab', { name: 'Profile', exact: true }).click();
-  await page.getByText('Log Out', { exact: true }).click();
+  await logOutFromProfile(page, authOrigin);
   await page.getByRole('textbox', { name: 'Email address', exact: true }).fill(account.email);
   await page.getByPlaceholder('Enter your password').fill(account.password);
   await page.getByText('Sign In', { exact: true }).click();
@@ -59,7 +59,7 @@ async function retryReport(page, account, type, saved) {
   } finally { await page.unroute(saved.rpc, observe); }
 }
 
-async function checkContentSafetyReports({ poster, helper, origin, accounts, conversationUrl, body, offering }) {
+async function checkContentSafetyReports({ poster, helper, origin, authOrigin, accounts, conversationUrl, body, offering }) {
   const a = poster.page, b = helper.page;
   await a.setViewportSize({ width: 320, height: 760 });
   await b.setViewportSize({ width: 320, height: 760 });
@@ -80,12 +80,12 @@ async function checkContentSafetyReports({ poster, helper, origin, accounts, con
   await openRoute(a, messageReportUrl);
   await a.getByRole('button', { name: 'Retry report', exact: true }).waitFor();
   assert.equal(await a.getByRole('textbox', { name: 'Report details', exact: true }).inputValue(), details);
-  await switchAccount(a, origin, accounts[1], helper.name);
+  await switchAccount(a, origin, authOrigin, accounts[1], helper.name);
   await openRoute(a, messageReportUrl);
   await a.getByText('This item is not available to your account.', { exact: false }).waitFor();
   assert.equal(await a.getByRole('textbox', { name: 'Report details', exact: true }).inputValue(), '', 'A new account cannot see the old account report draft');
   assert.equal(await a.getByRole('button', { name: 'Retry report', exact: true }).count(), 0);
-  await switchAccount(a, origin, accounts[0], poster.name);
+  await switchAccount(a, origin, authOrigin, accounts[0], poster.name);
   await openRoute(a, messageReportUrl);
   await a.getByRole('radio', { name: 'Other', exact: true }).click();
   assert.equal(await a.getByRole('textbox', { name: 'Report details', exact: true }).inputValue(), '', 'Signing back in starts a fresh report');

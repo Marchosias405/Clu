@@ -14,6 +14,9 @@ $$;
 create function pg_temp.act(r integer,k text,op integer,v integer default 0,rv timestamptz default null) returns jsonb language sql as $$
   select public.enforce_moderation_report(pg_temp.uid(r),pg_temp.uid(op),v,k,'Please follow the community rules.',rv);
 $$;
+create function pg_temp.warn(r integer,op integer,expected integer,v integer default 0) returns jsonb language sql as $$
+  select public.enforce_moderation_report(pg_temp.uid(r),pg_temp.uid(op),v,'warn','Please follow the community rules.',null,expected);
+$$;
 create temp table results(name text primary key,value jsonb);
 grant all on results to authenticated;
 insert into auth.users(raw_app_meta_data,id,email,email_confirmed_at)
@@ -56,20 +59,27 @@ from unnest(array['anon','authenticated','service_role']) role cross join unnest
 select ok(not has_function_privilege(role,'public.enforce_moderation_report(uuid,uuid,integer,text,text,timestamptz)','execute'),role||' cannot enforce')
 from unnest(array['anon','service_role']) role;
 select ok(not p.prosecdef,'Public enforcement wrapper uses invoker rights') from pg_proc p where p.oid='public.enforce_moderation_report(uuid,uuid,integer,text,text,timestamptz)'::regprocedure;
+select ok(not has_function_privilege(role,'public.enforce_moderation_report(uuid,uuid,integer,text,text,timestamptz,integer)','execute'),role||' cannot confirm report warnings')
+from unnest(array['anon','service_role']) role;
+select ok(not p.prosecdef,'Count-aware enforcement wrapper uses invoker rights') from pg_proc p where p.oid='public.enforce_moderation_report(uuid,uuid,integer,text,text,timestamptz,integer)'::regprocedure;
 
 set local role authenticated;
 select pg_temp.login(1);
 select throws_ok($$select pg_temp.act(1001,'warn',3001)$$,'42501',null,'Ordinary student cannot warn');
+select throws_ok($$select pg_temp.warn(1001,3001,0)$$,'42501',null,'Student cannot use the count-aware warning RPC');
 select pg_temp.login(3);
 select throws_ok($$select pg_temp.act(1001,'warn',3001)$$,'42501',null,'Moderator triage does not confer enforcement');
+select throws_ok($$select pg_temp.warn(1001,3001,0)$$,'42501',null,'Moderator cannot use the count-aware warning RPC');
 select pg_temp.login(4);
 select throws_ok($$select pg_temp.act(1001,'invalid',3001)$$,'22023',null,'Unknown action denied');
 select throws_ok($$select pg_temp.act(9999,'warn',3001)$$,'42501',null,'Unknown report denied');
 insert into results values('warning',pg_temp.act(1001,'warn',3001));
 select is((select value->>'warning_count' from results where name='warning'),'1','First warning counted');
 select is(pg_temp.act(1001,'warn',3001),(select value from results where name='warning'),'Exact retry returns original receipt');
+select is(pg_temp.warn(1001,3001,0),(select value from results where name='warning'),'Updated client can retry a legacy first warning');
 select throws_ok($$select pg_temp.act(1001,'suspend_7_days',3001)$$,'22023',null,'Operation ID cannot change action');
 select throws_ok($$select pg_temp.act(1001,'warn',3002,1)$$,'PT409',null,'Second operation cannot double-warn same report');
+select throws_ok($$select pg_temp.warn(1001,3002,1,1)$$,'PT409',null,'A fresh count cannot authorize a duplicate warning for the same incident');
 select is((public.get_moderation_enforcement(pg_temp.uid(1001))->>'warning_count'),'1','Duplicate attempts do not count');
 select pg_temp.login(2);
 select is(jsonb_array_length(public.get_my_account_standing()->'notices'),0,'Warning alone no longer requires acknowledgement');
@@ -89,13 +99,28 @@ select pg_temp.login(1);
 select is((select count(*)::integer from public.get_my_notifications_v2()),0,'Reporter cannot see recipient warning');
 select throws_ok($$select notifications_private.copy_warning(null,null)$$,'42501',null,'Student cannot author warning notifications');
 select pg_temp.login(4);
-select public.enforce_moderation_report(pg_temp.uid(1002),pg_temp.uid(3002),0,'warn',repeat('x',2000),null);
+insert into results values('other-report',public.get_moderation_enforcement(pg_temp.uid(1003)));
+select is((select value->>'warning_count' from results where name='other-report'),'1','Other report was opened at one warning');
+select public.enforce_moderation_report(pg_temp.uid(1002),pg_temp.uid(3002),0,'warn',repeat('x',2000),null,1);
 select pg_temp.login(2);
 select ok((select char_length(body)>2000 and position(repeat('x',2000) in body)>0 from public.get_my_notifications_v2() where read_at is null),'Maximum reason remains intact in bell notification');
 select is(public.mark_all_my_notifications_read_v2(),1,'New mark-all includes warning');
 select is(public.mark_all_my_notifications_read_v2(),0,'Warning mark-all retry is idempotent');
 select pg_temp.login(4);
-insert into results values('third',pg_temp.act(1003,'warn',3003));
+select throws_ok($$select pg_temp.warn(1003,3003,null)$$,'22023',null,'Explicit null cannot omit the count');
+select throws_ok($$select pg_temp.warn(1003,3003,-1)$$,'22023',null,'Negative count rejected');
+select throws_ok($$select pg_temp.act(1003,'warn',3003)$$,'PT409',null,'Legacy confirmation cannot issue a subsequent warning');
+select throws_ok($$select pg_temp.warn(1003,3003,(value->>'warning_count')::integer,(value->>'version')::integer)
+  from results where name='other-report'$$,'PT409',null,'A stale warning from another report cannot trigger a suspension');
+select is(public.get_moderation_enforcement(pg_temp.uid(1003))->>'version','0','Stale confirmation leaves the report version unchanged');
+select pg_temp.login(2);
+select is(public.get_my_account_standing()->>'warning_count','2','Rejected report warnings leave the count unchanged');
+select is(public.get_my_account_standing()->>'suspended','false','Rejected report warnings leave the student active');
+select is(public.get_my_notification_unread_count_v2(),0,'Rejected report warnings add no notice');
+select pg_temp.login(4);
+insert into results values('third',pg_temp.warn(1003,3003,2));
+select is(pg_temp.warn(1003,3003,2),(select value from results where name='third'),'Exact retry with the original nonzero count returns the same receipt');
+select throws_ok($$select pg_temp.warn(1003,3003,3)$$,'22023',null,'A retry cannot substitute the latest warning count');
 select is((select value->>'warning_count' from results where name='third'),'3','Third warning counted');
 select is((select value->>'automatic_suspension' from results where name='third'),'true','Third warning suspends');
 select ok((select (value->>'suspended_until')::timestamptz between now()+interval '7 days' and now()+interval '7 days 1 minute' from results where name='third'),'Seven-day expiry is server-calculated');
@@ -120,9 +145,9 @@ select is((public.get_my_account_standing()->>'suspended'),'false','Expiry resto
 select lives_ok($$select * from public.get_request_feed()$$,'RPC available after expiry');
 select is((select count(*)::integer from public.get_my_notifications_v2()),3,'All warnings remain readable after suspension expires');
 select pg_temp.login(4);
-select is((pg_temp.act(1004,'warn',3004)->>'automatic_suspension'),'false','Fourth warning starts new cycle');
-select is((pg_temp.act(1005,'warn',3005)->>'automatic_suspension'),'false','Fifth warning does not suspend');
-select is((pg_temp.act(1006,'warn',3006)->>'automatic_suspension'),'true','Sixth warning starts next seven-day suspension');
+select is((pg_temp.warn(1004,3004,3)->>'automatic_suspension'),'false','Fourth warning starts new cycle');
+select is((pg_temp.warn(1005,3005,4)->>'automatic_suspension'),'false','Fifth warning does not suspend');
+select is((pg_temp.warn(1006,3006,5)->>'automatic_suspension'),'true','Sixth warning starts next seven-day suspension');
 select is((pg_temp.act(1007,'suspend_7_days',3007)->>'warning_count'),'6','Manual suspension does not add warning');
 select throws_ok($$select pg_temp.act(1010,'remove_review',3010,0,'2000-01-01')$$,'PT409',null,'Cannot remove a review edited since admin loaded it');
 insert into results values('before_summary',public.get_course_review_summary((select code from course)));

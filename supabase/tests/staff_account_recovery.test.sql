@@ -91,7 +91,7 @@ insert into safety_private.reports(id,reporter_id,reported_profile_id,operation_
  select pg_temp.uid(1000+n),pg_temp.uid(1),pg_temp.uid(2),gen_random_uuid(),'student','spam','',digest(n::text,'sha256'),'{}','escalated' from generate_series(1,4) n;
 set local role authenticated;
 select pg_temp.login(3);
-insert into results select 'w'||n,public.enforce_moderation_report(pg_temp.uid(1000+n),pg_temp.uid(2000+n),0,'warn','Original warning reason for this incident.',null) from generate_series(1,3) n;
+insert into results select 'w'||n,public.enforce_moderation_report(pg_temp.uid(1000+n),pg_temp.uid(2000+n),0,'warn','Original warning reason for this incident.',null,n-1) from generate_series(1,3) n order by n;
 insert into results values('s1',public.enforce_moderation_report(pg_temp.uid(1004),pg_temp.uid(2004),0,'suspend_7_days','Independent manual suspension for this incident.',null));
 select pg_temp.login(2);
 insert into results select 'a'||n,to_jsonb(public.submit_moderation_appeal(pg_temp.action('w'||n),pg_temp.uid(3000+n),'Please reconsider the warning with this context.')) from generate_series(1,2) n;

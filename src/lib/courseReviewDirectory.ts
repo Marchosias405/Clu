@@ -5,11 +5,6 @@ export type ReviewDirectoryPage = { courses: ReviewCourse[]; nextCode: string | 
 
 const pageSize = 25;
 
-export function exactReviewCourseCode(value: string): string | null {
-  const match = /^([A-Z]{2,5})\s*([0-9]{3}[A-Z]?)$/.exec(value.trim().toUpperCase());
-  return match ? `${match[1]} ${match[2]}` : null;
-}
-
 export async function searchReviewCourses(query: string, afterCode: string | null): Promise<ReviewDirectoryPage> {
   const { data, error } = await supabase.rpc("search_review_courses", {
     p_query: query.trim(), p_after_code: afterCode, p_limit: pageSize + 1,

@@ -4,6 +4,24 @@ Before changing recovery emails or the Expo Hosting `account` alias, follow the 
 
 GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the four Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
 
+## Catalog and review rollout
+
+Before promoting the catalog and [warning confirmation changes](admin-profile-reviews.md#preview-rollout), test the matching client and migrations together on disposable fixtures.
+
+### Update the catalog worker
+
+**Deploy Preview** does not deploy the Node worker. A heartbeat alone cannot identify which revision is running.
+
+1. After the [guarded Preview migrations](#approving-a-hosted-migration) succeed, deploy the reviewed checkout for the tested release commit to the trusted worker host. Follow the [catalog worker setup](admin-course-catalog.md#run-the-backend) and supply Preview credentials from the host's secret store.
+2. Let any active fetch finish. Point the supervisor at the new checkout and restart the existing worker. For a first installation, start one supervised `npm run catalog:worker -- --loop` process. Verify that exactly one worker is running from the tested commit.
+3. Open **Admin tools → Course catalog** and choose **Refresh status**. Confirm **Last worker check** advances after the restart. Allow for the display's minute precision.
+4. Test **Fetch from SFU** on a designated current or upcoming SFU test semester with weekly refresh off and no open job. Wait for **Ready for review**, then use **Discard → Confirm discard** on that test fetch only. Leave existing jobs and reviews intact. If Preview has no suitable semester, run [C3](../README.md#course-catalog) in a disposable environment at the same revision and record the Preview fetch check as pending.
+
+### Verify private review deletion
+
+1. Verify the [owner-list migration](../supabase/migrations/20261218220200_own_unlisted_reviews.sql) is live. Use only a disposable Preview account with a known legacy test review whose code has never appeared in the catalog or its history. Keep the [local C10 fixture](backend-setup.md#local-web-fixture-for-c10) on the local database. If no suitable Preview fixture exists, leave the check pending. Clear the search under **Browse course reviews** and confirm only the author sees the entry under **Your unlisted reviews**. Delete it on the matching Android build and verify it stays gone in the updated [web review directory](https://clu--pilot.expo.app/courses/review-directory). Use a separate test review to verify deletion from the web client.
+2. Older Android builds lack this list. Provide the verified update or working web alternative to testers. If deployment stops partway, pause promotion and check that `list_my_unlisted_course_reviews` is callable by the signed-in author. **Retry unlisted reviews** indicates a failed load. Restore the missing service through the reviewed rollout and repeat the deletion check before resuming. Keep private reviews out of public course search.
+
 ## SFU verification before promotion
 
 1. Open [Resend domains](https://resend.com/domains). Confirm that `auth.joinclu.app` is verified for sending. In [API keys](https://resend.com/api-keys), use a sending key authorized for `verification@auth.joinclu.app`. Restrict a new key to the sending domain. A working key needs no rotation.
@@ -54,6 +72,10 @@ alias used in password-recovery emails.
 - In Expo, use the existing `preview` environment, its public Supabase settings, the `GOOGLE_SERVICES_JSON` Android client file variable and the existing Android signing credentials. The APK consumes an EAS Android build when the workflow run has no usable build receipt. Check the account’s build allowance before enabling deployments.
 
 ## Approving a hosted migration
+
+For the [leaderboard migration](../supabase/migrations/20261216015244_points_leaderboard.sql), schedule a quiet window for point transfers, profile changes and account deletion. Check for active writers on `public.points_wallets`, `public.profiles` and `account_private.deletions`. The migration takes those locks in that order with `NOWAIT` before changing the schema. If a lock is busy, let the migration roll back, verify the history and review a fresh dry run during a quiet window. Leave student transactions running.
+
+While the index builds, new writes can wait until commit. The five-second lock timeout for subsequent statements does not cap how long other writers wait. If the wallet table has grown substantially, stop and review a separate concurrent index rollout before proceeding.
 
 When Preview has pending migrations, the deployment checks the exact plan before spending an Android build and again immediately before applying it. The run reports the pending filenames and a SHA-256 digest covering the project, Supabase configuration, migration order and SQL contents. An empty plan can proceed without a database approval.
 

@@ -66,7 +66,7 @@ async function main() {
     page=await adminContext.newPage();page.setDefaultTimeout(25000);
     const studentPage=await targetContext.newPage();studentPage.setDefaultTimeout(25000);
     await page.goto(origin);await login(page,admin);await studentPage.goto(origin);await login(studentPage,target);
-    const issue=(index)=>rpc(admin,'enforce_moderation_report',{p_report_id:reports[index],p_operation_id:randomUUID(),p_expected_version:0,p_kind:'warn',p_reason:`Test incident number ${index+1}: please follow the community rules.`,p_review_updated_at:null});
+    const issue=(index)=>rpc(admin,'enforce_moderation_report',{p_report_id:reports[index],p_operation_id:randomUUID(),p_expected_version:0,p_kind:'warn',p_expected_warning_count:index,p_reason:`Test incident number ${index+1}: please follow the community rules.`,p_review_updated_at:null});
     const first=await issue(0);
     await profile(studentPage,origin);
     await studentPage.getByRole('button',{name:'Account decisions and appeals',exact:true}).press('Enter');

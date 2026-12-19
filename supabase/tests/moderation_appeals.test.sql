@@ -30,8 +30,10 @@ insert into safety_private.reports(id,reporter_id,reported_profile_id,operation_
 select pg_temp.uid(1000+n),pg_temp.uid(1),pg_temp.uid(2),pg_temp.uid(2000+n),'student','spam','',digest(n::text,'sha256'),'{}','escalated'
 from generate_series(1,30) n;
 update safety_private.reports set target_type='course_review',course_review_id=pg_temp.uid(200) where id=pg_temp.uid(1010);
-create function pg_temp.act(r integer,k text default 'warn',rv timestamptz default null) returns jsonb language sql as $$
+create function pg_temp.act(r integer,k text,rv timestamptz default null) returns jsonb language sql as $$
  select public.enforce_moderation_report(pg_temp.uid(1000+r),pg_temp.uid(3000+r),0,k,'Original reason for this action.',rv); $$;
+create function pg_temp.warn(r integer,expected integer) returns jsonb language sql as $$
+ select public.enforce_moderation_report(pg_temp.uid(1000+r),pg_temp.uid(3000+r),0,'warn','Original reason for this action.',null,expected); $$;
 create function pg_temp.aid(n text) returns uuid language sql as $$ select (value->>'action_id')::uuid from results where name=n; $$;
 create function pg_temp.apid(n text) returns uuid language sql as $$ select (value#>>'{}')::uuid from results where name=n; $$;
 create function pg_temp.appeal(n text,op integer) returns uuid language sql as $$
@@ -55,7 +57,9 @@ where n.nspname='public' and p.proname in('get_my_moderation_actions','submit_mo
 
 set local role authenticated;
 select pg_temp.login(4);
-insert into results values('w1',pg_temp.act(1)),('w2',pg_temp.act(2)),('w3',pg_temp.act(3));
+insert into results values('w1',pg_temp.warn(1,0)),('w2',pg_temp.warn(2,1)),('w3',pg_temp.warn(3,2));
+insert into results values('before-appeal',public.get_moderation_enforcement(pg_temp.uid(1005)));
+select is((select value->>'warning_count' from results where name='before-appeal'),'3','Pending report shows three warnings before appeal');
 select pg_temp.login(2);
 select is(public.get_my_account_standing()->>'suspended','true','Three warnings suspend');
 select is(jsonb_array_length(public.get_my_moderation_actions()),3,'Suspended author can view all own actions');
@@ -79,6 +83,9 @@ select pg_temp.login(4);
 select is(jsonb_array_length(public.list_moderation_appeals()),1,'Original admin may review pending appeal');
 select is(public.get_moderation_appeal(pg_temp.apid('a1'))->>'original_admin','true','Original-admin relationship shown without identity');
 insert into results values('d1',pg_temp.resolve('a1',6001));
+select throws_ok($$select pg_temp.warn(5,(value->>'warning_count')::integer) from results where name='before-appeal'$$,
+ 'PT409',null,'Overturning a warning invalidates an open report confirmation for the same student');
+select is(pg_temp.warn(2,1),(select value from results where name='w2'),'A successful pre-appeal warning can still replay its original receipt');
 select is(pg_temp.resolve('a1',6001),(select value from results where name='d1'),'Exact resolution retry returns same decision');
 select throws_ok($$select pg_temp.resolve('a1',6001,'upheld')$$,'22023',null,'Decision retry cannot change result');
 select pg_temp.login(5);
@@ -90,7 +97,8 @@ select lives_ok($$select * from public.get_request_feed()$$,'Existing session re
 select is((select x->'appeal'->>'status' from jsonb_array_elements(public.get_my_moderation_actions()) x where x->>'id'=pg_temp.aid('w1')::text),'overturned','Author sees decision after refresh');
 select is(jsonb_array_length(public.get_my_moderation_actions()),3,'Original action history retained');
 select pg_temp.login(4);
-insert into results values('manual',pg_temp.act(4,'suspend_7_days')),('w4',pg_temp.act(5));
+insert into results values('manual',pg_temp.act(4,'suspend_7_days')),('w4',pg_temp.warn(5,2));
+select is((select value->>'automatic_suspension' from results where name='w4'),'true','Fresh confirmation after appeal records the effective third warning');
 select pg_temp.login(2);
 insert into results values('a4',to_jsonb(pg_temp.appeal('w4',5006))),('am',to_jsonb(pg_temp.appeal('manual',5007)));
 select pg_temp.login(4);

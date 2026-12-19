@@ -7,8 +7,8 @@ export type LegalDocument = {
 };
 
 // Review versions, not effective dates or records of acceptance.
-export const LEGAL_DRAFT_VERSION = '2026-12-13';
-export const LEGAL_DRAFT_DATE = 'December 13, 2026';
+export const LEGAL_DRAFT_VERSION = '2026-12-15';
+export const LEGAL_DRAFT_DATE = 'December 15, 2026';
 export const LEGAL_DRAFT_NOTICE = 'For testing. Operator and final retention details are still being confirmed before launch.';
 
 const mailbox = process.env.EXPO_PUBLIC_PRIVACY_EMAIL?.trim();
@@ -35,10 +35,16 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
         'If you enable push alerts, we register your device for delivery. The app saves sign-in state and drafts on your device. Service providers also process technical information needed to operate and secure these features.',
       ] },
       { title: 'What other students can see', paragraphs: [
+        'If you rank in the top 50 by total points, other signed-in students can see your rank, points and major. Your card says Anonymous User by default. A distinctive major or point total could still help someone recognize you.',
+        'Choosing Show my name in Requests → Leaderboard → Privacy adds your name to your card even if your profile is hidden. If you also share your profile, SFU-verified students who share theirs can see your photo, verification badge, year of study and interests, and start a chat. Choose Keep my identity private to hide your name and close your card without changing profile visibility.',
         'Turning off profile discovery removes you from class lists. You can still see classmates’ interests, major and year. Verify your SFU email to message classmates from Courses. Request conversations are available without SFU verification. Requests show the other participant’s name, major, year and reliability. Once either person sends a direct message, both can see each other’s name in that conversation. To see a classmate’s full profile, verify your SFU email and enable profile sharing. The classmate must also share their profile.',
         'Course reviews hide your name. If you add a major to your profile, other students can see your current major on all your reviews, including older ones. Your major and details you write may help others identify you. We retain authorship so you can manage your review and assigned staff can handle reports.',
         'Direct messages are available to the participants through the app. Messages are not end-to-end encrypted. Reporting a message shares captured evidence with assigned staff.',
         'Reports and appeals are private to authorized staff and the account-decision views available to the affected student.',
+      ] },
+      { title: 'Profile safety reviews', paragraphs: [
+        'Assigned admins can search by display name and review your profile for inappropriate content, even when you hide it from other students. They can see your current photo, major, year, campus, interests, verification status, social links you choose to share and account warnings or suspensions.',
+        'The profile review screen excludes your sign-in email, private social links and messages. If an admin warns or suspends you, you can read the reason and appeal in Account decisions & appeals.',
       ] },
       { title: 'Services that support the app', paragraphs: [
         'Supabase provides accounts, app data and photo storage. Resend delivers account emails and SFU verification codes. If you choose social sign-in, your provider shares your account identity with Supabase. Expo provides the password-reset website and push delivery. Google Firebase Cloud Messaging delivers Android push alerts.',
@@ -94,7 +100,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
       ] },
       { title: 'Moderation and appeals', paragraphs: [
         'Assigned admins can remove requests, hide reviews, issue warnings or suspend accounts with a recorded reason. The affected student receives the reason in the bell inbox and Account decisions & appeals.',
-        'Every three effective warnings trigger a seven-day suspension and a new warning cycle. Admins can also issue a seven-day suspension directly. Overturned warnings do not count.',
+        'Every three effective warnings trigger a seven-day suspension and a new warning cycle. Admins can also issue a seven-day suspension directly. While suspended, your profile is hidden from class lists. Your sharing preferences stay the same. Overturned warnings do not count.',
         'You can appeal through Account decisions & appeals, including while suspended. Any assigned admin, including the original decision-maker, may review the appeal. The decision is recorded and you are notified.',
         'Removing content does not erase every copy. Captured evidence can remain for moderation and appeals. The Privacy Policy explains retained information.',
       ] },

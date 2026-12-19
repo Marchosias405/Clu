@@ -2,7 +2,7 @@ import { privateDrafts } from './privateDrafts';
 import { env } from './env';
 import { moderationAccessLost, moderationCode } from './moderation';
 import { normalizeEnforcement, enforceReport } from './moderationEnforcement';
-import type { EnforcementAttempt, EnforcementReceipt, EnforcementKind } from './moderationEnforcement';
+import type { EnforcementAttempt, EnforcementReceipt } from './moderationEnforcement';
 import { isReportId } from './safetyReports';
 
 type Storage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void>; removeItem(key: string): Promise<void> };
@@ -58,7 +58,7 @@ export function createModerationEnforcement(userId: string, reportId: string, ov
     } catch { update({ error: 'Unable to restore the saved action. Retry loading before taking an action.' }); }
     finally { update({ busy: false }); }
   };
-  const submit = async (fields?: { expectedVersion: number; kind: EnforcementKind; reason: string; reviewUpdatedAt: string | null }) => {
+  const submit = async (fields?: Omit<EnforcementAttempt, 'reportId' | 'operationId'>) => {
     if (disposed || !active || !state.ready || state.busy || state.receipt || state.conflict || state.accessLost) return;
     if (!state.pending && !fields) return;
     update({ busy: true, error: '' });
@@ -88,7 +88,7 @@ export function createModerationEnforcement(userId: string, reportId: string, ov
       const conflict = moderationCode(error) === 'PT409';
       const accessLost = moderationAccessLost(error);
       update({ conflict, accessLost, error: conflict
-        ? 'Another reviewer changed this report. Review the latest version before making a new action.'
+        ? 'The report or warning count changed. Reload and check the latest details before acting.'
         : accessLost ? 'Moderation access could not be verified. Your saved action is kept for your account.'
           : 'Unable to confirm the action. Retry the same saved action; it may already have been recorded.' });
     } finally { update({ busy: false }); }

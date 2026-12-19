@@ -24,11 +24,16 @@ values ('ZZDIR 103', pg_temp.fixture_id(10), pg_temp.fixture_id(1), 3, 2, true, 
 
 select ok(not has_function_privilege('anon','public.search_review_courses(text,text,integer)','EXECUTE'), 'Guest cannot browse');
 select ok(not has_function_privilege('anon','course_reviews_private.search_courses(text,text,integer)','EXECUTE'), 'Guest cannot call private search');
+select ok(not has_table_privilege('authenticated','public.courses','INSERT'), 'Students cannot create offerings');
+select ok(not has_table_privilege('authenticated','course_reviews_private.catalog_history','INSERT'), 'Students cannot add historical codes');
+select ok(not has_table_privilege('authenticated','course_reviews_private.reviews','INSERT'), 'Students cannot bypass review validation');
 set local role authenticated;
 select set_config('request.jwt.claim.sub',pg_temp.fixture_id(1)::text,true);
 select is(public.is_my_sfu_verified(), false, 'A personal-email account can browse the review directory');
 select is((select string_agg(course_code, ',' order by course_code) from public.search_review_courses('zzdir')),
-          'ZZDIR 101,ZZDIR 102,ZZDIR 103', 'One result per code across terms and archive; only visible unlisted codes');
+          'ZZDIR 101,ZZDIR 102', 'Only catalog and archive codes appear, once per code');
+select is((select count(*) from public.search_review_courses('zzdir103')), 0::bigint,
+          'Even a visible legacy review cannot add an unlisted course to search');
 select is((select title from public.search_review_courses(' ZzDiR101 ')), 'Latest offering name', 'Compact case-insensitive code uses latest title');
 select is((select title from public.search_review_courses('Archived semester name')), 'Latest offering name', 'Earlier title finds canonical course');
 select is((select course_code from public.search_review_courses('Introduction to test data')), 'ZZDIR 102', 'Find archived-only course by title');

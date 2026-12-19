@@ -232,7 +232,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
   };
 
   const emptyMessage = query
-    ? `No courses match "${search.trim()}".`
+    ? `Course not found in your ${selectedFilter} courses.`
     : selectedFilter === "current"
       ? "You haven't added any current courses yet."
       : selectedFilter === "upcoming" ? "You haven't added any upcoming courses yet."
@@ -417,7 +417,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
               </Text>}
 
               {filteredCourses.length === 0 ? (
-                <Text style={styles.emptyText}>
+                <Text style={styles.emptyText} accessibilityLiveRegion="polite">
                   {emptyMessage}
                 </Text>
               ) : selectedFilter !== "previous" ? (

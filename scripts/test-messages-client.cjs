@@ -121,6 +121,7 @@ const codeIs = code => error => error.code === code;
   await test('all RPC names, arguments and explicit authorization headers match the contract', async () => {
     const { api, state } = client(CHAT);
     assert.equal(await api.startDirectConversation(A.toUpperCase(), B.toUpperCase()), CHAT);
+    assert.equal(await api.startLeaderboardConversation(A.toUpperCase(), B.toUpperCase()), CHAT);
     assert.equal(await api.openRequestConversation(A, REQUEST, 7), CHAT);
     state.response = summary();
     assert.deepEqual(plain(await api.loadConversationSummary(A, CHAT)), summary());
@@ -133,6 +134,7 @@ const codeIs = code => error => error.code === code;
     assert.equal(await api.markConversationRead(A, CHAT, HUGE), HUGE);
     assert.deepEqual(state.calls.map(({ name, args }) => ({ name, args })), [
       { name: 'start_direct_conversation', args: { p_other_profile_id: B } },
+      { name: 'start_leaderboard_conversation', args: { p_profile_id: B } },
       { name: 'open_request_conversation', args: { p_request_id: REQUEST, p_offer_round: 7 } },
       { name: 'get_conversation_summary', args: { p_conversation_id: CHAT } },
       { name: 'get_my_conversation_summaries', args: { p_limit: 20, p_before_activity_at: null, p_before_id: null } },
@@ -145,6 +147,21 @@ const codeIs = code => error => error.code === code;
       assert.equal(call.value, 'Bearer initial-access-token');
     }
     assert.equal(state.authCalls, state.calls.length * 2);
+  });
+
+  await test('a revoked leaderboard card cannot fall back to another chat path or navigate across accounts', async () => {
+    const { api, state } = client(CHAT);
+    state.rpcError = { code: '42501' };
+    await assert.rejects(api.startLeaderboardConversation(A, B), codeIs('42501'));
+    state.rpcError = { code: 'PGRST202' };
+    await assert.rejects(api.startLeaderboardConversation(A, B), codeIs('UNCONFIRMED'));
+    state.rpcError = { code: 'PT403', message: 'untrusted backend details' };
+    await assert.rejects(api.startLeaderboardConversation(A, B),
+      { code: 'PT403', message: 'Your Clu account is temporarily suspended.' });
+    assert.deepEqual(state.calls.map(call => call.name), Array(3).fill('start_leaderboard_conversation'));
+    state.rpcError = null;
+    state.onExecute = async () => { state.session = session(B); return { data: CHAT, error: null }; };
+    await assert.rejects(api.startLeaderboardConversation(A, B), codeIs('ACCOUNT_CHANGED'));
   });
 
   await test('inbox retains profile capabilities and only falls back for a missing RPC', async () => {
@@ -208,6 +225,8 @@ const codeIs = code => error => error.code === code;
       () => api.startDirectConversation(A, 'legacy-student-slug'),
       () => api.startDirectConversation(A, A.toUpperCase()),
       () => api.startDirectConversation('invalid-user', B),
+      () => api.startLeaderboardConversation(A, A.toUpperCase()),
+      () => api.startLeaderboardConversation(A, 'anonymous'),
       () => api.openRequestConversation(A, 'invalid', 1),
       ...[0, -1, 1.5, 2147483648, NaN].map(round => () => api.openRequestConversation(A, REQUEST, round)),
       () => api.loadConversationSummary(A, 'new'),
@@ -374,6 +393,7 @@ const codeIs = code => error => error.code === code;
     }
     state.response = 'invalid-id';
     await assert.rejects(() => api.startDirectConversation(A, B), codeIs('INVALID_RESPONSE'));
+    await assert.rejects(() => api.startLeaderboardConversation(A, B), codeIs('INVALID_RESPONSE'));
     state.response = 9007199254740993;
     await assert.rejects(() => api.markConversationRead(A, CHAT, HUGE), codeIs('INVALID_RESPONSE'));
   });
