@@ -11,6 +11,7 @@ const compile = file => ts.transpileModule(fs.readFileSync(path.join(root, file)
 const types = {};
 vm.runInNewContext(compile('src/types/courseReview.ts'), { exports: types });
 const source = compile('src/lib/courseReviews.ts');
+const directorySource = compile('src/lib/courseReviewDirectory.ts');
 const plain = value => JSON.parse(JSON.stringify(value));
 const input = () => ({ termId: 'fall', difficulty: 3, workload: 4, recommend: true, grade: 'B+',
   comment: ' Useful lectures and projects. ', tips: ' Practise weekly. ', instructor: ' An instructor ', tags: ['Useful'] });
@@ -35,9 +36,52 @@ function client(response) {
   } });
   return { api, state };
 }
+function directoryClient(...responses) {
+  const api = {}, calls = [];
+  const supabase = { rpc: async (name, args) => {
+    calls.push({ name, args: plain(args) });
+    assert.ok(responses.length, 'Unexpected directory RPC');
+    return responses.shift();
+  } };
+  vm.runInNewContext(directorySource, { exports: api, require: () => ({ supabase }) });
+  return { api, calls };
+}
 let checks = 0;
 async function test(name, run) { await run(); console.log('PASS ' + name); checks++; }
 (async () => {
+  await test('the review directory uses catalog search and never retries permission or response errors', async () => {
+    const course = { course_code: 'CMPT 276', title: 'Software Engineering' };
+    const { api, calls } = directoryClient({ data: [course] }, { error: { code: '42501' } }, { data: null });
+    assert.deepEqual(plain(await api.searchReviewCourses(' cmpt ', null)), { courses: [course], nextCode: null });
+    assert.deepEqual(calls[0], { name: 'search_catalog_review_courses',
+      args: { p_query: 'cmpt', p_after_code: null, p_limit: 26 } });
+    await assert.rejects(api.searchReviewCourses('', null), /search is unavailable/);
+    await assert.rejects(api.searchReviewCourses('', null), /search is unavailable/);
+    assert.equal(calls.length, 3);
+    assert.ok(calls.every(call => call.name === 'search_catalog_review_courses'));
+  });
+  await test('only a missing catalog RPC falls back and owner rows never become course links or stall the cursor', async () => {
+    const missing = { error: { code: 'PGRST202' } };
+    const owner = { course_code: 'ZZQA 124', title: 'Your unlisted reviews · Delete only' };
+    const listed = Array.from({ length: 24 }, (_, i) => ({ course_code: 'ZZQA ' + (100 + i), title: 'Test course' }));
+    const last = { course_code: 'ZZQA 125', title: 'Last course' };
+    const { api, calls } = directoryClient(missing, { data: [...listed, owner, last] }, missing, { data: [last] },
+      missing, { data: [owner] }, missing, missing);
+    const first = await api.searchReviewCourses(' zzqa ', 'ZZQA 099');
+    assert.deepEqual(plain(first), { courses: listed, nextCode: owner.course_code });
+    assert.deepEqual(calls[1], { name: 'search_review_courses',
+      args: { p_query: 'zzqa', p_after_code: 'ZZQA 099', p_limit: 26 } });
+    assert.deepEqual(calls[1].args, calls[0].args);
+    assert.deepEqual(plain(await api.searchReviewCourses('zzqa', first.nextCode)), { courses: [last], nextCode: null });
+    assert.equal(calls[3].args.p_after_code, owner.course_code);
+    assert.deepEqual(plain(await api.searchReviewCourses('zzqa124', null)), { courses: [], nextCode: null });
+    await assert.rejects(api.searchReviewCourses('', null), /search is unavailable/);
+    assert.equal(calls.length, 8);
+  });
+  await test('an old private deletion link cannot open a course editor on current clients', async () => {
+    const { api } = client({ is_unlisted: true, my_reviews: [row(0)] });
+    await assert.rejects(api.getCourseReviewSummary('ZZQA 124', 'a'), /Course not found.*Browse course reviews/);
+  });
   await test('retained reviews use a private, session-pinned cursor and exclude unrelated fields', async () => {
     const { api, state } = client(Array.from({ length: 21 }, (_, i) => ({
       id: String(i), course_code: 'ZZXY 223W', term_name: 'Fall 2020', is_hidden: true, author_id: 'private',

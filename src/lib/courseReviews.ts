@@ -11,6 +11,7 @@ type ReviewRow = {
   instructor: string | null; tags: string[]; created_at: string; updated_at: string; is_mine: boolean; is_hidden?: boolean;
 };
 type SummaryRow = {
+  is_unlisted?: boolean;
   course_code: string; title: string; review_count: number; average_difficulty: number | null;
   average_workload: number | null; recommend_percent: number | null;
   grade_counts: { grade: CourseGrade; count: number }[];
@@ -68,6 +69,11 @@ async function reviewRpc(name: string, args: Record<string, unknown>, expectedUs
 
 export async function getCourseReviewSummary(code: string, userId: string): Promise<CourseReviewSummary> {
   const row = await reviewRpc("get_course_review_summary", { p_course_code: normalizeCode(code) }, userId) as SummaryRow;
+  // Only older builds need the deletion IDs on the course page. Direct links in
+  // this build must never offer an editor for a code outside the catalog.
+  if (row?.is_unlisted) {
+    throw new Error("Course not found. To delete your review, open Browse course reviews and clear the search.");
+  }
   if (!row || !Array.isArray(row.grade_counts) || !Array.isArray(row.my_reviews)
     || !Array.isArray(row.eligible_terms) || !Array.isArray(row.top_tags)) {
     throw new Error("We couldn't load this course's review summary. Please retry.");

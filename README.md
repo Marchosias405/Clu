@@ -176,7 +176,7 @@ Open **Requests → Leaderboard** with A in the top 50. Start with A’s main pr
 
 ### Tests on hold
 
-These checks are outside the 46-card score. The six pending database changes cover catalog review guards, profile link concurrency, unlisted reviews, leaderboard eligibility and two warning confirmations. See the [Preview rollout guide](docs/preview-deployment.md#catalog-and-review-rollout).
+These checks are outside the 46-card score. The original six pending database changes cover catalog review guards, profile link concurrency, unlisted reviews, leaderboard eligibility and two warning confirmations. Older Android builds also need the separate [review compatibility migration](supabase/migrations/20261220153705_legacy_review_access.sql). See the [Preview rollout guide](docs/preview-deployment.md#catalog-and-review-rollout).
 
 **Leaderboard · Wait for the matching backend and client.**
 
@@ -192,11 +192,12 @@ These checks are outside the 46-card score. The six pending database changes cov
 - [ ] **A6 · Warnings from reports (updated build only).** After the [report warning migration](supabase/migrations/20261218220500_report_warning_confirmation.sql), open an escalated report for a disposable student with one warning. Choose **Issue a warning → Review admin action**. Have another admin issue a second warning from the student's profile. Confirm the open report action. Expect a conflict, two total warnings and no suspension. Choose **Review latest report**. Preview the next warning, check the seven-day suspension is explicit and cancel. Repeat with two different reports for the same student on fresh fixtures.
 - [ ] **D3 · Multiple admins.** With existing authorized test staff, try concurrent report and appeal decisions on disposable cases. Check that only one final decision sticks, role changes take effect and private evidence stays restricted. Do not grant extra roles for this test.
 
-**Course imports · Use a disposable catalog with its own worker.** Follow the [operator guide](docs/admin-course-catalog.md). Leave real imports untouched. For [C10](#local-web-test), use a legacy review and the matching owner-list migration. Preview may show **Retry unlisted reviews** until that change is live.
+**Course imports · Use a disposable catalog with its own worker.** Follow the [operator guide](docs/admin-course-catalog.md). For [C10](#local-web-test), use a retained review and the matching owner-list migration. Preview may show **Retry unlisted reviews** until that change is live.
 
 - [ ] **C2 · Semester.** Check **Weekly refresh** starts off. Try reversed dates, an overlap and a duplicate semester. All should fail. Save an announced semester with official dates, change the refresh setting and reopen to check that both persist.
 - [ ] **C3 · Review and discard.** Choose **Fetch from SFU**, leave Clu and return. Refresh the status. Compare counts and pages of added, changed and missing offerings. If a fetch fails, try **Retry fetch**. Discard a test fetch. Check course details, enrolments and reviews stay unchanged.
 - [ ] **C4 · Publish.** Review a fresh test fetch. If it has gaps, check **Confirm approval** stays disabled until the gaps are acknowledged. Confirm once. Reopen **Courses → Add a Course** as a student and check term, campus, units and title. Verify prior enrolments, reviews and courses missing from the fetch remain accessible.
+- [ ] **C10a · Older Android compatibility.** After the compatibility migration reaches Preview, use a disposable author account on an older build. Search for part of a missing code and open **Your unlisted reviews · Delete only**. Check that another student cannot find it, edits fail and the author can delete their review. Follow the [device and web checks](docs/preview-deployment.md#verify-private-review-deletion).
 
 ### Already recorded
 
