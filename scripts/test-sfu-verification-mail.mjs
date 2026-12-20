@@ -75,8 +75,25 @@ test('enrolled accounts need a second factor before a privileged reservation or 
       assert.equal(calls[1].options.headers.Authorization, req.headers.get('authorization'));
       assert.equal(calls[1].options.headers.apikey, config.publicKey);
       if (!valid) assert.equal(calls.length, 2);
+      else assert.equal(JSON.parse(calls[2].options.body).p_token_aal, 'aal2');
     }
   }
+});
+
+test('enrollment after the Auth lookup can deny a reservation before sending any mail', async () => {
+  const { calls, send } = fixture({
+    user: () => Response.json({ id: 'test-user', factors: [], user_metadata: { aal: 'aal2' } }),
+    reserve: () => Response.json({ code: '42501' }, { status: 403 }),
+  });
+  const token = Buffer.from(JSON.stringify({ sub: 'test-user', session_id: 'test-session', aal: 'aal1' })).toString('base64url');
+  const req = new Request('https://local.invalid/functions/v1/sfu-verification', {
+    method: 'POST', headers: { Authorization: 'Bearer local.' + token + '.test' },
+    body: JSON.stringify({ email: 'student@sfu.ca', aal: 'aal2', p_token_aal: 'aal2' }),
+  });
+  const response = await handleVerificationRequest(req, config, send);
+  assert.equal(response.status, 403);
+  assert.deepEqual(calls.map(call => call.url), [authUrl, reserveUrl]);
+  assert.equal(JSON.parse(calls[1].options.body).p_token_aal, 'aal1');
 });
 
 test('a bound code and Inbox key only reach the mailbox and stay out of the delivery receipt', async () => {
@@ -90,7 +107,7 @@ test('a bound code and Inbox key only reach the mailbox and stay out of the deli
   assert.equal(calls[1].options.headers.Authorization, 'Bearer ' + config.serviceKey);
   assert.equal(calls[1].options.headers.apikey, config.serviceKey);
   assert.deepEqual(JSON.parse(calls[1].options.body), {
-    p_user_id: 'test-user', p_session_id: 'test-session', p_email: 'student@sfu.ca', p_inbox_key: null,
+    p_user_id: 'test-user', p_session_id: 'test-session', p_email: 'student@sfu.ca', p_inbox_key: null, p_token_aal: 'aal1',
   });
   const mail = JSON.parse(calls[2].options.body);
   assert.deepEqual(mail.to, ['student@sfu.ca']);

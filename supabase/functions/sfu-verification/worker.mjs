@@ -103,6 +103,9 @@ export async function handleVerificationRequest(request, config, send) {
     });
     const reserved = await rpc('reserve_sfu_verification', {
       p_user_id: user.id, p_session_id: claims.session_id, p_email: email, p_inbox_key: inboxKey,
+      // Enrollment can change after the Auth lookup. Always carry the validated
+      // token's own assurance, even if the session has since been upgraded.
+      p_token_aal: claims.aal === 'aal2' ? 'aal2' : 'aal1',
     });
     const result = await reserved.json();
     if (!reserved.ok) {

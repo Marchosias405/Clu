@@ -1,4 +1,5 @@
 import { RealtimeClient } from '@supabase/supabase-js';
+import { activityRoute } from './activityRoute';
 import { env } from './env';
 import type { ConnectMessages } from './messagesRealtime';
 
@@ -10,7 +11,7 @@ export function connectAccountMessages(userId: string, accessToken: string): Con
       params: { apikey: env.supabasePublishableKey },
       accessToken: async () => accessToken,
     });
-    const channel = client.channel(`messages:${userId}`, { config: { private: true } });
+    const channel = client.channel(`messages:${activityRoute(userId, accessToken)}`, { config: { private: true } });
     channel.on('broadcast', { event: 'messages_changed' }, event => {
       callbacks.changed(event.payload?.conversation_id);
     }).subscribe(status => {

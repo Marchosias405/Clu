@@ -1,14 +1,24 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
-import { signInChallenge, verifyTotp, type Authenticator } from '../lib/mfa';
+import { signInChallenge, verifyTotp, type Authenticator, type Setup } from '../lib/mfa';
 import { supabase } from '../lib/supabase';
 import AuthenticatorCode from './AuthenticatorCode';
 import { LoadingState } from './LoadingState';
 import { ModerationButton, moderationStyles as styles } from './ModerationShell';
 
 type Check = 'checking' | 'failed' | 'allowed' | Authenticator[];
+
+// A failed recheck unmounts private screens, including their native modals.
+// Keep only the pending enrollment in memory for this login, never the code.
+const SetupDraft = createContext<[Setup | null, (next: Setup | null) => void] | null>(null);
+
+export function useSetupDraft() {
+  const draft = useContext(SetupDraft);
+  if (!draft) throw new Error('Authenticator setup requires a checked session.');
+  return draft;
+}
 
 export default function MfaGate({ children }: { children: ReactNode }) {
   const { session, draftSessionId } = useAuth();
@@ -23,6 +33,7 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
   const { signOut } = useAuth();
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<Check>('checking');
+  const draft = useState<Setup | null>(null);
   const [attempt, retry] = useState(0);
   const [selected, select] = useState('');
   const [code, setCode] = useState('');
@@ -61,7 +72,7 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
     }
   }
 
-  if (state === 'allowed') return <>{children}</>;
+  if (state === 'allowed') return <SetupDraft.Provider value={draft}>{children}</SetupDraft.Provider>;
   return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.center, {
       flex: undefined, flexGrow: 1, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24,

@@ -29,7 +29,7 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
   const [verification, setVerification] = useState<DeletionVerification | null>(null);
   const [verifying, setVerifying] = useState<SocialProvider | null>(null);
   const [authenticator, setAuthenticator] = useState<DeletionCode | null>(null);
-  const factors = verification?.factors.length ? verification.factors : verifiedTotpFactors(user);
+  const factors = verification ? verification.factors : verifiedTotpFactors(user);
   const factor = factors.find(item => item.id === authenticator?.factorId) ?? factors[0];
   const code = authenticator && authenticator.factorId === factor?.id ? authenticator.code : '';
   const needsCode = !!factor && !/^\d{6}$/.test(code);

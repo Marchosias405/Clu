@@ -307,7 +307,7 @@ On October 22, 2026, the user chose to postpone group conversations. This checkp
 
 ### Realtime contract and lifecycle
 
-- Each completed, signed-in account joins its own **private** `messages:<profile UUID>` topic. RLS allows receiving only that topic. Clients cannot publish messages to it or subscribe as another account.
+- Accounts without a verified factor receive private activity on `messages:<profile UUID>`. After enrollment, the [activity migration](../supabase/migrations/20261220082349_mfa_activity.sql) sends updates only to `messages:aal2:<session UUID>` for each live, verified session. Notifications use the same routing with the `notifications:` prefix. This stops delivery to old first-factor subscriptions even when Realtime caches join permissions. Clients can only receive on their own authorized topic.
 - Direct message inserts and new direct memberships emit `messages_changed`. A read-cursor advance emits only to its owner; peers receive no read receipt. The payload carries only a conversation UUID plus Supabase's random broadcast ID, never message text, participant metadata or read cursors.
 - Signals invalidate local views. The inbox, open thread and tab unread total refetch through the existing authorized APIs. Automatic inbox catch-up retains older loaded conversations and fills activity gaps; manual refresh resets the page. Repeated events coalesce; an event received during a load or pagination queues one catch-up load instead of being lost.
 - Subscription success/reconnect and foreground return trigger catch-up. A 30-second foreground fallback recovers missed events or unavailable realtime service. Manual refresh/retry remains available.

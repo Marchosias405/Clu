@@ -1,4 +1,5 @@
 import { RealtimeClient } from '@supabase/supabase-js';
+import { activityRoute } from './activityRoute';
 import { env } from './env';
 import type { ConnectMessages } from './messagesRealtime';
 
@@ -9,7 +10,7 @@ export function connectAccountNotifications(userId: string, accessToken: string)
       params: { apikey: env.supabasePublishableKey },
       accessToken: async () => accessToken,
     });
-    const channel = client.channel(`notifications:${userId}`, { config: { private: true } });
+    const channel = client.channel(`notifications:${activityRoute(userId, accessToken)}`, { config: { private: true } });
     channel.on('broadcast', { event: 'notifications_changed' }, () => {
       // Event content is never displayed or trusted; the scheduler reloads authorized RPCs.
       callbacks.changed(userId);

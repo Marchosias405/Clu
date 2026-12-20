@@ -85,6 +85,7 @@ async function subscribeProduction(user) {
   const exports = {};
   vm.runInNewContext(code, { exports, require: name => {
     if (name === '@supabase/supabase-js') return { RealtimeClient };
+    if (name === './activityRoute') return require('./activity-route-fixture.cjs');
     if (name === './env') return { env: { supabaseUrl: url, supabasePublishableKey: key } };
     throw Error('Unexpected transport import: ' + name);
   } });

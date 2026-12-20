@@ -9,6 +9,14 @@ const path = require('node:path');
 const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight } = require('./preview.cjs');
 const { submitOrResume, waitForApk } = require('./preview-apk.cjs');
 
+test('Auth keeps existing authenticators usable while new enrollment waits for rollout', () => {
+  const config = fs.readFileSync(path.resolve(__dirname, '../../supabase/config.toml'), 'utf8');
+  const totp = config.split('[auth.mfa.totp]')[1]?.split(/^\s*\[/m)[0];
+  assert.ok(totp);
+  assert.match(totp, /^enroll_enabled\s*=\s*false\s*$/m);
+  assert.match(totp, /^verify_enabled\s*=\s*true\s*$/m);
+});
+
 test('Preview checks deletion status from the exact pilot origin without claiming a receipt', async () => {
   const { deletionHandler } = await import('../../supabase/functions/account-deletion/worker.mjs');
   const pilot = 'https://clu--pilot.expo.app';

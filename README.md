@@ -54,7 +54,7 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 ## 🚧 Remaining before launch
 
 - **Android Preview v19.** Test the [update and authenticator on a phone](#android-preview-v19) and finish the [outstanding v18 checks](#remaining-v18-checks). See [tests on hold](#tests-on-hold), the [Preview workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) and the [release guide](docs/preview-deployment.md).
-- **Web pilot.** Run the [SFU inbox delivery check](docs/preview-deployment.md#sfu-verification-before-promotion) against the current worker, then publish and verify the updated pilot. The current web client cannot prompt for authenticator codes. Wait for the update before enrolling.
+- **Web pilot and two-step verification.** Keep new authenticator enrollment closed in Supabase Auth and verification available for existing users. Follow the [rollout order](docs/account-security.md#server-and-client-rollout), including the [SFU inbox delivery check](docs/preview-deployment.md#sfu-verification-before-promotion), before opening setup. The current web pilot cannot prompt for authenticator codes.
 - **Privacy and production readiness.** Retention holds and cleanup passed local tests, including preserving held evidence after account deletion. Deploy the schedules and deferred migrations, verify a hosted backup restore, configure the production sign-in providers and SFU verification mail delivery, and publish the operator name, privacy mailbox and final policies.
 - **Phases 16–17 · Store submission and operations (planned).** Finish production credentials and internal testing, submit the store listings and privacy disclosures, and set up crash monitoring, support and rollback procedures.
 
@@ -80,6 +80,8 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 
 **Preview rollout · December 20, 2026.** The [MFA migration](supabase/migrations/20261220074021_require_enrolled_mfa.sql), `email-verified` confirmation page, `sfu-verification` function and [password recovery page](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) are live. The other six migrations remain pending. The web pilot still needs a fresh SFU inbox check. Earlier verification and reset messages arrived in Spam, so record where new messages land.
 
+**After v19 · Pending rollout.** Two additional migrations protect [live message and notification updates](supabase/migrations/20261220082349_mfa_activity.sql) and [SFU verification mail reservations](supabase/migrations/20261220082422_sfu_reservation_mfa.sql) when an account adds an authenticator. Deploy them before the matching worker and clients. The setup, removal and deletion fixes need a newer Android build. The v19 APK below predates those fixes.
+
 **Automated checks.** All 31 local MFA database tests and 24 release and MFA checks passed. The live recovery and confirmation pages passed mobile browser checks. A real inbox delivery check is still required for the web release.
 
 Use **Clu-Preview-v19.apk** (version code **19**). Android 15 accepted the signed update over v18 in the emulator. Email, Google and Discord appeared on two cold starts. The Windows tester below uses a much older build.
@@ -91,7 +93,7 @@ The local v19 APK’s SHA-256 is `0f16aa13327daa80078e893d7537b61063b16fac8ec31a
 - [ ] **P1 · Update v18 to v19.** Note the signed-in profile, balance and points history. Choose **Update**, open Clu, force-close it and reopen. Verify the session, history, navigation and mascot animations. Stop on a signature mismatch and record the installed version before uninstalling anything.
 - [ ] **MFA1 · Confirmation link.** Open a fresh signup link, then reopen it. The second visit should explain that the email may already be confirmed. Sign in and use **Resend Verification Email** only if Clu asks.
 
-**After the updated web pilot is live**, use a disposable student and the [full authenticator steps](docs/account-security.md#manual-tests-after-rollout). Keep the setup key backed up privately. Leave the sole administrator out of these tests.
+**After the rollout and enrollment checks pass**, use a disposable student and the [full authenticator steps](docs/account-security.md#manual-tests-after-rollout). Run the [interruption, two-device and removal checks](docs/account-security.md#regression-tests-for-the-updated-clients) on the updated clients. Keep the setup key backed up privately. Leave the sole administrator out of these tests.
 
 - [ ] **MFA2 · Setup.** Cancel setup, sign in again without a code, then finish enrollment with a valid code.
 - [ ] **MFA3 · Linked accounts.** Test each linked sign-in method. A wrong code, restart or profile link must leave private screens locked. Test signing out at the prompt and returning with a valid code.

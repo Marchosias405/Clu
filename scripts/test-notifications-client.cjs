@@ -1,6 +1,7 @@
 /* global __dirname */
 // Exercise production RPC parsing, account isolation and private realtime transport without network.
 const assert = require('node:assert/strict');
+const { Buffer } = require('node:buffer');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -277,6 +278,7 @@ async function test(name, action) { await action(); checks++; console.log('PASS 
     const api = {};
     vm.runInNewContext(compile('src/lib/notificationsRealtimeTransport.ts'), { exports: api, require: name => {
       if (name === '@supabase/supabase-js') return { RealtimeClient: FakeClient };
+      if (name === './activityRoute') return require('./activity-route-fixture.cjs');
       assert.equal(name, './env'); return { env: { supabaseUrl: 'https://example.supabase.co', supabasePublishableKey: 'publishable' } };
     } });
     const events = [], ready = [], failed = [];
@@ -298,6 +300,13 @@ async function test(name, action) { await action(); checks++; console.log('PASS 
     closeA();
     assert.equal(instances[0].disconnected, true); assert.equal(instances[0].removed, true);
     assert.equal(instances[1].disconnected, false); closeB();
+    const claims = { sub: A, session_id: ID, aal: 'aal2' };
+    const token = 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
+    const closeProtected = api.connectAccountNotifications(A, token)(callbacks('A'));
+    assert.equal(instances[2].channels[0].topic, 'notifications:aal2:' + ID);
+    assert.equal(instances[2].channels[0].options.config.private, true);
+    assert.equal(await instances[2].options.accessToken(), token);
+    closeProtected();
   });
   console.log(`Notifications client: ${checks} checks passed.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

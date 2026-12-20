@@ -1,6 +1,7 @@
 /* global __dirname */
 // Exercise the production realtime controller and transport without a network.
 const assert = require('node:assert/strict');
+const { Buffer } = require('node:buffer');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -97,6 +98,7 @@ function transportHarness(url = 'https://campus.example') {
   }
   const { connectAccountMessages } = production('src/lib/messagesRealtimeTransport.ts', {
     '@supabase/supabase-js': { RealtimeClient },
+    './activityRoute': require('./activity-route-fixture.cjs'),
     './env': { env: { supabaseUrl: url, supabasePublishableKey: 'public-test-key' } },
   });
   return { clients, connectAccountMessages };
@@ -204,6 +206,25 @@ function transportHarness(url = 'https://campus.example') {
     assert.deepEqual(hints, [CHAT]); client.status('SUBSCRIBED'); assert.equal(ready, 1);
     for (const status of ['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED']) client.status(status);
     client.status('JOINING'); assert.equal(unavailable, 3);
+  });
+  await test('only an upgraded token routes to the private session topic', () => {
+    const h = transportHarness();
+    const callbacks = { changed() {}, ready() {}, unavailable() {} };
+    const session = 'aceabeef-7777-4141-8421-fa1122334455';
+    for (const [claims, expected] of [
+      [{ aal: 'aal1', user_metadata: { aal: 'aal2' } }, A],
+      [{ aal: 'aal2' }, 'aal2:' + session],
+      [{ aal: 'aal2', sub: B }, A],
+      [{ aal: 'aal2', session_id: 'malformed' }, A],
+    ]) {
+      const data = { sub: A, session_id: session, name: 'Student 🦝', ...claims };
+      const token = 'header.' + Buffer.from(JSON.stringify(data)).toString('base64url') + '.signature';
+      const close = h.connectAccountMessages(A, token)(callbacks);
+      const client = h.clients.at(-1);
+      assert.equal(client.topic, 'messages:' + expected);
+      assert.equal(client.config.config.private, true);
+      close();
+    }
   });
   await test('transport creates distinct clients for account and token replacements', async () => {
     const h = transportHarness('http://127.0.0.1:54321');

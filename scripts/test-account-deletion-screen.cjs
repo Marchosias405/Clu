@@ -114,6 +114,19 @@ function harness(restored=null, options={}) {
    assert.equal(social.calls.filter(c=>c==='confirm').length,1);assert.match(social.text(),/Finishing account deletion/);
  }
  const factors=['Phone','Backup'].map(id=>({id,friendly_name:id,status:'verified',factor_type:'totp'}));
+ // Another device removed the last authenticator after this session was cached.
+ const removed=harness(null,{providers:['email','google'],factors,freshFactors:[]});
+ await removed.settle();removed.open();
+ const removedCode=()=>nodes(removed.tree()).find(n=>n.props.accessibilityLabel==='Authenticator code');
+ assert.ok(removedCode(),'password path uses the cached factors before provider verification');
+ removed.press('Verify with Google');await removed.settle();
+ assert.equal(removedCode(),undefined,'a verified empty list must override the cached factors');
+ assert.equal(removed.button('Permanently delete account').props.disabled,true);
+ removed.fill('Type DELETE to confirm','DELETE');
+ assert.equal(removed.button('Permanently delete account').props.disabled,false);
+ removed.press('Permanently delete account');await removed.settle();
+ assert.equal(removed.calls.filter(c=>c==='confirm').length,1);
+ assert.equal(removed.state.totp,undefined);
  for(const provider of ['email','google','discord']) {
    const options={providers:[provider],factors:provider==='email'?factors:[],freshFactors:factors};
    const app=harness(null,options);await app.settle();app.open();

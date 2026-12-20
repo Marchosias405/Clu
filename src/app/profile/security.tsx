@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import AuthenticatorCode from '../../components/AuthenticatorCode';
 import { LoadingState } from '../../components/LoadingState';
+import { useSetupDraft } from '../../components/MfaGate';
 import { ModerationButton, ModerationFrame, moderationStyles as styles } from '../../components/ModerationShell';
 import { useAuth } from '../../context/AuthContext';
-import { beginSetup, readFactors, removeAuthenticator, verifyTotp, type Authenticator, type Setup } from '../../lib/mfa';
+import { beginSetup, removeAuthenticator, verifiedTotpFactors, verifyTotp, type Authenticator } from '../../lib/mfa';
 import { supabase } from '../../lib/supabase';
 
 export default function SecurityScreen() {
@@ -15,7 +16,7 @@ export default function SecurityScreen() {
 
 function Settings({ accountId }: { accountId: string }) {
   const [factors, setFactors] = useState<Authenticator[] | null>(null);
-  const [setup, setSetup] = useState<Setup | null>(null);
+  const [setup, setSetup] = useSetupDraft();
   const [removing, setRemoving] = useState('');
   const [reveal, setReveal] = useState(false);
   const [code, setCode] = useState('');
@@ -28,7 +29,16 @@ function Settings({ accountId }: { accountId: string }) {
     const session = await supabase.auth.getSession();
     const login = session.data.session;
     if (session.error || !login || login.user.id !== accountId) throw new Error();
-    setFactors(await readFactors(supabase.auth, login.access_token, accountId));
+    const { data, error } = await supabase.auth.getUser(login.access_token);
+    if (error || !data.user || data.user.id !== accountId) throw new Error();
+    const fresh = verifiedTotpFactors(data.user);
+    // A setup restored after Retry may have expired or completed elsewhere.
+    if (setup && (fresh.length || !data.user.factors?.some(factor =>
+      factor.id === setup.id && factor.status === 'unverified' && factor.factor_type === 'totp'))) {
+      setSetup(null);
+    }
+    setFactors(fresh);
+    return fresh;
   }
 
   async function run(action: 'load' | 'start' | 'cancel' | 'verify' | 'remove') {
@@ -36,6 +46,10 @@ function Settings({ accountId }: { accountId: string }) {
     running.current = true;
     setBusy(true); setError('');
     try {
+      if (action === 'load') {
+        await load();
+        return;
+      }
       if (action === 'start') {
         setSetup(await beginSetup(supabase, accountId));
         return;
@@ -43,7 +57,18 @@ function Settings({ accountId }: { accountId: string }) {
       if (action === 'verify' && setup) {
         await verifyTotp(supabase.auth, accountId, setup.id, code);
       } else if (action === 'remove' && removing) {
-        await removeAuthenticator(supabase.auth, accountId, removing, code);
+        // Unenrollment can commit even if refreshing the session then fails.
+        // Drop the old confirmation before reloading. If offline, only Retry
+        // is available until Auth can tell us which factors remain.
+        let uncertain = false;
+        try { await removeAuthenticator(supabase.auth, accountId, removing, code); }
+        catch { uncertain = true; }
+        setRemoving(''); setFactors(null);
+        const fresh = await load();
+        if (uncertain && fresh.some(factor => factor.id === removing)) {
+          setError('This authenticator is still on. Check your connection and try the next code.');
+        }
+        return;
       } else if (action === 'cancel' && setup) {
         // A response can be lost after verification. Never remove a verified
         // factor as part of cancelling an unfinished setup.
@@ -57,7 +82,7 @@ function Settings({ accountId }: { accountId: string }) {
       await load();
     } catch {
       if (action === 'start') setError('Setup is unavailable. Check your connection and try again when this server supports two-step verification.');
-      else if (action === 'verify' || action === 'remove') {
+      else if (action === 'verify') {
         setError('Couldn’t confirm the change. Try the next code or reopen this screen to check your settings.');
       } else setError('Unable to check two-step verification. Check your connection and retry.');
     } finally {

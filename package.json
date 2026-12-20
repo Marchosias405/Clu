@@ -30,7 +30,7 @@
     "test:student-blocks": "node scripts/test-student-blocks.cjs && node scripts/test-block-student-control.cjs",
     "test:student-blocks-local": "node scripts/test-student-blocks-local.cjs",
     "test:offers-lifecycle": "node scripts/test-request-offers-lifecycle.cjs",
-    "test:auth-runtime": "node scripts/test-supabase-runtime.cjs && node --test scripts/test-private-drafts.cjs scripts/test-mfa.cjs",
+    "test:auth-runtime": "node scripts/test-supabase-runtime.cjs && node --test scripts/test-private-drafts.cjs scripts/test-mfa.cjs scripts/test-mfa-ui.cjs",
     "test:auth-ui": "node scripts/test-signup-screen.cjs && node --test scripts/test-sign-in-screen.cjs scripts/test-session-recovery.cjs scripts/test-auth-routing.cjs scripts/test-social-sign-in.cjs",
     "test:starter-grants-concurrency": "python scripts/test-starter-grants-concurrency.py",
     "test:messages-client": "node scripts/test-messages-client.cjs && node scripts/test-request-contacts-client.cjs && node scripts/test-group-conversations-client.cjs",
