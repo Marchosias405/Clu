@@ -186,9 +186,20 @@ async function waitFor(test, label) {
     assert.equal(await rpc(b, 'mark_all_my_notifications_read_v2'), 0);
     await denied(anon, 'mark_all_my_notifications_read_v2');
     pass('mark-all is idempotent, account-scoped and returns the actual number changed');
-    await pause(300); aLive.events.length = 0;
-    await wrongRecipient.channel.send({ type: 'broadcast', event: 'notifications_changed', payload: { forged: true } });
-    await pause(300); assert.equal(aLive.events.length, 0);
+    // The unread notice above commits before its socket callback. Wait for that
+    // INSERT, then observe the broadcast itself before checking for extra signals.
+    await waitFor(() => aLive.events.length > 0, 'independent unread notice');
+    assertPayload(aLive.events, a, 'INSERT');
+    assert.equal(aLive.events.length, 1);
+    const revision = aLive.events[0].new.revision;
+    const marker = crypto.randomUUID();
+    assert.equal(await wrongRecipient.channel.send({
+      type: 'broadcast', event: 'notifications_changed', payload: { forged: true, marker },
+    }), 'ok');
+    await waitFor(() => aLive.broadcasts.some(payload => payload?.marker === marker), 'broadcast probe');
+    assert.equal(sql(`select revision from public.activity_signals
+      where recipient_id='${a.id}' and stream='notifications'`), revision);
+    assert.equal(aLive.events.length, 1);
     pass('a broadcast on the activity channel cannot create a notification signal');
     await bLive.transport.removeAllChannels(); await bLive.transport.disconnect();
     const disconnected = await send(a, 'Saved while notification socket was disconnected');

@@ -33,7 +33,9 @@ module.exports = function localActivity(stream, transports, productionStops) {
     transports.push(transport);
     if (user) await transport.setAuth(user.token);
     const channel = transport.channel('clu:activity:' + stream, { config: { broadcast: { self: true } } });
-    const received = [], events = [];
+    const received = [], events = [], broadcasts = [];
+    // Keep broadcast probes separate from the database events they must never generate.
+    channel.on('broadcast', { event: stream + '_changed' }, packet => broadcasts.push(packet.payload));
     for (const event of ['INSERT', 'UPDATE']) {
       channel.on('postgres_changes', {
         event, schema: 'public', table: 'activity_signals', filter: 'recipient_id=eq.' + recipient.id,
@@ -51,7 +53,7 @@ module.exports = function localActivity(stream, transports, productionStops) {
         }
       });
     });
-    return { transport, channel, received, events, status };
+    return { transport, channel, received, events, broadcasts, status };
   }
 
   async function subscribeProduction(user) {
