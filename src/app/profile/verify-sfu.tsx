@@ -87,11 +87,15 @@ function VerificationForm({ userId }: { userId: string }) {
               <Ionicons name="checkmark-circle" size={38} color="#287448" />
               <Text accessibilityRole="header" style={styles.title}>SFU email verified</Text>
               <Text style={styles.body}>You can message classmates, write course reviews and view classmates’ full profiles when you both share yours.</Text>
+              <Text style={styles.body}>Your SFU email confirms your student status. For extra protection when you sign in, use an authenticator app.</Text>
+              <Pressable accessibilityRole="button" onPress={() => router.push('/profile/security' as any)} style={styles.secondary}>
+                <Text style={styles.link}>Manage two-step verification</Text>
+              </Pressable>
               <Pressable accessibilityRole="button" onPress={back} style={styles.button}><Text style={styles.buttonText}>Done</Text></Pressable>
             </> : <>
               <Text accessibilityRole="header" style={styles.title}>{enteringCode ? 'Check your SFU inbox' : enteringKey ? 'Request a fresh code' : 'Verify your SFU email'}</Text>
               <Text style={styles.body}>{enteringCode
-                ? `Look for a 10-character code in ${sentTo || 'your SFU email'}. It expires 10 minutes after you first requested it. If no code arrives, contact support@joinclu.app.`
+                ? `Look for a 10-character code in ${sentTo || 'your SFU email'}. Check your Junk or Spam folder too. The code expires 10 minutes after you first requested it. If no code arrives, contact support@joinclu.app.`
                 : enteringKey
                 ? `This inbox reached its hourly limit. Paste the 32-character Inbox key from the bottom of any Clu SFU verification email sent to ${sentTo} in the last hour. We’ll send a 10-character code for this account to that address. Never share either one.`
                 : 'Verify once to qualify for 100 welcome points, message classmates, write course reviews and see full profiles when you and your classmates share them. You can keep using your current sign-in.'}</Text>

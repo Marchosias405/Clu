@@ -41,7 +41,11 @@ function harness(file, options = {}) {
       calls.push(['visibility', id]);
       return { isDiscoverable: profile.isDiscoverable, revision: 'current', hideAvailableAt: state.hideAvailableAt };
     },
-    getProfileSocialLinks: async () => ({}),
+    getProfileSocialLinks: async id => {
+      calls.push(['loadSocial', id]);
+      if (state.failSocialLoad) throw Error('Offline');
+      return state.links ?? {};
+    },
     replaceProfileInterests: async (id, ids) => { calls.push(['save', id, [...ids]]); if (state.failSave) throw Error('Offline. Try again.'); state.saved = all.filter(item => ids.includes(item.id)); },
     replaceProfileSocialLinks: async (id, value) => { calls.push(['social', id, value]); },
   };
@@ -214,7 +218,72 @@ async function visibilityForm(file, isDiscoverable, hideAvailableAt = null) {
     assert.equal('campusId' in saved[1], false); assert.ok(select().props.selectedIds.includes('badminton'));
     assert.equal(form.calls.filter(call => call[0] === 'load').length, 1, 'saving core profile must not reload and erase unsaved interest edits');
     pass(`${file}: repeated taps share one save; offline failure preserves choices and successful retry persists interests`);
+    assert.equal(form.calls.some(([kind]) => kind === 'social'), false);
+    if (file === 'onboarding') {
+      assert.equal(form.calls.some(([kind]) => kind === 'loadSocial'), false);
+      assert.doesNotMatch(form.content(), /LinkedIn URL|Instagram username/);
+    }
     form.cleanup();
+    async function revealLinks(target) {
+      if (file === 'onboarding') target.press('Add social links (optional)');
+      await target.settle();
+    }
+    const action = file === 'settings' ? 'Save Changes' : 'Continue';
+    const failed = harness(`src/app/profile/${file}.tsx`, { form: true, state: { failSocialLoad: true } });
+    await revealLinks(failed);
+    assert.match(failed.content(), /still save your profile/);
+    failed.changeInput('Alex Rivera', 'Alex');
+    failed.press(action); await failed.settle();
+    assert.equal(failed.calls.filter(([kind]) => kind === 'profile').length, 1);
+    assert.equal(failed.calls.some(([kind]) => kind === 'social'), false);
+    failed.cleanup();
+    pass(`${file}: untouched or unavailable optional links never block the profile or overwrite data`);
+
+    const delayed = deferred();
+    const waiting = harness(`src/app/profile/${file}.tsx`, { form: true, state: { links: delayed.promise } });
+    await revealLinks(waiting);
+    assert.match(waiting.content(), /Loading social profiles/);
+    waiting.changeInput('Alex Rivera', 'Alex');
+    waiting.press(action); await waiting.settle();
+    assert.equal(waiting.calls.filter(([kind]) => kind === 'profile').length, 1);
+    delayed.resolve({ linkedin: { value: 'https://www.linkedin.com/in/alex', isVisible: true } });
+    await waiting.settle();
+    waiting.changeInput('Alex Rivera', 'Alex R.');
+    waiting.press(action); await waiting.settle();
+    assert.equal(waiting.calls.filter(([kind]) => kind === 'profile').length, 2);
+    assert.equal(waiting.calls.some(([kind]) => kind === 'social'), false);
+    waiting.changeInput('LinkedIn URL', '');
+    waiting.press(action); await waiting.settle();
+    const removed = waiting.calls.find(([kind]) => kind === 'social')[2];
+    assert.equal(removed.linkedinValue, '');
+    assert.equal(removed.linkedinVisible, false);
+    waiting.cleanup();
+    pass(`${file}: an outstanding or unchanged LinkedIn entry is preserved unless explicitly cleared`);
+
+    const optional = await visibilityForm(file, false);
+    await revealLinks(optional.form);
+    const linkWrites = () => optional.form.calls.filter(([kind]) => kind === 'social');
+    optional.form.changeInput('LinkedIn URL', 'not a profile');
+    optional.form.press(action); await optional.form.settle();
+    assert.match(optional.form.content(), /leave the field blank/);
+    assert.equal(optional.form.calls.some(([kind]) => kind === 'profile'), false);
+    optional.form.changeInput('LinkedIn URL', '   ');
+    optional.form.changeInput('Instagram username', '   ');
+    await optional.submit();
+    assert.equal(linkWrites().length, 0);
+    optional.form.changeInput('Instagram username', ' alex.student ');
+    optional.toggle('Show my Instagram');
+    await optional.submit();
+    assert.deepEqual({ ...linkWrites()[0][2] }, {
+      instagramValue: 'alex.student', instagramVisible: true, linkedinValue: '', linkedinVisible: false,
+    });
+    optional.form.changeInput('Instagram username', '');
+    await optional.submit();
+    assert.deepEqual({ ...linkWrites()[1][2] }, {
+      instagramValue: '', instagramVisible: false, linkedinValue: '', linkedinVisible: false,
+    });
+    optional.form.cleanup();
+    pass(`${file}: blank links are optional, Instagram works alone and clearing a saved link removes it`);
 
     const hidden = await visibilityForm(file, false);
     assert.equal(hidden.setting().value, false);
@@ -243,6 +312,7 @@ async function visibilityForm(file, isDiscoverable, hideAvailableAt = null) {
     assert.equal(locked.setting().value, true);
     assert.equal(locked.setting().disabled, true);
     assert.match(locked.setting().hint, /hide it after/i);
+    await revealLinks(locked.form);
     locked.form.changeInput('Instagram username', 'alex.student');
     locked.form.changeInput('LinkedIn URL', 'https://www.linkedin.com/in/alex-student');
     locked.toggle('Show my LinkedIn');

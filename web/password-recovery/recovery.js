@@ -1,4 +1,4 @@
-/* global __PUBLIC_CONFIG__, window, document, history, location, URLSearchParams, fetch, AbortSignal */
+/* global __PUBLIC_CONFIG__ */
 (() => {
   "use strict";
   const config = __PUBLIC_CONFIG__;
@@ -20,6 +20,11 @@
   const email = document.getElementById("email");
   const resetCode = document.getElementById("reset-code");
   const startReset = document.getElementById("start-reset");
+  const authenticatorForm = document.getElementById("authenticator-form");
+  const device = document.getElementById("device");
+  const authenticatorCode = document.getElementById("authenticator-code");
+  const authenticatorError = document.getElementById("authenticator-error");
+  const verifyAuthenticator = document.getElementById("verify-authenticator");
   const status = document.getElementById("status");
   const resetAlert = document.getElementById("reset-alert");
   const error = document.getElementById("error");
@@ -32,7 +37,15 @@
   let passwordSaved = false;
   let signingOut = false;
   let pageActive = true;
+  let accountId = null;
+  function clearAuthenticator() {
+    accountId = null;
+    authenticatorForm.hidden = true;
+    device.replaceChildren();
+    authenticatorCode.value = authenticatorError.textContent = "";
+  }
   function showCodeEntry() {
+    clearAuthenticator();
     token = null;
     recoveryHash = null;
     form.hidden = true;
@@ -88,11 +101,98 @@
   }
   retrySignOut.addEventListener("click", finishSignOut);
   function showPasswordForm() {
+    clearAuthenticator();
     verifyForm.hidden = true;
     email.value = resetCode.value = "";
     status.textContent = "Choose a new password for your account.";
     form.hidden = false;
+    password.focus();
   }
+  // Read the current factors from Auth for both emailed codes and legacy links.
+  // Supabase enforces AAL2 on password updates for accounts with verified MFA.
+  async function checkFactors() {
+    verifyForm.hidden = true;
+    email.value = resetCode.value = "";
+    try {
+      const response = await auth("user");
+      if (!token) return;
+      if (response.status === 401 || response.status === 403) { unavailable(); return; }
+      if (!response.ok) throw new Error();
+      const user = await response.json();
+      if (!token) return;
+      if (!user.id || (user.factors != null && !Array.isArray(user.factors))) throw new Error();
+      const verified = (user.factors ?? []).filter(factor => factor.status === "verified");
+      if (!verified.length) { showPasswordForm(); return; }
+      const authenticators = verified.filter(factor => factor.factor_type === "totp");
+      if (!authenticators.length) {
+        token = null;
+        status.textContent = "This account needs another verification method. Contact support@joinclu.app for help.";
+        return;
+      }
+      accountId = user.id;
+      authenticators.forEach((factor, index) => {
+        const option = document.createElement("option");
+        option.value = factor.id;
+        option.textContent = factor.friendly_name || `Authenticator ${index + 1}`;
+        device.append(option);
+      });
+      document.getElementById("device-choice").hidden = authenticators.length === 1;
+      status.textContent = "Open your authenticator app and enter the current six-digit code for Clu.";
+      authenticatorForm.hidden = false;
+      authenticatorCode.focus();
+    } catch {
+      if (!token) return;
+      // A network failure here must not consume the email code a second time.
+      status.textContent = "We couldn’t check your account. Check your connection and try again.";
+      codeFields.hidden = email.disabled = resetCode.disabled = true;
+      startReset.textContent = "Retry account check";
+      verifyForm.hidden = false;
+    }
+  }
+  authenticatorForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!token || !accountId || authenticatorForm.hidden || verifyAuthenticator.disabled) return;
+    const code = authenticatorCode.value.trim();
+    if (!/^\d{6}$/.test(code)) { authenticatorError.textContent = "Enter six digits."; return; }
+    const path = `factors/${encodeURIComponent(device.value)}`;
+    authenticatorError.textContent = authenticatorCode.value = "";
+    verifyAuthenticator.disabled = authenticatorCode.disabled = device.disabled = true;
+    try {
+      const challenge = await auth(`${path}/challenge`, { method: "POST", body: "{}" });
+      let response = challenge;
+      if (challenge.ok) {
+        const { id } = await challenge.json();
+        if (!token) return;
+        if (!id) throw new Error();
+        response = await auth(`${path}/verify`, {
+          method: "POST", body: JSON.stringify({ challenge_id: id, code }),
+        });
+      }
+      if (!token) return;
+      if (response.status === 401 || response.status === 403) { unavailable(); return; }
+      if (response.status === 429) {
+        authenticatorError.textContent = "Too many attempts. Wait a minute, then try a new code.";
+        return;
+      }
+      if (!response.ok) {
+        if (challenge.ok && response.status === 422) {
+          authenticatorError.textContent = "That code didn’t work. Try the next code from your authenticator app.";
+          return;
+        }
+        throw new Error();
+      }
+      const session = await response.json();
+      if (!token) return;
+      if (session.user?.id !== accountId || typeof session.access_token !== "string" || !session.access_token) throw new Error();
+      token = session.access_token;
+      showPasswordForm();
+    } catch {
+      if (token) authenticatorError.textContent = "Couldn’t verify your code. Check your connection and try again.";
+    } finally {
+      verifyAuthenticator.disabled = authenticatorCode.disabled = device.disabled = false;
+      if (!authenticatorForm.hidden) authenticatorCode.focus();
+    }
+  });
   // Email gateways may visit links automatically. Redeem only after the reader continues.
   verifyForm.addEventListener("submit", async event => {
     event.preventDefault();
@@ -102,6 +202,7 @@
     resetAlert.hidden = true;
     status.textContent = "Checking your password reset request…";
     try {
+      if (token) { await checkFactors(); return; }
       const response = await fetch(`${config.url}/auth/v1/verify`, {
         method: "POST", headers: { apikey: config.key, "Content-Type": "application/json" },
         body: JSON.stringify({ type: "recovery", ...proof }),
@@ -129,8 +230,7 @@
       if (typeof session.access_token !== "string" || !session.access_token) throw new Error("Missing reset session");
       token = session.access_token;
       recoveryHash = null;
-      showPasswordForm();
-      password.focus();
+      await checkFactors();
     } catch {
       if (pageActive) status.textContent = "We couldn’t confirm your reset request. Check your connection and try again.";
     } finally {
@@ -139,6 +239,7 @@
   });
   window.addEventListener("pagehide", () => {
     pageActive = false;
+    clearAuthenticator();
     token = null;
     recoveryHash = null;
     password.value = confirm.value = "";
@@ -165,8 +266,16 @@
       if (!token) return;
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        if (response.status === 401 || response.status === 403) { unavailable(); return; }
+        if (!token) return;
         const code = typeof body.code === "string" ? body.code : body.error_code;
+        if (code === "insufficient_aal") {
+          // Enrollment may have changed since the account check.
+          form.hidden = true;
+          password.value = confirm.value = "";
+          await checkFactors();
+          return;
+        }
+        if (response.status === 401 || response.status === 403) { unavailable(); return; }
         error.textContent = code === "same_password"
           ? "Choose a different password. If you already saved this one, return to the app and sign in."
           : code === "weak_password"
@@ -198,13 +307,5 @@
   }
   if (!token && !recoveryHash) { showCodeEntry(); return; }
   if (!token || !isRecovery) { unavailable(); return; }
-  auth("user").then(response => {
-    if (!token) return;
-    if (response.status === 429 || response.status >= 500) throw new Error("Verification unavailable");
-    if (!response.ok) { unavailable(); return; }
-    showPasswordForm();
-  }).catch(() => {
-    token = null;
-    status.textContent = "Could not check your reset link. Check your connection, then open the email link again. If it was already used, request a new one in the app.";
-  });
+  void checkFactors();
 })();

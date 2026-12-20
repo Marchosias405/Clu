@@ -7,12 +7,12 @@ h1 { font-size: clamp(26px, 6vw, 32px); line-height: 1.2; }
 p { line-height: 1.55; }
 .eyebrow { color: #9b1c31; font-weight: 650; }
 label { display: block; margin: 24px 0 10px; font-weight: 650; }
-input { width: 100%; font: inherit; font-size: 18px; padding: 16px; border: 1px solid #e8dddf; border-radius: 16px; background: #fbf8f8; }
-input:focus-visible, button:focus-visible { outline: 3px solid #9b1c31; outline-offset: 3px; }
+input, select { width: 100%; font: inherit; font-size: 18px; padding: 16px; border: 1px solid #e8dddf; border-radius: 16px; background: #fbf8f8; }
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #9b1c31; outline-offset: 3px; }
 .hint, #help { color: #635c5c; }
 .hint { font-size: 14px; margin-top: 8px; }
 #code-fields { margin-bottom: 24px; }
-#error { color: #8f1428; font-weight: 600; }
+#error, #authenticator-error { color: #8f1428; font-weight: 600; }
 #reset-alert { padding: 16px; background: #fdecee; border-inline-start: 4px solid #9b1c31; border-radius: 8px; color: #8f1428; font-weight: 600; }
 #reset-alert:focus-visible { outline: 2px solid #9b1c31; outline-offset: 3px; }
 button { width: 100%; min-height: 54px; padding: 16px; border: 0; border-radius: 16px; font: inherit; font-weight: 700; color: white; background: #9b1c31; cursor: pointer; }

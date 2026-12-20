@@ -4,6 +4,14 @@ Before changing recovery emails or the Expo Hosting `account` alias, follow the 
 
 GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the four Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
 
+## Browser deletion status
+
+Set the Preview Edge Function variable `DELETION_ALLOWED_WEB_ORIGINS` to `https://clu--pilot.expo.app`. Use the exact origin of the app that stores the receipt. Keep other environments separate. The Android client and the scheduled worker can both work while a missing web origin blocks every browser status check.
+
+The Preview smoke test sends an OPTIONS request with the pilot origin, POST method and the two headers used by the browser. To repeat just that check, run `node -e "require('./scripts/release/preview.cjs').checkDeletionPreflight()"` from the project root. It sends no receipt and starts no deletion.
+
+If a status check failed, keep the saved receipt and select **Check deletion status** in the original browser after correcting the configuration. Never ask for the receipt secret or submit a second deletion to test the fix.
+
 ## Catalog and review rollout
 
 Before promoting the catalog and [warning confirmation changes](admin-profile-reviews.md#preview-rollout), test the matching client and migrations together on disposable fixtures.

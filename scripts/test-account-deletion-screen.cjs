@@ -10,17 +10,28 @@ function harness(restored=null, options={}) {
   createContext:()=>({Provider:'Provider'}),useContext:()=>()=>{},
   useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v;}];},
   useRef(initial){const i=cursor++;if(!(i in slots))slots[i]={current:initial};return slots[i];},
-  useEffect(fn){const i=cursor++;if(!(i in slots)){slots[i]=true;effects.push(fn);}},
+  useEffect(fn,deps){const i=cursor++,old=slots[i];if(!old||deps.some((v,j)=>v!==old.deps[j])){
+    const next=slots[i]={deps};effects.push(()=>{old?.cleanup?.();next.cleanup=fn();});
+  }},
  };
  const mocks={'@/components/LoadingState':require('./loading-test-mock.cjs'),react:React,'@expo/vector-icons':{Ionicons:'Icon'},'react-native':{StyleSheet:{create:s=>s},Pressable:'Pressable',Keyboard:{dismiss:()=>{dismissals++;}},ActivityIndicator:'Spinner',KeyboardAvoidingView:'Keyboard',Platform:{OS:'android'},ScrollView:'Scroll',Text:'Text',TextInput:'Input',View:'View'},
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:24,bottom:24})},
   '../lib/supabase':{reconcileDeletedSession:async id=>{
    if (!options.signedOut && id === (options.otherUser?'other-user':'fixture-user')) calls.push('signout');
   }},
-  './AuthContext':{useAuth:()=>({retrySessionRestore:async()=>{},user:options.signedOut?null:{id:options.otherUser?'other-user':'fixture-user',email:'fixture@example.test'},signOut:async()=>{calls.push('signout');return null;}})},
+  './AuthContext':{useAuth:()=>({retrySessionRestore:async()=>{},draftSessionId:options.session,user:options.signedOut?null:{id:options.otherUser?'other-user':'fixture-user',email:'fixture@example.test',app_metadata:{providers:options.providers},factors:options.factors},signOut:async()=>{calls.push('signout');return null;}})},
+  '../lib/mfa':{verifiedTotpFactors:user=>user?.factors?.filter(f=>f.status==='verified'&&f.factor_type==='totp')??[]},
+  '../lib/deletionVerification':{completeDeletionPopup:()=>{},providerNames:{google:'Google',discord:'Discord'},
+   deletionProviders:()=>options.providers?.filter(p=>p!=='email')??[],
+   verifyDeletionProvider:async(user,provider)=>{
+    calls.push('verify:'+provider);
+    if(options.wait)await options.wait;
+    if(options.cancel)throw Error('Verification cancelled.');
+    return {provider,factors:options.freshFactors??[],expiresAt:Date.now()+300000,dispose(){calls.push('dispose');}};
+   }},
   '../components/ModerationShell':{ModerationButton:'Button',moderationStyles:{}},
   '../lib/accountDeletion':{readDeletionReceipt:async()=>{reads++;if(state.readError)throw Error('storage unavailable');return restored;},clearDeletionReceipt:async()=>{calls.push('clear');if(state.clearError)throw Error('storage unavailable');return true;},clearDeletedAccountDrafts:async id=>{calls.push('drafts:'+id);},
-   confirmAccountDeletion:async(id,email,password,existing,saved)=>{calls.push('confirm');if(state.blocked)throw Error('Finish or cancel accepted jobs before deleting your account.');saved(receipt);return receipt;},
+   confirmAccountDeletion:async(id,email,password,existing,saved,rejected,current,totp)=>{calls.push('confirm');state.totp=totp;if(state.blocked)throw Error('Finish or cancel accepted jobs before deleting your account.');saved(receipt);return receipt;},
    finishAccountDeletion:async()=>{calls.push('finish');return state.finish;},
   },
  };
@@ -32,7 +43,7 @@ function harness(restored=null, options={}) {
   }
   assert.ok(n in mocks,n);return mocks[n];
  }
- vm.runInNewContext(code,{exports,Error,require:requireModule});
+ vm.runInNewContext(code,{exports,Error,require:requireModule,setTimeout(fn){state.expire=fn;return 1;},clearTimeout(){state.expire=null;}});
  function render(){cursor=0;tree=exports.AccountDeletionProvider({children:'Normal app'});while(effects.length)effects.shift()();}
  function button(title){return nodes(tree).find(n=>n.type==='Button'&&n.props.title===title);}
  function press(title){const b=button(title);assert.ok(b,title);if(!b.props.disabled)b.props.onPress();render();}
@@ -57,7 +68,7 @@ function harness(restored=null, options={}) {
  assert.equal(password.props.value,'not-stored','Moving focus preserves the password');
  h.fill('Type DELETE to confirm','delete');h.press('Permanently delete account');assert.equal(h.calls.length,0);
  h.fill('Type DELETE to confirm','DELETE');h.state.blocked=true;h.press('Permanently delete account');await h.settle();assert.match(h.text(),/Finish or cancel accepted jobs/);assert.ok(h.button('Keep my account'));assert.equal(h.calls.includes('signout'),false);
- h.state.blocked=false;h.fill('Account password','not-stored');h.press('Permanently delete account');await h.settle();assert.match(h.text(),/Finishing account deletion/);assert.equal(h.button('Keep my account'),undefined);assert.equal(h.button('Permanently delete account'),undefined);
+ h.state.blocked=false;h.fill('Account password','not-stored');h.fill('Type DELETE to confirm','DELETE');h.press('Permanently delete account');await h.settle();assert.match(h.text(),/Finishing account deletion/);assert.equal(h.button('Keep my account'),undefined);assert.equal(h.button('Permanently delete account'),undefined);
  h.state.finish='complete';h.press('Check deletion status');await h.settle();assert.match(h.text(),/Account deleted/);assert.deepEqual(h.calls.slice(-3),['drafts:fixture-user','signout','clear']);h.press('Return to sign in');assert.match(h.text(),/Normal app/);
  const resumed=harness(h.receipt);await resumed.settle();assert.match(resumed.text(),/Finishing account deletion/);
  resumed.state.finish='unconfirmed';resumed.press('Check deletion status');await resumed.settle();
@@ -84,6 +95,53 @@ function harness(restored=null, options={}) {
  let finish;completing.state.finish=new Promise(resolve=>{finish=resolve;});
  completing.press('Check deletion status');delayed.otherUser=true;await completing.settle();
  finish('complete');await completing.settle();assert.equal(completing.calls.includes('signout'),false);
+ for (const provider of ['google','discord']) {
+   const opt={providers:[provider],cancel:true};
+   const social=harness(null,opt);await social.settle();social.open();
+   const verify=provider==='google'?'Verify with Google':'Verify with Discord';
+   assert.ok(social.button(verify));assert.equal(social.button('Permanently delete account'),undefined);
+   assert.ok(!nodes(social.tree()).some(n=>n.props.accessibilityLabel==='Account password'));
+   social.press(verify);await social.settle();assert.match(social.text(),/Verification cancelled/);
+   opt.cancel=false;social.press(verify);await social.settle();
+   assert.ok(social.button('Permanently delete account').props.disabled);
+   social.fill('Type DELETE to confirm','DELETE');social.state.expire();await social.settle();
+   assert.equal(social.button('Permanently delete account'),undefined);
+   assert.ok(social.calls.includes('dispose'));assert.ok(!social.calls.includes('confirm'));
+   social.press(verify);await social.settle();social.press('Keep my account');await social.settle();social.open();
+   assert.equal(social.button('Permanently delete account'),undefined);
+   social.press(verify);await social.settle();social.fill('Type DELETE to confirm','DELETE');
+   social.press('Permanently delete account');await social.settle();
+   assert.equal(social.calls.filter(c=>c==='confirm').length,1);assert.match(social.text(),/Finishing account deletion/);
+ }
+ const factors=['Phone','Backup'].map(id=>({id,friendly_name:id,status:'verified',factor_type:'totp'}));
+ for(const provider of ['email','google','discord']) {
+   const options={providers:[provider],factors:provider==='email'?factors:[],freshFactors:factors};
+   const app=harness(null,options);await app.settle();app.open();
+   const otp=()=>nodes(app.tree()).find(n=>n.props.accessibilityLabel==='Authenticator code');
+   if(provider==='email')app.fill('Account password','fixture');
+   else {
+     assert.equal(otp(),undefined);
+     app.press(provider==='google'?'Verify with Google':'Verify with Discord');await app.settle();
+   }
+   assert.ok(otp());assert.ok(app.button('Selected · Phone'));
+   app.fill('Type DELETE to confirm','DELETE');app.fill('Authenticator code','12345');
+   app.press('Permanently delete account');assert.ok(!app.calls.includes('confirm'));
+   app.fill('Authenticator code','123456');app.press('Backup');
+   assert.equal(otp().props.value,'');assert.ok(app.button('Permanently delete account').props.disabled);
+   app.fill('Authenticator code','012 345');app.fill('Type DELETE to confirm','');
+   app.press('Permanently delete account');assert.ok(!app.calls.includes('confirm'));
+   app.fill('Type DELETE to confirm','DELETE');app.press('Permanently delete account');await app.settle();
+   assert.deepEqual({...app.state.totp},{factorId:'Backup',code:'012345'});
+   assert.equal(app.calls.filter(c=>c==='confirm').length,1);
+ }
+ const closed=harness(null,{factors});await closed.settle();closed.open();
+ closed.fill('Authenticator code','123456');closed.press('Keep my account');closed.open();
+ assert.equal(nodes(closed.tree()).find(n=>n.props.accessibilityLabel==='Authenticator code').props.value,'');
+ let done;const race={providers:['email','google','discord'],session:'first',wait:new Promise(resolve=>{done=resolve;})};
+ const multi=harness(null,race);await multi.settle();multi.open();
+ multi.fill('Account password','fixture');assert.ok(multi.button('Verify with Discord'));
+ multi.press('Verify with Google');race.session='different';await multi.settle();done();await multi.settle();
+ assert.deepEqual(multi.calls,['verify:google','dispose']);assert.match(multi.text(),/Normal app/);
  const failedRead=harness(null,{readError:true});await failedRead.settle();
  assert.match(failedRead.text(),/Unable to open Clu/);assert.match(failedRead.text(),/Unable to load your saved account deletion/);
  assert.ok(!nodes(failedRead.tree()).some(n=>n.type==='LoadingState'));assert.ok(failedRead.button('Retry'));

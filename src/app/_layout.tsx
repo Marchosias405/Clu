@@ -24,6 +24,7 @@ import { useAndroidPush } from "@/lib/useAndroidPush";
 import { GROUP_MESSAGING_ENABLED } from "@/lib/messagingFeatures";
 import { AccountDeletionProvider } from "@/context/AccountDeletionProvider";
 import AccountStandingGate from "@/components/AccountStandingGate";
+import MfaGate from "@/components/MfaGate";
 import SharedWebLink from "@/components/SharedWebLink";
 
 export default function RootLayout() {
@@ -32,13 +33,13 @@ export default function RootLayout() {
       <ThemeProvider value={DefaultTheme}>
         <LegalDocumentsProvider>
         <AuthProvider>
-          <AccountDeletionProvider><AccountStandingGate>
+          <AccountDeletionProvider><MfaGate><AccountStandingGate>
           <SfuVerificationProvider><ProfileProvider>
             <RequestsProvider>
               <UnreadMessagesProvider><NotificationsProvider><RootNavigator /></NotificationsProvider></UnreadMessagesProvider>
             </RequestsProvider>
           </ProfileProvider></SfuVerificationProvider>
-          </AccountStandingGate></AccountDeletionProvider>
+          </AccountStandingGate></MfaGate></AccountDeletionProvider>
         </AuthProvider>
         </LegalDocumentsProvider>
       </ThemeProvider>
@@ -229,6 +230,7 @@ function RootNavigator() {
             <Stack.Screen name="messages/groups/invite/[id]" />
           </Stack.Protected>
           <Stack.Screen name="profile/settings" />
+          <Stack.Screen name="profile/security" />
           <Stack.Screen name="profile/verify-sfu" />
           <Stack.Screen name="profile/blocked" />
           <Stack.Screen name="profile/appeals" />

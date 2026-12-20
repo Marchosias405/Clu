@@ -218,7 +218,8 @@ function button(element, label) {
 const native = { StyleSheet: { create: styles => styles }, ActivityIndicator: 'Spinner', Pressable: 'Pressable',
   ScrollView: 'ScrollView', Text: 'Text', View: 'View' };
 
-function sfuForm(invoke) {
+function sfuForm(invoke, status = 'unverified') {
+  const routes = [];
   const confirmations = [];
   const api = {};
   const deps = {
@@ -236,11 +237,11 @@ function sfuForm(invoke) {
   };
   compile('lib/sfuVerification.ts').runInNewContext({ exports: api, require: name => deps[name], Error });
   const render = mount(compile('app/profile/verify-sfu.tsx'), {
-    '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-router': { useRouter: () => ({}) },
+    '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-router': { useRouter: () => ({ push: path => routes.push(path) }) },
     'react-native': { ...native, Platform: { OS: 'web' }, TextInput: 'Input', KeyboardAvoidingView: 'View' },
     '../../components/ScreenHeader': { __esModule: true, default: 'Header' },
     '../../context/AuthContext': { useAuth: () => ({ user: alice }) },
-    '../../context/SfuVerificationContext': { useSfuVerification: () => ({ status: 'unverified' }) },
+    '../../context/SfuVerificationContext': { useSfuVerification: () => ({ status }) },
     '../../lib/sfuVerification': api,
   }, screen => { const form = screen.default(); return form.type(form.props); });
   function field(label) {
@@ -253,8 +254,14 @@ function sfuForm(invoke) {
     button(render(), label).onPress();
     await tick();
   }
-  return { render, field, press, confirmations };
+  return { render, field, press, confirmations, routes };
 }
+
+test('confirmed SFU students can open independent two-step verification settings', async () => {
+  const form = sfuForm(undefined, 'verified');
+  await form.press('Manage two-step verification');
+  assert.deepEqual(form.routes, ['/profile/security']);
+});
 
 test('SFU verification reveals a claimed address only after proof of mailbox control', async () => {
   let reply = { response: { status: 409 }, error: Error('Conflict') };
@@ -322,6 +329,7 @@ test('only a mailbox limit offers an Inbox key, and a fresh code still needs exp
   await press('Send verification code');
   assert.deepEqual(requests, [{ email }, { email, inboxKey: key }, { email, inboxKey: fresh }]);
   assert.match(textOf(render()), /10-character code in student@sfu\.ca/);
+  assert.match(textOf(render()), /Junk or Spam/);
   assert.match(textOf(render()), /10 minutes after you first requested it/);
   assert.equal(field('Verification code').value, '');
   assert.equal(confirmations.length, 0);
@@ -463,6 +471,7 @@ function rootProfile(profile, auth) {
     '@/context/UnreadMessagesContext': { UnreadMessagesProvider: 'Unread' },
     '@/lib/useAndroidPush': { useAndroidPush() {} }, '@/lib/messagingFeatures': { GROUP_MESSAGING_ENABLED: false },
     '@/components/AccountStandingGate': { default: 'AccountStandingGate', __esModule: true },
+    '@/components/MfaGate': { default: 'MfaGate', __esModule: true },
     '@/components/SharedWebLink': { default: 'SharedWebLink', __esModule: true },
   }, module => {
     const boundary = nodes(module.default()).find(n => typeof n.type === 'function');

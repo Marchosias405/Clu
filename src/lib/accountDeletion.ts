@@ -4,6 +4,7 @@ import { privateDrafts } from './privateDrafts';
 import { createClient } from '@supabase/supabase-js';
 import { env } from './env';
 import { credentialStorage } from './credentialStorage';
+import { deletionSessionToken, type DeletionCode, type DeletionVerification } from './deletionVerification';
 
 export type DeletionReceipt = { id: string; secret: string; userId: string };
 export type DeletionReadiness = { eligible: boolean; blockers: string[]; points_balance: string };
@@ -48,19 +49,31 @@ async function rpc(token: string, name: string, args: object) {
   return postDeletionJson(`/rest/v1/rpc/${name}`, { Authorization: `Bearer ${token}` }, args, 20000,
     'Unable to confirm deletion. Check your connection and retry.');
 }
-export async function confirmAccountDeletion(userId: string, email: string, password: string,
+export async function confirmAccountDeletion(userId: string, email: string, credential: string | DeletionVerification,
   existing: DeletionReceipt | null, onSaved: (receipt: DeletionReceipt) => void,
-  onRejected: (current: DeletionReceipt | null) => void): Promise<DeletionReceipt> {
+  onRejected: (current: DeletionReceipt | null) => void, stillCurrent: () => boolean,
+  totp?: DeletionCode): Promise<DeletionReceipt> {
   if (existing && existing.userId !== userId) throw new Error('Sign in to the account that started this deletion.');
-  const client = createClient(env.supabaseUrl, env.supabasePublishableKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
+  const changed = new Error('Your sign-in changed. Open Delete account again.');
+  if (!stillCurrent()) throw changed;
+  const client = typeof credential === 'string' ? createClient(env.supabaseUrl, env.supabasePublishableKey, {
+    auth: { storageKey: 'clu-deletion-password', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  }) : null;
   let began = false;
   try {
-    const login = await client.auth.signInWithPassword({ email, password });
-    if (login.error || !login.data.session || login.data.user.id !== userId) throw new Error('Check your password and try again.');
-    const token = login.data.session.access_token;
+    let token: string;
+    if (typeof credential === 'string') {
+      if (!client || !credential) throw new Error('Enter your password.');
+      const login = await client.auth.signInWithPassword({ email, password: credential });
+      if (login.error || !login.data.session || login.data.user.id !== userId) throw new Error('Check your password and try again.');
+      if (!stillCurrent()) throw changed;
+      token = await deletionSessionToken(client.auth, login.data.session, userId, totp);
+    } else {
+      token = await credential.takeToken(userId, totp);
+    }
+    if (!stillCurrent()) throw changed;
     const ready: DeletionReadiness = await rpc(token, 'get_my_account_deletion_preflight', {});
+    if (!stillCurrent()) throw changed;
     if (ready.eligible !== true) throw new Error(deletionBlockerText(ready.blockers ?? []));
     const receipt = existing ?? { id: globalThis.crypto.randomUUID(), userId,
       secret: Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('') };
@@ -69,6 +82,10 @@ export async function confirmAccountDeletion(userId: string, email: string, pass
     const serialized = JSON.stringify(receipt);
     if (!await credentialStorage.compareExchange(key, existing ? serialized : null, serialized)) {
       throw new Error('The pending deletion changed on this device. Reopen the app to check its status.');
+    }
+    if (!stillCurrent()) {
+      if (!existing) await clearDeletionReceipt(receipt);
+      throw changed;
     }
     onSaved(receipt);
     began = true;
@@ -85,14 +102,17 @@ export async function confirmAccountDeletion(userId: string, email: string, pass
     return receipt;
   } finally {
     // A failed eligibility check must not leave a fresh unused Auth session.
-    if (!began) await client.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    if (typeof credential !== 'string') credential.dispose();
+    if (!began && client) await client.auth.signOut({ scope: 'local' }).catch(() => undefined);
   }
 }
 export async function finishAccountDeletion(receipt: DeletionReceipt): Promise<'complete' | 'pending' | 'unconfirmed'> {
+  // A blocked request or unavailable worker cannot tell us if deletion succeeded.
+  // Keep the saved receipt so a retry never has to submit the deletion again.
+  const failure = 'Unable to check deletion status right now. Your receipt is saved. Try again on this device. If this continues, contact support@joinclu.app.';
   const value = await postDeletionJson('/functions/v1/account-deletion', {},
-    { id: receipt.id, secret: receipt.secret }, 30000,
-    'Unable to check deletion status. Check your connection and retry.');
-  if (!['complete', 'pending', 'unconfirmed'].includes(value.status)) throw new Error('Unable to check deletion. Please retry.');
+    { id: receipt.id, secret: receipt.secret }, 30000, failure);
+  if (!['complete', 'pending', 'unconfirmed'].includes(value?.status)) throw new Error(failure);
   return value.status;
 }
 export async function clearDeletedAccountDrafts(userId: string) {

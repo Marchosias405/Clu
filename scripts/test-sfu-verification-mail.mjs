@@ -14,12 +14,14 @@ const reservation = {
   code: 'ABC0123456', inbox_key: 'fedcba9876543210fedcba9876543210',
 };
 const authUrl = config.backend + '/auth/v1/user';
+const mfaUrl = config.backend + '/rest/v1/rpc/is_mfa_enforcement_ready';
 const reserveUrl = config.backend + '/rest/v1/rpc/reserve_sfu_verification';
 const resendUrl = 'https://api.resend.com/emails';
 const noteUrl = config.backend + '/rest/v1/rpc/note_sfu_rejection';
 const recordUrl = config.backend + '/rest/v1/rpc/record_sfu_delivery';
 function fixture({
   user = () => Response.json({ id: 'test-user' }),
+  checkMfa = () => Response.json(true),
   reserve = () => Response.json(reservation),
   receipt = () => Response.json({ id: 'mail' }),
   note = () => Response.json(true),
@@ -28,7 +30,7 @@ function fixture({
   const calls = [];
   const send = async (url, options) => {
     calls.push({ url, options });
-    return ({ [authUrl]: user, [reserveUrl]: reserve, [resendUrl]: receipt, [noteUrl]: note, [recordUrl]: record })[url]();
+    return ({ [authUrl]: user, [mfaUrl]: checkMfa, [reserveUrl]: reserve, [resendUrl]: receipt, [noteUrl]: note, [recordUrl]: record })[url]();
   };
   return { calls, send };
 }
@@ -56,6 +58,26 @@ async function assertUnavailable(response) {
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: 'Unable to send a verification code right now. Try again shortly.' });
 }
+
+test('enrolled accounts need a second factor before a privileged reservation or delivery', async () => {
+  for (const [aal, valid] of [[undefined, false], ['aal1', false], ['aal2', false], ['aal2', true]]) {
+    const { calls, send } = fixture({ checkMfa: () => Response.json(valid), user: () => Response.json({
+      id: 'test-user', factors: [{ status: 'verified' }], user_metadata: { aal: 'aal2' },
+    }) });
+    const req = request();
+    const body = Buffer.from(JSON.stringify({ sub: 'test-user', session_id: 'test-session', aal })).toString('base64url');
+    req.headers.set('authorization', 'Bearer local.' + body + '.test');
+    const response = await handleVerificationRequest(req, config, send);
+    assert.equal(response.status, valid ? 202 : 403);
+    if (aal !== 'aal2') assert.deepEqual(calls.map(call => call.url), [authUrl]);
+    else {
+      assert.equal(calls[1].url, mfaUrl);
+      assert.equal(calls[1].options.headers.Authorization, req.headers.get('authorization'));
+      assert.equal(calls[1].options.headers.apikey, config.publicKey);
+      if (!valid) assert.equal(calls.length, 2);
+    }
+  }
+});
 
 test('a bound code and Inbox key only reach the mailbox and stay out of the delivery receipt', async () => {
   const { calls, send } = fixture();

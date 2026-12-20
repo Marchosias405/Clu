@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const { createClient } = require('@supabase/supabase-js');
 const { createStudentFixture, cleanupStudentFixtures, localClientConfig, localSql } = require('./local-student-fixtures.cjs');
-const { handle, readMailLink, cleanupMail } = require('./email-link-test-helpers.cjs');
+const { readMailLink, cleanupMail } = require('./email-link-test-helpers.cjs');
+const checkCallback = require('./test-email-verification-callback.cjs');
 const { url, key } = localClientConfig();
 const callback = `${url}/functions/v1/email-verified`;
 const fixtures = [], emails = new Set();
@@ -27,18 +28,23 @@ async function openLink(link) {
   return { target, text };
 }
 async function main() {
+  await checkCallback();
   const phone = fresh(), user = fixture();
   const link = await signup(phone, user);
   assert.ok((await phone.auth.signInWithPassword(user)).error, 'Unconfirmed users cannot sign in');
   const success = await openLink(link);
-  assert.ok(success.target.searchParams.get('code')); assert.match(success.text, /Email verification complete/);
+  assert.ok(success.target.searchParams.get('code'));
+  assert.match(success.text, /Return to Clu and sign in/);
+  assert.doesNotMatch(success.text, /expired|didn't confirm/);
   assert.equal((await phone.auth.getSession()).data.session, null, 'The email reader cannot sign in the app implicitly');
   assert.equal((await phone.auth.signInWithPassword(user)).error, null);
   assert.ok((await phone.auth.getUser()).data.user.email_confirmed_at);
   console.log('PASS PKCE signup confirms from another device and the original phone signs in with its password');
 
   assert.equal((await fresh().auth.signInWithPassword(user)).error, null, 'Sign-in works without the original PKCE state');
-  const replay = await openLink(link); assert.match(replay.text, /expired or already been opened/);
+  const replay = await openLink(link);
+  assert.match(replay.text, /Your email may already be confirmed/);
+  assert.match(replay.text, /already used\s+or has expired/);
   assert.equal((await fresh().auth.signInWithPassword(user)).error, null, 'Reopening a used link cannot undo verification');
   console.log('PASS app restart and repeated email-link opening remain recoverable');
 
@@ -46,26 +52,22 @@ async function main() {
   await new Promise(resolve => setTimeout(resolve, 1200));
   assert.equal((await fresh().auth.resend({ type: 'signup', email: resendUser.email, options: { emailRedirectTo: callback } })).error, null);
   const resendLink = await readMailLink(resendUser.email, emails);
-  assert.match((await openLink(resendLink)).text, /Email verification complete/);
+  const resent = await openLink(resendLink);
+  assert.ok(resent.target.searchParams.get('code'));
+  assert.match(resent.text, /Return to Clu and sign in/);
+  assert.doesNotMatch(resent.text, /expired|didn't confirm/);
   assert.equal((await fresh().auth.signInWithPassword(resendUser)).error, null);
   console.log('PASS a fresh app can resend an unconfirmed account link to the browser callback');
 
   const expiring = fixture(); const oldLink = await signup(fresh(), expiring);
   localSql(`update auth.users set confirmation_sent_at = now() - interval '2 hours' where email = '${expiring.email}';`);
-  assert.match((await openLink(oldLink)).text, /expired or already been opened/);
+  const expired = await openLink(oldLink);
+  assert.match(expired.text, /already used\s+or has expired/);
+  assert.match(expired.text, /Resend Verification Email/);
   assert.ok((await fresh().auth.signInWithPassword(expiring)).error);
   const unknown = fixture(); await fresh().auth.resend({ type: 'signup', email: unknown.email, options: { emailRedirectTo: callback } });
   assert.equal(localSql(`select count(*) from auth.users where email = '${unknown.email}';`), '0');
   console.log('PASS expired links fail safely and resend does not create an account');
-
-  for (const query of ['', '?code=fake-private-value', '?error_description=private-error&code=fake-private-value']) {
-    const response = handle(new Request(callback + query)); const text = await response.text();
-    assert.ok(!text.includes('fake-private-value')); assert.ok(!text.includes('private-error'));
-    assert.equal(response.headers.get('content-type'), 'text/plain; charset=utf-8');
-  }
-  assert.equal(handle(new Request(callback, { method: 'POST' })).status, 405);
-  assert.equal(await handle(new Request(callback, { method: 'HEAD' })).text(), '');
-  console.log('PASS public callback is informational, uncached, and does not expose tokens or provider errors');
 
   const reset = fresh();
   assert.equal((await reset.auth.resetPasswordForEmail(user.email, { redirectTo: 'campusclutch://auth/reset-password' })).error, null);

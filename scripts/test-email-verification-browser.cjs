@@ -57,9 +57,14 @@ async function run() {
       assert.ok(box && box.x >= 0 && box.x + box.width <= 321 && box.y >= 0 && box.y + box.height <= 361);
     }
     const link = await readMailLink(student.email, emails);
-    const laptop = await browser.newContext();
-    const reader = await laptop.newPage(); await reader.goto(link);
-        await reader.getByText(/Email verification complete/).waitFor();
+    const separateDevice = await browser.newContext({ viewport: { width: 320, height: 640 } });
+    const reader = await separateDevice.newPage(); await reader.goto(link);
+    await reader.getByText(/Return to Clu and sign in/).waitFor();
+    assert.doesNotMatch(await reader.locator('body').innerText(), /expired|didn't confirm/);
+    await reader.goto(link);
+    await reader.getByText(/Your email may already be confirmed/).waitFor();
+    await reader.getByText(/Resend Verification Email/).waitFor();
+    assert.ok(await reader.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.equal(await reader.evaluate(() => localStorage.length), 0, 'Reading the link does not save an app session on the other device');
     await page.getByRole('button', { name: 'Return to Sign In', exact: true }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Email address', exact: true }).inputValue(), student.email);

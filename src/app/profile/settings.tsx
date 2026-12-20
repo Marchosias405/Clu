@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -23,11 +23,8 @@ import {
   getProfileAvatarSignedUrl,
   replaceProfileAvatar,
 } from "@/lib/avatars";
-import {
-  getProfileSocialLinks,
-  replaceProfileInterests,
-  replaceProfileSocialLinks,
-} from "@/lib/profiles";
+import { replaceProfileInterests } from "@/lib/profiles";
+import { useProfileSocialLinks } from "@/hooks/useProfileSocialLinks";
 import InterestPicker from "@/components/InterestPicker";
 import { useInterestSelection } from "@/hooks/useInterestSelection";
 import { useProfileVisibility } from "@/hooks/useProfileVisibility";
@@ -47,11 +44,6 @@ const COLORS = {
 };
 
 const YEARS = [1, 2, 3, 4, 5, 6, 7, 8];
-
-const LINKEDIN_PROFILE_URL_PATTERN =
-  /^https:\/\/([a-z0-9-]+\.)?linkedin\.com\/in\/[^\s]+$/i;
-
-const INSTAGRAM_USERNAME_PATTERN = /^[A-Za-z0-9._]+$/;
 
 function getErrorMessage(error: unknown) {
   if (
@@ -97,46 +89,13 @@ function ProfileForm() {
   const { interests, selectedInterestIds, setSelectedInterestIds,
     isLoadingInterests, interestError, loadInterests } = useInterestSelection(profileId);
 
-  const [linkedinValue, setLinkedinValue] = useState("");
-  const [linkedinVisible, setLinkedinVisible] = useState(false);
-  const [instagramValue, setInstagramValue] = useState("");
-  const [instagramVisible, setInstagramVisible] = useState(false);
-  const [isLoadingSocialLinks, setIsLoadingSocialLinks] = useState(true);
-  const [socialLinksError, setSocialLinksError] = useState<string | null>(null);
+  const links = useProfileSocialLinks(profileId);
+  const { linkedinValue, linkedinVisible, instagramValue, instagramVisible } = links.draft;
 
   const saving = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  const loadSocialLinks = useCallback(async () => {
-    if (!profileId) {
-      setLinkedinValue("");
-      setLinkedinVisible(false);
-      setInstagramValue("");
-      setInstagramVisible(false);
-      setSocialLinksError("Profile unavailable.");
-      setIsLoadingSocialLinks(false);
-      return;
-    }
-
-    setIsLoadingSocialLinks(true);
-    setSocialLinksError(null);
-
-    try {
-      const socialLinks = await getProfileSocialLinks(profileId);
-
-      setLinkedinValue(socialLinks.linkedin?.value ?? "");
-      setLinkedinVisible(socialLinks.linkedin?.isVisible ?? false);
-
-      setInstagramValue(socialLinks.instagram?.value ?? "");
-      setInstagramVisible(socialLinks.instagram?.isVisible ?? false);
-    } catch {
-      setSocialLinksError("Unable to load social profiles.");
-    } finally {
-      setIsLoadingSocialLinks(false);
-    }
-  }, [profileId]);
 
   useEffect(() => {
     let isActive = true;
@@ -181,10 +140,6 @@ function ProfileForm() {
       isActive = false;
     };
   }, [profile?.avatarPath]);
-
-  useEffect(() => {
-    void loadSocialLinks();
-  }, [loadSocialLinks]);
 
   const toggleInterest = (interestId: string) => {
     setSelectedInterestIds((current) => {
@@ -249,8 +204,6 @@ function ProfileForm() {
     if (saving.current) return;
     const normalizedName = displayName.trim();
     const normalizedMajor = major.trim();
-    const normalizedLinkedin = linkedinValue.trim();
-    const normalizedInstagram = instagramValue.trim();
 
     if (!normalizedName) {
       setErrorMessage("Enter your display name.");
@@ -270,24 +223,8 @@ function ProfileForm() {
       return;
     }
 
-    if (
-      normalizedLinkedin &&
-      !LINKEDIN_PROFILE_URL_PATTERN.test(normalizedLinkedin)
-    ) {
-      setErrorMessage(
-        "Enter a valid LinkedIn profile URL, such as https://www.linkedin.com/in/username."
-      );
-      setSuccessMessage(null);
-      return;
-    }
-
-    if (
-      normalizedInstagram &&
-      !INSTAGRAM_USERNAME_PATTERN.test(normalizedInstagram)
-    ) {
-      setErrorMessage(
-        "Instagram usernames can contain only letters, numbers, periods, and underscores."
-      );
+    if (links.validationError) {
+      setErrorMessage(links.validationError);
       setSuccessMessage(null);
       return;
     }
@@ -298,7 +235,7 @@ function ProfileForm() {
       return;
     }
 
-    if (isLoadingInterests || isLoadingSocialLinks) {
+    if (isLoadingInterests) {
       setErrorMessage("Wait for your profile details to finish loading.");
       setSuccessMessage(null);
       return;
@@ -306,12 +243,6 @@ function ProfileForm() {
 
     if (interestError) {
       setErrorMessage("Retry loading interests before saving.");
-      setSuccessMessage(null);
-      return;
-    }
-
-    if (socialLinksError) {
-      setErrorMessage("Retry loading social profiles before saving.");
       setSuccessMessage(null);
       return;
     }
@@ -324,14 +255,7 @@ function ProfileForm() {
     try {
       await replaceProfileInterests(profile.id, selectedInterestIds);
 
-      await replaceProfileSocialLinks(profile.id, {
-        linkedinValue: normalizedLinkedin,
-        linkedinVisible:
-          Boolean(normalizedLinkedin) && linkedinVisible,
-        instagramValue: normalizedInstagram,
-        instagramVisible:
-          Boolean(normalizedInstagram) && instagramVisible,
-      });
+      await links.save();
 
       let oldAvatarCleanupFailed = false;
 
@@ -571,17 +495,17 @@ function ProfileForm() {
           </Text>
 
           <Text style={styles.helperText}>
-            Optional. Choose whether other students can see each account.
+            Leave both blank or add just one. Clear a saved link to remove it.
           </Text>
 
-          {isLoadingSocialLinks ? (
+          {links.loading ? (
             <View style={styles.inlineLoading}>
               <ActivityIndicator color={COLORS.primary} />
               <Text style={styles.inlineLoadingText}>
                 Loading social profiles...
               </Text>
             </View>
-          ) : socialLinksError ? (
+          ) : links.loadError ? (
             <View>
               <View style={styles.errorBox}>
                 <Ionicons
@@ -590,35 +514,32 @@ function ProfileForm() {
                   color={COLORS.errorText}
                 />
                 <Text accessibilityLiveRegion="polite" style={styles.errorText}>
-                  {socialLinksError}
+                  {links.loadError}
                 </Text>
               </View>
 
               <Pressable
                 accessibilityRole="button"
                 style={styles.retryButton}
-                onPress={() => {
-                  void loadSocialLinks();
-                }}
+                onPress={links.retry}
               >
                 <Text style={styles.retryText}>Retry</Text>
               </Pressable>
             </View>
           ) : (
             <>
-              <Text style={styles.socialLabel}>LinkedIn URL</Text>
+              <Text style={styles.socialLabel}>LinkedIn URL (optional)</Text>
 
               <TextInput
                 accessibilityLabel="LinkedIn URL"
+                accessibilityHint="Optional"
+                autoComplete="off"
+                importantForAutofill="no"
                 style={styles.input}
                 value={linkedinValue}
                 onChangeText={(value) => {
-                  setLinkedinValue(value);
+                  links.change({ linkedinValue: value });
                   setSuccessMessage(null);
-
-                  if (!value.trim()) {
-                    setLinkedinVisible(false);
-                  }
                 }}
                 placeholder="LinkedIn profile URL"
                 placeholderTextColor={COLORS.mutedText}
@@ -633,27 +554,26 @@ function ProfileForm() {
                 label="Show my LinkedIn"
                 hint={linkedinValue.trim()
                   ? "Visible only when your overall profile is discoverable."
-                  : "Add a LinkedIn URL to enable sharing."}
+                  : "Leave blank to skip LinkedIn."}
                 value={Boolean(linkedinValue.trim()) && linkedinVisible}
-                onValueChange={setLinkedinVisible}
+                onValueChange={(value) => links.change({ linkedinVisible: value })}
                 disabled={isSubmitting || !linkedinValue.trim()}
               />
 
               <Text style={[styles.socialLabel, styles.socialLabelSpaced]}>
-                Instagram username
+                Instagram username (optional)
               </Text>
 
               <TextInput
                 accessibilityLabel="Instagram username"
+                accessibilityHint="Optional"
+                autoComplete="off"
+                importantForAutofill="no"
                 style={styles.input}
                 value={instagramValue}
                 onChangeText={(value) => {
-                  setInstagramValue(value);
+                  links.change({ instagramValue: value });
                   setSuccessMessage(null);
-
-                  if (!value.trim()) {
-                    setInstagramVisible(false);
-                  }
                 }}
                 placeholder="username"
                 placeholderTextColor={COLORS.mutedText}
@@ -667,9 +587,9 @@ function ProfileForm() {
                 label="Show my Instagram"
                 hint={instagramValue.trim()
                   ? "Visible only when your overall profile is discoverable."
-                  : "Add an Instagram username to enable sharing."}
+                  : "Leave blank to skip Instagram."}
                 value={Boolean(instagramValue.trim()) && instagramVisible}
-                onValueChange={setInstagramVisible}
+                onValueChange={(value) => links.change({ instagramVisible: value })}
                 disabled={isSubmitting || !instagramValue.trim()}
               />
             </>
