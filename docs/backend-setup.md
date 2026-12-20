@@ -156,6 +156,30 @@ http://127.0.0.1:54323
 
 Supabase Studio can be used to inspect the local database, authentication records, storage, and SQL state.
 
+## Local web fixture for C10
+
+Use a disposable local checkout and local Supabase with the migrations and seed from the same revision. The [owner-list migration](../supabase/migrations/20261218220200_own_unlisted_reviews.sql) must be installed. The [automated test](../supabase/tests/historical_course_reviews.test.sql) rolls back its rows, so the browser check needs its own fixture.
+
+1. [Start local Supabase](#start-local-supabase) and [configure the development environment](#create-the-local-environment-file) with `http://127.0.0.1:54321` and the local publishable key. Run `npm run web -- --clear`. Confirm the app's requests go to that local API.
+2. In two separate browser profiles, create and finish onboarding two local accounts. Use `review-a@example.org` for the author and `review-b@example.org` for the other student.
+3. In [local Studio](http://127.0.0.1:54323) only, open **SQL Editor** and run this once. It recreates a review written before catalog checks existed. Omitting a course from a later import leaves its catalog entry intact and cannot reproduce this case.
+
+```sql
+insert into course_reviews_private.reviews
+  (author_id, term_id, course_code, difficulty, workload, recommend, comment)
+select p.id, t.id, 'ZZQB 501', 3, 4, true, 'Historical review.'
+from auth.users u
+join public.profiles p on p.id = u.id
+cross join public.academic_terms t
+where u.email = 'review-a@example.org'
+  and p.onboarding_completed_at is not null
+  and t.code = '2026-spring'
+  and course_reviews_private.review_title('ZZQB 501') is null
+returning course_code;
+```
+
+Expect exactly one row. If it is missing, check the account, seed and migrations. Keep existing catalog and history entries intact. Complete [C10 in the local web app](../README.md#local-web-test) to remove the test review.
+
 ## Local Database Reset
 
 Reset the local database from version-controlled migrations:

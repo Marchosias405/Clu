@@ -33,6 +33,7 @@ create function pg_temp.payload() returns jsonb language sql as $$select jsonb_b
  'campus_id',(select id from public.campuses where slug='burnaby'),'room_location','Library','deadline_at',clock_timestamp()+interval '1 day','points',30,
  'item_size','medium','details','{"pickup_location":"Cafe","dropoff_location":"Library"}'::jsonb);$$;
 select ok(not has_function_privilege(role,'public.take_direct_moderation_action(text,uuid,uuid,text,text,timestamptz)','execute'),role||' cannot act') from unnest(array['anon','service_role']) role;
+select ok(not has_function_privilege(role,'public.take_direct_moderation_action(text,uuid,uuid,text,text,timestamptz,integer)','execute'),role||' cannot confirm warnings') from unnest(array['anon','service_role']) role;
 select ok(not has_table_privilege(role,'safety_private.direct_action_receipts','SELECT,INSERT,UPDATE,DELETE'),role||' cannot access receipts') from unnest(array['anon','authenticated','service_role']) role;
 select ok(not has_function_privilege('authenticated','safety_private.remove_request(uuid)','execute'),'Internal removal inaccessible');
 set local role authenticated;
@@ -150,8 +151,21 @@ select pg_temp.login(6);
 select is(public.get_my_notification_unread_count_v3(),1,'Direct warning appears exactly once');
 select ok((select body like '%Please follow the community rules.%' and actor_id is null from public.get_my_notifications_v3()),'Warning includes explanation without admin identity');
 select pg_temp.login(4);
-select pg_temp.act('student',pg_temp.uid(6),'warn',511);
-insert into results values('third-warning',pg_temp.act('student',pg_temp.uid(6),'warn',512));
+create function pg_temp.warn(op integer, expected integer) returns jsonb language sql as $$
+ select public.take_direct_moderation_action('student',pg_temp.uid(6),pg_temp.uid(op),'warn',
+   'Please follow the community rules.',(pg_temp.context('student',pg_temp.uid(6))->>'updated_at')::timestamptz,expected);
+$$;
+select is(pg_temp.warn(510,0),pg_temp.result('warn1'),'A new client can replay a legacy receipt');
+select throws_ok($$select pg_temp.warn(511,null)$$,'22023',null,'An explicit null cannot skip the check');
+select throws_ok($$select pg_temp.warn(511,-1)$$,'22023',null,'A negative count is invalid');
+insert into results values('warn2',pg_temp.warn(511,1));
+select is(pg_temp.warn(511,1),pg_temp.result('warn2'),'Exact retry works even after the count changes');
+select throws_ok($$select pg_temp.warn(511,2)$$,'22023',null,'A retry cannot change the confirmed count');
+select throws_ok($$select pg_temp.warn(512,1)$$,'PT409',null,'Stale second warning cannot trigger suspension');
+select throws_ok($$select pg_temp.act('student',pg_temp.uid(6),'warn',512)$$,'PT409',null,'Legacy submissions cannot trigger an unconfirmed suspension');
+select is(pg_temp.context('student',pg_temp.uid(6))->>'warning_count','2','Conflicts leave the student at two warnings');
+select is(pg_temp.context('student',pg_temp.uid(6))->>'suspended_until',null,'Conflicts leave the student active');
+insert into results values('third-warning',pg_temp.warn(512,2));
 select is(pg_temp.result('third-warning')->>'automatic_suspension','true','Third direct warning suspends');
 select pg_temp.login(6);
 select is(public.get_my_account_standing()->>'suspended','true','Suspension enforced');

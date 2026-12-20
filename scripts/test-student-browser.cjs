@@ -1,12 +1,13 @@
 // Run against an Expo web export and the local Supabase stack. Each browser
 // context has its own storage, just as two students' devices would.
 const assert = require('node:assert/strict');
-const { openRoute, reloadSignedIn } = require('./browser-auth-navigation.cjs');
+const { openRoute, reloadSignedIn, logOutFromProfile } = require('./browser-auth-navigation.cjs');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
+const { createClient } = require('@supabase/supabase-js');
 const serveStatic = require('serve-static');
 const { localClientConfig, createStudentFixture, cleanupStudentFixtures } = require('./local-student-fixtures.cjs');
 
@@ -126,6 +127,47 @@ async function checkHomeLayout(page, name) {
   }
   await page.getByRole('tab', { name: 'Home', exact: true }).click();
   await page.getByRole('button', { name: 'Add a course', exact: true }).waitFor();
+}
+
+async function checkLeaderboardSave({ page, account }, backend) {
+  const button = name => page.getByRole('button', { name, exact: true });
+  const endpoint = backend.url + '/rest/v1/rpc/set_leaderboard_privacy';
+  async function save() {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'POST'),
+      button('Save preference').press('Enter'),
+    ]);
+    return response.json();
+  }
+  await page.getByRole('tab', { name: 'Requests', exact: true }).click();
+  await button('Leaderboard').click();
+  await button('Leaderboard privacy').click();
+  const fresh = await save();
+  assert.equal(fresh.identity_private, true, 'An unchanged private draft is confirmed by the server');
+  await button('Close').waitFor({ state: 'hidden' });
+  await button('Leaderboard privacy').click();
+  await button('Save preference').waitFor();
+
+  // Use a separate login on the local stack while the browser keeps the old
+  // choice open. Leave the browser's own network requests untouched.
+  const other = createClient(backend.url, backend.key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  const login = await other.auth.signInWithPassword(account);
+  assert.ifError(login.error);
+  const changed = await other.rpc('set_leaderboard_privacy', { p_identity_private: false, p_revision: fresh.revision });
+  assert.ifError(changed.error);
+  assert.equal(changed.data.identity_private, false);
+  const stale = await save();
+  assert.equal(stale.code, 'PT409');
+  await page.getByText('Your leaderboard preference changed on another device. Refresh to review it.', { exact: true }).waitFor();
+  await button('Try again').click();
+  await button('Leaderboard privacy').click();
+  await page.getByText('Keep my identity private', { exact: true }).click();
+  assert.equal((await save()).identity_private, true);
+  await button('Close').waitFor({ state: 'hidden' });
+  await button('Back to requests').click();
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
 }
 
 async function checkHomeRetry(page, code) {
@@ -328,9 +370,11 @@ async function run() {
     console.log('PASS two browser sessions register and complete discoverable profiles');
     await checkHomeLayout(poster.page, poster.name);
     console.log('PASS narrow Home layout and all five bottom-tab destinations');
+    await checkLeaderboardSave(poster, backend);
+    console.log('PASS unchanged leaderboard privacy saves check fresh and stale revisions');
 
     await poster.page.getByText('Profile', { exact: true }).last().click();
-    await poster.page.getByText('Log Out', { exact: true }).click();
+    await logOutFromProfile(poster.page, backend.url);
     await poster.page.getByRole('textbox', { name: 'Email address', exact: true }).fill(accounts[0].email);
     await poster.page.getByPlaceholder('Enter your password').fill(accounts[0].password);
     await poster.page.getByText('Sign In', { exact: true }).click();
@@ -378,9 +422,8 @@ async function run() {
       helper.page.getByText('Student Details', { exact: true }));
     const sharedProfile = helper.page.url();
     await openRoute(helper.page, origin + '/profile');
-    await helper.page.getByRole('button', { name: 'Log Out', exact: true }).click();
+    await logOutFromProfile(helper.page, backend.url);
     const emailField = helper.page.getByRole('textbox', { name: 'Email address', exact: true });
-    await emailField.waitFor();
     await helper.page.goto(sharedProfile);
     await emailField.waitFor();
     await helper.page.reload();
@@ -456,7 +499,9 @@ async function run() {
     console.log('PASS all four request forms, posting, offering help and opening the offer notification');
     await require('./browser-safety-report.cjs').checkRequestReport(poster.page, helper.page, accounts[1], accounts[0]);
     await require('./browser-student-blocks.cjs').checkStudentBlocks({ poster, helper, origin, posterProfileUrl, conversationUrl, body });
-    await require('./browser-content-safety-reports.cjs').checkContentSafetyReports({ poster, helper, origin, accounts, conversationUrl, body, offering });
+    await require('./browser-content-safety-reports.cjs').checkContentSafetyReports({
+      poster, helper, origin, authOrigin: backend.url, accounts, conversationUrl, body, offering,
+    });
   } finally {
     try {
       if (browser) await browser.close();

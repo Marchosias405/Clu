@@ -299,15 +299,17 @@ message_service_sid = ""
 # DO NOT commit your Twilio auth token to git. Use environment variable substitution instead:
 auth_token = "env(SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN)"
 
-# Multi-factor-authentication is available to Supabase Pro plan.
+# Clu uses time-based authenticator codes. SMS factors remain disabled.
 [auth.mfa]
 # Control how many MFA factors can be enrolled at once per user.
 max_enrolled_factors = 10
 
 # Control MFA via App Authenticator (TOTP)
 [auth.mfa.totp]
+# Enable enrollment last, after verifying the rollout in docs/account-security.md.
+# Existing authenticators must keep working throughout upgrades and rollbacks.
 enroll_enabled = false
-verify_enabled = false
+verify_enabled = true
 
 # Configure MFA via Phone Messaging
 [auth.mfa.phone]

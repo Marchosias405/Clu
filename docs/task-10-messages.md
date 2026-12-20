@@ -1,5 +1,9 @@
 # Task 10 — Conversations and Messages
 
+### Leaderboard chat access
+
+The server checks top-50 membership when authorizing a chat from the leaderboard. It checks again after acquiring the pair and profile locks, before opening or creating the conversation. That second check is the authorization point. An unrelated points transfer can change the ranking while the chat opens. It does not revoke that authorization or close an existing thread. Each new attempt from the leaderboard must qualify again. The server holds the profile and leaderboard visibility choices through the transaction.
+
 **Current status (October 22, 2026):** Task 10 is complete and merged through [PR #29](https://github.com/Marchosias405/Clu/pull/29) at `7722916`, after final review and required GitHub CI passed. Checkpoint 2 phone tests 1–8 and all six local checkpoint 5 realtime checks passed. All six Task 10 migrations through `20261022094831` are deployed to hosted Development and Preview (24 migrations total). Each environment passes all 1,066 SQL assertions and 12 hosted realtime smoke groups, with exact fixture cleanup, unchanged existing data and no new advisor warnings. The CLI link is restored to Development. Standalone [Preview build `5b43c4c3`](https://expo.dev/accounts/marchosias405/projects/CampusClutch/builds/5b43c4c3-86cf-4d48-bdd6-ef0ab52873b7) completed from app source `01a1c17` and its downloaded APK passes all 11 artifact checks. The user confirmed all six standalone phone checks below passed on October 22, 2026. Groups are deferred: their implementation/data are retained, but navigation and server access are disabled. Group phone testing is not a release gate. Task 11 notifications is next; it has not started.
 
 ## Checkpoint 1: direct-messaging foundation
@@ -303,11 +307,12 @@ On October 22, 2026, the user chose to postpone group conversations. This checkp
 
 ### Realtime contract and lifecycle
 
-- Each completed, signed-in account joins its own **private** `messages:<profile UUID>` topic. RLS allows receiving only that topic. Clients cannot publish messages to it or subscribe as another account.
-- Direct message inserts and new direct memberships emit `messages_changed`. A read-cursor advance emits only to its owner; peers receive no read receipt. The payload carries only a conversation UUID plus Supabase's random broadcast ID, never message text, participant metadata or read cursors.
+- The [delivery migration](../supabase/migrations/20261220092554_authorize_activity_at_delivery.sql) replaces account and session broadcasts with [Postgres Changes](https://supabase.com/docs/guides/realtime/postgres-changes). Each recipient has at most one `activity_signals` row for messages and one for notifications. Each insert or update carries an opaque row ID, recipient ID, stream and random revision. Conversation IDs, message text and counts stay in the authorized read APIs.
+- At dispatch, row-level security checks the active recipient and current MFA requirement. A first-factor subscription cannot receive changes dispatched after enrollment, even if the write started earlier. Packets already dispatched cannot be recalled. Clients subscribe only to inserts and updates. Cleanup deletes expose only a random row key.
+- Removing the last verified factor restores delivery on the same subscription, including when another device removes it or the local token refresh fails and still reports AAL2. A fresh token is unnecessary for this transition. A missed update is picked up by the next successful foreground catch-up.
 - Signals invalidate local views. The inbox, open thread and tab unread total refetch through the existing authorized APIs. Automatic inbox catch-up retains older loaded conversations and fills activity gaps; manual refresh resets the page. Repeated events coalesce; an event received during a load or pagination queues one catch-up load instead of being lost.
 - Subscription success/reconnect and foreground return trigger catch-up. A 30-second foreground fallback recovers missed events or unavailable realtime service. Manual refresh/retry remains available.
-- Each session uses an isolated realtime client. Token changes replace the connection; backgrounding, sign-out and cleanup disconnect it. Late callbacks from an older connection are ignored. Screens only refresh while focused/foreground, and a thread ignores signals for other conversations.
+- Each session uses an isolated realtime client. Token changes replace the connection. Backgrounding, sign-out and cleanup disconnect it. Late callbacks from an older connection are ignored. A message signal refreshes the focused thread because the signal does not identify a conversation.
 - Drafts, frozen send retries, exact message cursors, pagination and the existing newest-message scroll behavior remain intact. No new native dependency, push notification, typing indicator, presence or peer read receipt is introduced.
 
 ### Checkpoint 5 validation

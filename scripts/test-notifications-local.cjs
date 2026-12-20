@@ -1,5 +1,5 @@
 /* global __dirname */
-// Real Auth/PostgREST/private WebSocket integration, local Supabase only.
+// Real Auth/PostgREST/Postgres Changes integration, local Supabase only.
 // Every account and app row created here is temporary; existing data is fingerprinted.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -7,10 +7,12 @@ const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
-const { createClient, RealtimeClient } = require(path.join(root, 'node_modules/@supabase/supabase-js'));
+const { createClient } = require(path.join(root, 'node_modules/@supabase/supabase-js'));
 const { localClientConfig, localSql: sql, createStudentFixture, cleanupStudentFixtures } = require('./local-student-fixtures.cjs');
 const { url, key } = localClientConfig();
 const users = [], transports = [], extraClients = [], productionStops = [];
+const { subscribe, subscribeProduction, assertPayload, probeIneligible, checkReconnected, checkEnrollment } =
+  require('./local-activity-fixtures.cjs')('notifications', transports, productionStops);
 let checks = 0;
 const pass = label => { checks++; console.log('PASS ' + label); };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -34,7 +36,7 @@ async function account(completed = true) {
   users.push(user);
   sql(`update auth.users set email_confirmed_at=now() where id='${id}';
     ${completed ? `update public.profiles set display_name='Notification Tester',major='Testing',year_of_study=2,is_discoverable=true,onboarding_completed_at=now(),campus_id=(select id from public.campuses where slug='burnaby') where id='${id}';` : ''}`);
-  const signin = await auth.auth.signInWithPassword({ email, password });
+  const signin = signup.data.session ? signup : await auth.auth.signInWithPassword({ email, password });
   if (signin.error) throw signin.error;
   user.token = signin.data.session.access_token;
   return user;
@@ -50,25 +52,6 @@ async function denied(user, name, args) {
 }
 const notices = (user, args = {}) => rpc(user, 'get_my_notifications_v2', args);
 const unread = user => rpc(user, 'get_my_notification_unread_count_v2');
-async function subscribe(user, topic, privateChannel = true) {
-  const transport = new RealtimeClient(url.replace('http:', 'ws:') + '/realtime/v1', {
-    params: { apikey: key }, accessToken: async () => user?.token ?? key, timeout: 3000,
-  });
-  transports.push(transport);
-  await transport.setAuth(user?.token ?? key);
-  const events = [];
-  const channel = transport.channel(topic, { config: { private: privateChannel, broadcast: { ack: true, self: true } } })
-    .on('broadcast', { event: 'notifications_changed' }, event => events.push(event.payload));
-  const status = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error('Notification subscription did not settle')), 8000);
-    channel.subscribe(state => {
-      if (['SUBSCRIBED', 'CHANNEL_ERROR', 'TIMED_OUT'].includes(state)) {
-        clearTimeout(timer); resolve(state);
-      }
-    });
-  });
-  return { transport, channel, events, status };
-}
 function notificationService(auth) {
   const ts = require(path.join(root, 'node_modules/typescript'));
   const compile = relative => ts.transpileModule(fs.readFileSync(path.join(root, relative), 'utf8'), {
@@ -84,30 +67,6 @@ function notificationService(auth) {
   } });
   return exports;
 }
-async function subscribeProduction(user) {
-  const ts = require(path.join(root, 'node_modules/typescript'));
-  const code = ts.transpileModule(fs.readFileSync(path.join(root, 'src/lib/notificationsRealtimeTransport.ts'), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-  }).outputText;
-  const exports = {};
-  vm.runInNewContext(code, { exports, require: name => {
-    if (name === '@supabase/supabase-js') return { RealtimeClient };
-    if (name === './env') return { env: { supabaseUrl: url, supabasePublishableKey: key } };
-    throw Error('Unexpected notification transport import: ' + name);
-  } });
-  const events = [];
-  let stop;
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error('Production notification transport did not subscribe')), 8000);
-    stop = exports.connectAccountNotifications(user.id, user.token)({
-      changed: () => events.push(true),
-      ready: () => { clearTimeout(timer); resolve(); },
-      unavailable: () => { /* Its caller handles retry and reconnect. */ },
-    });
-    productionStops.push(stop);
-  });
-  return { events, stop };
-}
 async function waitFor(test, label) {
   const until = Date.now() + 8000;
   while (Date.now() < until) {
@@ -115,15 +74,6 @@ async function waitFor(test, label) {
     await pause(40);
   }
   throw Error('Timed out: ' + label);
-}
-function assertPayload(events) {
-  assert.ok(events.length > 0);
-  for (const payload of events) {
-    // Realtime adds its generated delivery id. No notification content, actor,
-    // destination or unread count is sent over the invalidation channel.
-    assert.deepEqual(Object.keys(payload), ['id']);
-    assert.match(payload.id, /^[0-9a-f-]{36}$/);
-  }
 }
 (async () => {
   assert.equal(sql("select to_regclass('public.notifications')::text"), 'notifications', 'Apply the local Task 11 migration first');
@@ -134,27 +84,21 @@ function assertPayload(events) {
     const anon = { client: client() };
     extraClients.push(anon.client);
     assert.deepEqual(await notices(a), []); assert.equal(await unread(a), 0);
-    const aLive = await subscribe(a, 'notifications:' + a.id);
-    const bLive = await subscribe(b, 'notifications:' + b.id);
-    const outsiderLive = await subscribe(outsider, 'notifications:' + outsider.id);
+    const aLive = await subscribe(a), bLive = await subscribe(b), outsiderLive = await subscribe(outsider);
     assert.equal(aLive.status, 'SUBSCRIBED'); assert.equal(bLive.status, 'SUBSCRIBED'); assert.equal(outsiderLive.status, 'SUBSCRIBED');
     const production = await subscribeProduction(b);
-    pass('eligible accounts have empty persisted inboxes and can subscribe only through authenticated private channels');
-    const wrongTopic = await subscribe(outsider, 'notifications:' + a.id);
-    const anonymous = await subscribe(null, 'notifications:' + a.id);
-    assert.notEqual(wrongTopic.status, 'SUBSCRIBED'); assert.notEqual(anonymous.status, 'SUBSCRIBED');
-    pass('outsider and anonymous subscriptions to another recipient are denied');
-    assert.notEqual((await subscribe(incomplete, 'notifications:' + incomplete.id)).status, 'SUBSCRIBED');
+    pass('eligible accounts have empty persisted inboxes and can subscribe to activity');
+    const wrongRecipient = await subscribe(outsider, b);
+    assert.equal(wrongRecipient.status, 'SUBSCRIBED', 'a joined socket alone confers no row access');
+    const anonymous = await subscribe(null, b);
     await denied(incomplete, 'get_my_notifications_v2');
     await denied(anon, 'get_my_notifications_v2');
     await denied(anon, 'get_my_notification_unread_count_v2');
-    pass('anonymous and incomplete accounts cannot read inboxes or subscribe');
+    pass('anonymous and incomplete accounts cannot read inboxes');
     sql(`update auth.users set deleted_at=now() where id='${deleted.id}'; update auth.users set banned_until=now()+interval '1 day' where id='${banned.id}';`);
-    assert.notEqual((await subscribe(deleted, 'notifications:' + deleted.id)).status, 'SUBSCRIBED');
-    assert.notEqual((await subscribe(banned, 'notifications:' + banned.id)).status, 'SUBSCRIBED');
+    const blocked = await probeIneligible([incomplete, deleted, banned]);
     await denied(deleted, 'get_my_notifications_v2'); await denied(banned, 'get_my_notification_unread_count_v2');
     pass('soft-deleted and banned accounts are denied even with previously issued JWTs');
-    const publicTopic = await subscribe(outsider, 'notifications:' + b.id, false);
     const conversationId = await rpc(a, 'start_direct_conversation', { p_other_profile_id: b.id });
     const send = (user, body, id = crypto.randomUUID()) => rpc(user, 'send_conversation_message', {
       p_conversation_id: conversationId, p_client_message_id: id, p_body: body,
@@ -162,8 +106,9 @@ function assertPayload(events) {
     const retryId = crypto.randomUUID();
     const first = await send(a, 'First notification fixture', retryId);
     await waitFor(() => bLive.events.length === 1, 'new message notification');
-    assertPayload(bLive.events);
+    assertPayload(bLive.events, b, 'INSERT');
     await waitFor(() => production.events.length === 1, 'production notification callback');
+    assert.deepEqual(production.events, [null]);
     pass('the production session transport receives the committed notification invalidation');
     production.stop();
     assert.equal(aLive.events.length, 0); assert.equal(outsiderLive.events.length, 0);
@@ -192,6 +137,7 @@ function assertPayload(events) {
     bLive.events.length = 0;
     assert.equal(await rpc(b, 'mark_my_notification_read', { p_notification_id: firstNotice }), firstNotice);
     await waitFor(() => bLive.events.length === 1, 'mark-one invalidation');
+    assertPayload(bLive.events, b, 'UPDATE');
     assert.equal(await unread(b), 0); assert.ok((await notices(b))[0].read_at);
     assert.equal(await rpc(b, 'get_my_unread_message_count'), 1);
     await rpc(b, 'mark_my_notification_read', { p_notification_id: firstNotice }); await pause(250);
@@ -240,18 +186,29 @@ function assertPayload(events) {
     assert.equal(await rpc(b, 'mark_all_my_notifications_read_v2'), 0);
     await denied(anon, 'mark_all_my_notifications_read_v2');
     pass('mark-all is idempotent, account-scoped and returns the actual number changed');
-    await pause(300); aLive.events.length = 0;
-    await aLive.channel.send({ type: 'broadcast', event: 'notifications_changed', payload: { forged: true } });
-    await pause(300); assert.equal(aLive.events.length, 0);
-    pass('a subscribed client cannot forge notification invalidation broadcasts');
+    // The unread notice above commits before its socket callback. Wait for that
+    // INSERT, then observe the broadcast itself before checking for extra signals.
+    await waitFor(() => aLive.events.length > 0, 'independent unread notice');
+    assertPayload(aLive.events, a, 'INSERT');
+    assert.equal(aLive.events.length, 1);
+    const revision = aLive.events[0].new.revision;
+    const marker = crypto.randomUUID();
+    assert.equal(await wrongRecipient.channel.send({
+      type: 'broadcast', event: 'notifications_changed', payload: { forged: true, marker },
+    }), 'ok');
+    await waitFor(() => aLive.broadcasts.some(payload => payload?.marker === marker), 'broadcast probe');
+    assert.equal(sql(`select revision from public.activity_signals
+      where recipient_id='${a.id}' and stream='notifications'`), revision);
+    assert.equal(aLive.events.length, 1);
+    pass('a broadcast on the activity channel cannot create a notification signal');
     await bLive.transport.removeAllChannels(); await bLive.transport.disconnect();
     const disconnected = await send(a, 'Saved while notification socket was disconnected');
-    const resumed = await subscribe(b, 'notifications:' + b.id);
+    const resumed = await subscribe(b);
     assert.equal(resumed.status, 'SUBSCRIBED');
     assert.ok((await notices(b)).some(row => row.message_id === disconnected.id)); assert.equal(await unread(b), 1);
     pass('reconnection can refetch durable notifications missed while offline');
     await send(a, 'Live notification after reconnect');
-    await waitFor(() => resumed.events.length === 1, 'reconnected notification'); assertPayload(resumed.events);
+    await checkReconnected(b, resumed, waitFor);
     pass('private notification events resume after reconnect');
     const campus = sql("select id from public.campuses where slug='burnaby'");
     const requestId = await rpc(a, 'save_my_request', { p_payload: {
@@ -274,9 +231,10 @@ function assertPayload(events) {
     assert.equal((await notices(b)).filter(row => row.request_id === requestId && row.event_type === 'request_completed').length, 1);
     pass('poster-confirmed completion creates one helper notification even when confirmation is retried');
     await pause(500);
-    assert.equal(publicTopic.events.length, 0); assert.equal(wrongTopic.events.length, 0); assert.equal(anonymous.events.length, 0);
-    assert.equal(outsiderLive.events.length, 0);
-    pass('public same-name channels and unrelated private subscribers receive no recipient events');
+    await checkEnrollment(a, aLive, b, resumed, waitFor);
+    pass('a joined socket loses bell activity on enrollment and resumes after final-factor removal');
+    for (const socket of [outsiderLive, wrongRecipient, anonymous, ...blocked]) assert.equal(socket.received.length, 0);
+    pass('outsider, anonymous, incomplete, banned and deleted sessions receive no private events');
     sql(`update auth.users set banned_until=now()+interval '1 day' where id='${b.id}';`);
     resumed.events.length = 0;
     await assert.rejects(send(a, 'No message to a newly ineligible recipient'), error => error.code === '42501');

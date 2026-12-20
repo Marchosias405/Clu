@@ -8,6 +8,9 @@ import { useAuth } from './AuthContext';
 import { ModerationButton, moderationStyles as styles } from '../components/ModerationShell';
 import { clearDeletedAccountDrafts, clearDeletionReceipt, confirmAccountDeletion, finishAccountDeletion, readDeletionReceipt } from '../lib/accountDeletion';
 import type { DeletionReceipt } from '../lib/accountDeletion';
+import { completeDeletionPopup, deletionProviders, providerNames, verifyDeletionProvider, type DeletionCode, type DeletionVerification } from '../lib/deletionVerification';
+import { verifiedTotpFactors } from '../lib/mfa';
+import type { SocialProvider } from '../lib/socialSignIn';
 
 const Context = createContext<() => void>(() => undefined);
 export function DeleteAccountButton({ variant = 'default' }: { variant?: 'default' | 'profile' } = {}) {
@@ -23,6 +26,16 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
   const [receipt, setReceipt] = useState<DeletionReceipt | null>(null);
   const [error, setError] = useState('');
   const [password, setPassword] = useState('');
+  const [verification, setVerification] = useState<DeletionVerification | null>(null);
+  const [verifying, setVerifying] = useState<SocialProvider | null>(null);
+  const [authenticator, setAuthenticator] = useState<DeletionCode | null>(null);
+  const factors = verification ? verification.factors : verifiedTotpFactors(user);
+  const factor = factors.find(item => item.id === authenticator?.factorId) ?? factors[0];
+  const code = authenticator && authenticator.factorId === factor?.id ? authenticator.code : '';
+  const needsCode = !!factor && !/^\d{6}$/.test(code);
+  const providers = deletionProviders(user);
+  const passwordAllowed = !providers.length || user?.app_metadata?.provider === 'email' ||
+    user?.app_metadata?.providers?.includes('email') || user?.identities?.some(identity => identity.provider === 'email');
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -32,6 +45,8 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
   livePrincipal.current = principal;
   if (formOwner !== principal) {
     setFormOwner(principal);
+    setVerification(null);
+    setAuthenticator(null);
     setPassword('');
     setConfirmation('');
     setOpen(false);
@@ -40,6 +55,7 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
     setRecovery(null);
   }
   const running = useRef(false);
+  const codeInput = useRef<TextInput>(null);
   const confirmationInput = useRef<TextInput>(null);
   const insets = useSafeAreaInsets();
   const load = async () => {
@@ -47,7 +63,36 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
     try { setReceipt(await readDeletionReceipt()); setLoaded(true); setError(''); }
     catch { setError('Unable to load your saved account deletion. Please retry.'); }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { completeDeletionPopup(); void load(); }, []);
+  useEffect(() => {
+    livePrincipal.current = principal;
+    return () => { livePrincipal.current = null; };
+  }, [principal]);
+  useEffect(() => {
+    if (!verification) return;
+    const timer = setTimeout(() => {
+      setVerification(null);
+      setAuthenticator(null);
+      setConfirmation('');
+      if (!running.current) setError('Verification expired. Verify your account again.');
+    }, Math.max(0, verification.expiresAt - Date.now()));
+    return () => { clearTimeout(timer); verification.dispose(); };
+  }, [verification]);
+  async function verify(provider: SocialProvider) {
+    if (!user || running.current || (receipt && receipt.userId !== user.id)) return;
+    Keyboard.dismiss();
+    running.current = true;
+    setVerifying(provider); setBusy(true); setError(''); setPassword(''); setConfirmation(''); setAuthenticator(null);
+    try {
+      const result = await verifyDeletionProvider(user, provider);
+      if (livePrincipal.current !== principal) { result.dispose(); return; }
+      setVerification(result);
+    } catch (e) {
+      if (livePrincipal.current === principal) setError(e instanceof Error ? e.message : 'Unable to verify. Try again.');
+    } finally {
+      running.current = false; setVerifying(null); setBusy(false);
+    }
+  }
   async function finish(value: DeletionReceipt) {
     const status = await finishAccountDeletion(value);
     if (status === 'complete') {
@@ -81,13 +126,21 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
       let value = receipt;
       if (!confirm) setRecovery(null);
       if (confirm) {
-        if (!user?.email || confirmation !== 'DELETE' || !password) throw new Error('Enter your password and type DELETE.');
-        value = await confirmAccountDeletion(user.id, user.email, password, receipt,
-          saved => { setReceipt(saved); setRecovery(null); }, next => { setReceipt(next); setRecovery(null); });
+        if (!user?.email || confirmation !== 'DELETE' || !(verification || (passwordAllowed && password))) {
+          throw new Error('Confirm your identity and type DELETE.');
+        }
+        if (needsCode) throw new Error('Enter the six-digit code from your authenticator app.');
+        value = await confirmAccountDeletion(user.id, user.email, verification ?? password, receipt,
+          saved => { setReceipt(saved); setRecovery(null); }, next => { setReceipt(next); setRecovery(null); },
+          () => livePrincipal.current === principal, factor ? { factorId: factor.id, code } : undefined);
       }
       if (value) await finish(value);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to finish deletion. Please retry.'); }
-    finally { setPassword(''); running.current = false; setBusy(false); }
+    } catch (e) {
+      if (!confirm || livePrincipal.current === principal) setError(e instanceof Error ? e.message : 'Unable to finish deletion. Please retry.');
+    } finally {
+      setVerification(null); setConfirmation('');
+      setPassword(''); setAuthenticator(null); running.current = false; setBusy(false);
+    }
   }
   const showing = open || receipt || !loaded;
   return <Context.Provider value={() => { Keyboard.dismiss(); setOpen(true); setDone(false); setError(''); setConfirmation(''); setPassword(''); }}>
@@ -115,24 +168,49 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
           {(!receipt || recovery === 'retry') && <>
             <Text style={styles.subheading}>Confirm it’s you</Text>
             <Text style={styles.body}>{user?.email ?? 'Sign in to the account that started this deletion.'}</Text>
-            <TextInput accessibilityLabel="Account password" placeholder="Password" placeholderTextColor="#635C5C" secureTextEntry
+            {verification ? (
+              <Text accessibilityLiveRegion="polite" style={styles.body}>Verified with {providerNames[verification.provider]}. Confirm within five minutes.</Text>
+            ) : providers.length > 0 && <>
+              <Text style={styles.body}>Choose the account linked to this email. You’ll return here to confirm deletion.</Text>
+              {providers.map(provider => (
+                <ModerationButton key={provider} title={'Verify with ' + providerNames[provider]}
+                  disabled={busy} onPress={() => { void verify(provider); }} />
+              ))}
+              {passwordAllowed && <Text style={styles.body}>Or enter your Clu password.</Text>}
+            </>}
+            {!verification && passwordAllowed && <TextInput accessibilityLabel="Account password" placeholder="Password" placeholderTextColor="#635C5C" secureTextEntry
               autoCapitalize="none" autoCorrect={false} returnKeyType="next" submitBehavior="submit"
-              onSubmitEditing={() => confirmationInput.current?.focus()} value={password} onChangeText={setPassword} editable={!busy}
-              style={[styles.input, { minHeight: 52, textAlignVertical: 'center' }]} />
-            <Text style={styles.body}>Type DELETE to confirm.</Text>
-            <TextInput ref={confirmationInput} accessibilityLabel="Type DELETE to confirm" placeholder="DELETE" placeholderTextColor="#635C5C" autoCapitalize="characters" autoCorrect={false}
-              returnKeyType="done" onSubmitEditing={Keyboard.dismiss}
-              value={confirmation} onChangeText={setConfirmation} editable={!busy} style={[styles.input, { minHeight: 52, textAlignVertical: 'center' }]} />
-            <ModerationButton title="Permanently delete account" primary disabled={busy || confirmation !== 'DELETE' || !password || !user?.email}
-              onPress={() => { void run(true); }} />
+              onSubmitEditing={() => (factor ? codeInput : confirmationInput).current?.focus()} value={password} onChangeText={setPassword} editable={!busy}
+              style={[styles.input, { minHeight: 52, textAlignVertical: 'center' }]} />}
+            {(verification || passwordAllowed) && <>
+              {factor && <>
+                <Text style={styles.body}>Enter a new six-digit code from your authenticator app.</Text>
+                {factors.length > 1 && factors.map((item, index) => (
+                  <ModerationButton key={item.id} primary={factor.id === item.id} disabled={busy}
+                    title={(factor.id === item.id ? 'Selected · ' : '') + (item.friendly_name || 'Authenticator ' + (index + 1))}
+                    onPress={() => { setAuthenticator({ factorId: item.id, code: '' }); codeInput.current?.focus(); }} />
+                ))}
+                <TextInput ref={codeInput} accessibilityLabel="Authenticator code" placeholder="6-digit code" placeholderTextColor="#635C5C"
+                  value={code} onChangeText={value => setAuthenticator({ factorId: factor.id, code: value.replace(/\D/g, '').slice(0, 6) })}
+                  keyboardType="number-pad" autoComplete="off" autoCorrect={false} editable={!busy}
+                  returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => confirmationInput.current?.focus()}
+                  style={[styles.input, { minHeight: 52, textAlignVertical: 'center' }]} />
+              </>}
+              <Text style={styles.body}>Type DELETE to confirm.</Text>
+              <TextInput ref={confirmationInput} accessibilityLabel="Type DELETE to confirm" placeholder="DELETE" placeholderTextColor="#635C5C" autoCapitalize="characters" autoCorrect={false}
+                returnKeyType="done" onSubmitEditing={Keyboard.dismiss}
+                value={confirmation} onChangeText={setConfirmation} editable={!busy} style={[styles.input, { minHeight: 52, textAlignVertical: 'center' }]} />
+              <ModerationButton title="Permanently delete account" primary disabled={busy || needsCode || confirmation !== 'DELETE' || (!verification && !password) || !user?.email}
+                onPress={() => { void run(true); }} />
+            </>}
           </>}
           {receipt && <ModerationButton title="Check deletion status" disabled={busy} onPress={() => { void run(false); }} />}
           {receipt && recovery === 'unavailable' && <>
             {user?.id === receipt.userId && <ModerationButton title="Retry confirmation" disabled={busy} onPress={() => { setError(''); setRecovery('retry'); }} />}
             <ModerationButton title="Remove saved receipt" disabled={busy} onPress={() => { void forgetUnavailableReceipt(); }} />
           </>}
-          {!receipt && <ModerationButton title="Keep my account" disabled={busy} onPress={() => { Keyboard.dismiss(); setPassword(''); setConfirmation(''); setOpen(false); setError(''); }} />}
-          {busy && <LoadingNotice label={receipt ? 'Checking deletion status' : 'Deleting account'} />}
+          {!receipt && <ModerationButton title="Keep my account" disabled={busy} onPress={() => { Keyboard.dismiss(); setVerification(null); setPassword(''); setAuthenticator(null); setConfirmation(''); setOpen(false); setError(''); }} />}
+          {busy && <LoadingNotice label={verifying ? 'Verifying with ' + providerNames[verifying] : receipt ? 'Checking deletion status' : 'Deleting account'} />}
         </>}
         {loaded && !!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       </ScrollView>

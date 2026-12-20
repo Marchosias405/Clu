@@ -72,8 +72,10 @@ function AddCourseScreen({ userId }: { userId: string }) {
       setTerms(termResult);
       joinedCourseIds.current = memberships.map((course) => course.id);
       setMyCourses(memberships);
+      // Terms arrive newest first. During a break, prefer the next semester
+      // even if the catalog already contains several later semesters.
       const defaultTerm = termResult.find((term) => term.status === "current")
-        ?? termResult.find((term) => term.status === "upcoming") ?? termResult[0];
+        ?? [...termResult].reverse().find((term) => term.status === "upcoming") ?? termResult[0];
       setSelectedTermId((id) => termResult.some((term) => term.id === id) ? id : defaultTerm?.id ?? null);
     } catch {
       if (!active.current || ticket !== dataEpoch.current) return;
@@ -230,14 +232,14 @@ function AddCourseScreen({ userId }: { userId: string }) {
               <Text style={[styles.optionText, selectedTermId === term.id && styles.activeOptionText]}>{term.displayName}</Text>
             </Pressable>)}
           </ScrollView>
-          {selectedTerm?.year === 2027 && selectedTerm.season === "spring" && <View style={styles.messageBox}>
-            <Text style={styles.messageText}>Spring 2027 undergraduate courses with 3+ units</Text>
-            <Text style={styles.messageText}>Some details are pending. Check SFU for registration and schedule updates.</Text>
+          {selectedTerm?.status === "upcoming" && <View style={styles.messageBox}>
+            <Text style={styles.messageText}>{selectedTerm.displayName} undergraduate courses with 3+ units</Text>
+            <Text style={styles.messageText}>Check SFU for registration and schedule updates.</Text>
           </View>}
           <Text style={styles.catalogHint}>Tap a course to read reviews. Adding it saves it to Clu, not your SFU registration.</Text>
           <Text style={styles.smallLabel}>RESULTS</Text>
-          {courses.length === 0 && !isSearching && !searchError && <Text style={styles.emptyText}>
-            {query.trim() ? `No courses match "${query.trim()}".` : selectedTerm
+          {courses.length === 0 && !isSearching && !searchError && <Text style={styles.emptyText} accessibilityLiveRegion="polite">
+            {query.trim() ? "Course not found. Check the course code or try another term." : selectedTerm
               ? `No active courses are available for ${selectedTerm.displayName}.` : "No courses are available."}
           </Text>}
           <View nativeID="clu-catalog-cards" style={styles.resultList}>

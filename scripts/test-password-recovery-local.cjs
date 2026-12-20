@@ -14,7 +14,8 @@ const { createStudentFixture, cleanupStudentFixtures, localClientConfig, localSq
 const { readMailHtml, readMailLink, cleanupMail } = require('./email-link-test-helpers.cjs');
 const vm = require('node:vm');
 const ts = require('typescript');
-const {url,key} = localClientConfig();
+const mfaOnly = process.argv.includes('--mfa-only');
+const {url,key} = mfaOnly ? {url:'http://127.0.0.1:54321',key:'sb_publishable_mock'} : localClientConfig();
 const fresh=()=>createClient(url,key,{auth:{flowType:'pkce',persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
 const recoveryExports={};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/lib/passwordRecovery.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:recoveryExports,URL,require(name){
@@ -43,8 +44,98 @@ async function checkResetAlert(page, kind) {
   assert.equal(page.url(), target);
 }
 async function fill(page,password,confirm=password){await page.getByLabel('New password',{exact:true}).fill(password);await page.getByLabel('Confirm new password',{exact:true}).fill(confirm);}
+// Mock only Auth in this browser context to exercise retries and failed step-ups
+// independently of the authenticator clock and the local stack's email limits.
+async function checkAuthenticator(browser) {
+  const page = await browser.newPage({ viewport:{ width:320, height:480 } });
+  page.setDefaultTimeout(5000);
+  const user = { id:'student', factors:[
+    { id:'unused', status:'unverified', factor_type:'totp' },
+    { id:'primary', status:'verified', factor_type:'totp', friendly_name:'Phone' },
+    { id:'backup', status:'verified', factor_type:'totp', friendly_name:'Backup' },
+  ] };
+  let checks = 0, redemptions = 0, challenges = 0;
+  const updates = [], codes = [];
+  await page.route(url + '/auth/v1/**', async route => {
+    const request = route.request();
+    const path = request.url().slice((url + '/auth/v1/').length);
+    const auth = request.headers().authorization;
+    const reply = (status, json = {}) => route.fulfill({status, json});
+    if (path === 'verify') {
+      redemptions++;
+      return reply(200, {access_token:'recovery'});
+    }
+    if (path === 'user' && request.method() === 'GET' && auth === 'Bearer recovery') {
+      if (++checks === 1) return reply(503);
+      return reply(200, user);
+    }
+    if (path === 'factors/backup/challenge' && auth === 'Bearer recovery') {
+      return reply(200, { id:'challenge-' + ++challenges });
+    }
+    if (path === 'factors/backup/verify' && auth === 'Bearer recovery') {
+      const body = request.postDataJSON();
+      codes.push(body);
+      if (body.code === '111111') return reply(422, {error_code:'mfa_verification_failed'});
+      if (body.code === '222222') return reply(200, {user:{id:'different'}, access_token:'wrong'});
+      return reply(200, {user, access_token:'verified'});
+    }
+    if (path === 'user' && request.method() === 'PUT' && auth === 'Bearer recovery') {
+      return reply(401, { error_code:'insufficient_aal' });
+    }
+    if (path === 'user' || path === 'logout?scope=global') {
+      updates.push([request.method(), path, auth]);
+      return reply(200);
+    }
+    return reply(400);
+  });
+  await page.goto(target);
+  await page.getByLabel('Account email').fill('student@example.test');
+  await page.getByLabel('Reset code').fill('024680');
+  await page.getByRole('button', {name:'Verify code'}).click();
+  await page.getByRole('button', {name:'Retry account check'}).click();
+  await page.getByLabel('Authenticator', {exact:true}).selectOption('backup');
+  assert.equal(redemptions, 1);
+  assert.equal(await page.locator('#device option').count(), 2);
+  const code = page.getByLabel('Authenticator code');
+  const verify = page.getByRole('button', {name:'Verify authenticator code'});
+  for (const [value, expected] of [['111111', /didn’t work/], ['222222', /Couldn’t verify/]]) {
+    await code.fill(value);
+    await verify.click();
+    await page.getByText(expected).waitFor();
+    assert.ok(await page.locator('#form').isHidden());
+    assert.equal(await code.inputValue(), '');
+    assert.deepEqual(updates, []);
+  }
+  await code.fill('012345');
+  await verify.evaluate(button => { button.click(); button.click(); });
+  await fill(page, 'new-password');
+  assert.deepEqual(codes, ['111111','222222','012345'].map((code, i) => ({challenge_id:'challenge-' + (i+1), code})));
+  await page.getByRole('button',{name:'Save new password'}).click();
+  await page.getByRole('heading',{name:'Password updated'}).waitFor();
+  assert.deepEqual(updates, [['PUT','user','Bearer verified'],['POST','logout?scope=global','Bearer verified']]);
+  assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  await page.goto(target + '#access_token=recovery&type=recovery');
+  await code.waitFor();
+  assert.ok(await page.locator('#form').isHidden());
+  assert.equal(page.url(), target);
+  const backup = user.factors.pop();
+  user.factors.pop(); // Only an unverified factor remains.
+  await page.goto(target + '#recovery_hash=0123456789abcdef');
+  await page.getByRole('button', {name:'Continue to password reset'}).click();
+  await fill(page, 'new-password');
+  assert.ok(await code.isHidden());
+  user.factors.push(backup); // Another device finishes enrollment before save.
+  await page.getByRole('button', {name:'Save new password'}).click();
+  await code.waitFor();
+  assert.ok(await page.locator('#device').isHidden());
+  assert.equal(await page.locator('#password').inputValue(), '');
+  assert.equal(await page.locator('#confirm').inputValue(), '');
+  assert.equal(redemptions, 2);
+  await page.close();
+  console.log('PASS MFA reset handles account-check retries, wrong codes, account mismatch, multiple factors, upgraded tokens and legacy links');
+}
 async function main(){
-  const output=path.resolve('.expo/password-recovery-site');
+  const output=path.resolve(mfaOnly ? '.expo/password-recovery-mfa' : '.expo/password-recovery-site');
   const {headers}=buildRecoverySite(output,[{url,key,directory:''}]);
   const files=serveStatic(output,{setHeaders(res){for(const [name,value] of Object.entries(headers))res.setHeader(name,value);}});
   const server=http.createServer((req,res)=>files(req,res,()=>res.writeHead(404).end()));
@@ -52,6 +143,8 @@ async function main(){
   let browser;
   try {
     browser=await chromium.launch({channel:'chrome',headless:true});
+    await checkAuthenticator(browser);
+    if (mfaOnly) return;
     const user=await student(),link=await resetLink(user),newPassword=randomBytes(24).toString('hex');
     const original = fresh();
     const priorLogin = await original.auth.signInWithPassword(user);

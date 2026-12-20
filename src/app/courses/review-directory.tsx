@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -8,15 +9,107 @@ import { LoadingNotice, LoadingSkeleton } from "@/components/LoadingState";
 import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "../../components/ScreenHeader";
 import { useAuth } from "@/context/AuthContext";
-import { exactReviewCourseCode, searchReviewCourses, type ReviewCourse } from "@/lib/courseReviewDirectory";
+import { searchReviewCourses, type ReviewCourse } from "@/lib/courseReviewDirectory";
+import { deleteCourseReview, getMyUnlistedReviews, type UnlistedReview } from "@/lib/courseReviews";
 
 export default function ReviewDirectoryRoute() {
   const { user } = useAuth();
-  return user ? <ReviewDirectory key={user.id} /> : null;
+  return user ? <ReviewDirectory key={user.id} userId={user.id} /> : null;
 }
 
-function ReviewDirectory() {
+// Keep legacy reviews out of search results, including for their author.
+function useUnlistedReviews(userId: string) {
+  const [rows, setRows] = useState<UnlistedReview[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const current = useRef(0);
+  const running = useRef(false);
+  const deletion = useRef<Promise<void> | null>(null);
+
+  const run = useCallback(async (action: "list" | "delete", id: string | null) => {
+    if (running.current) return;
+    const ticket = ++current.current;
+    running.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      if (action === "delete" && id) {
+        const removing = deleteCourseReview(id, userId);
+        deletion.current = removing.then(() => undefined, () => undefined);
+        try {
+          await removing;
+        } finally {
+          deletion.current = null;
+        }
+        if (current.current !== ticket) return;
+        setRows(previous => previous.filter(item => item.id !== id));
+        setConfirm(null);
+      } else {
+        // A blur invalidates the old UI ticket, but its deletion may still commit.
+        if (deletion.current) await deletion.current;
+        if (current.current !== ticket) return;
+        const page = await getMyUnlistedReviews(userId, id);
+        if (current.current !== ticket) return;
+        setRows(previous => id ? [...previous, ...page.reviews] : page.reviews);
+        setNext(page.nextId);
+      }
+    } catch {
+      if (current.current !== ticket) return;
+      setError(action === "delete" ? "Couldn’t confirm deletion. Try again."
+        : "Couldn’t load your unlisted reviews.");
+    } finally {
+      if (current.current === ticket) {
+        running.current = false;
+        setBusy(false);
+      }
+    }
+  }, [userId]);
+
+  useFocusEffect(useCallback(() => {
+    void run("list", null);
+    return () => {
+      current.current++;
+      running.current = false;
+      setRows([]);
+      setNext(null);
+      setConfirm(null);
+      setError("");
+    };
+  }, [run]));
+
+  if (!rows.length && !next && !error) return null;
+  return <View style={styles.feedback}>
+    <Text accessibilityRole="header" style={styles.code}>Your unlisted reviews</Text>
+    <Text style={styles.title}>These courses aren’t in the catalog. Only you can see this list.</Text>
+    {rows.map(row => <View key={row.id} style={styles.review}>
+      <Text style={styles.code}>{row.code} · {row.term}</Text>
+      {confirm === row.id ? <>
+        <Text style={styles.title}>{row.hidden ? "Remove this hidden review from your list? Moderators keep the original."
+          : "Delete this review permanently?"}</Text>
+        {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+        <View style={styles.choices}>
+          <Pressable accessibilityRole="button" disabled={busy} style={styles.action}
+            onPress={() => { setConfirm(null); setError(""); }}><Text style={styles.actionText}>Cancel</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} style={styles.action}
+            onPress={() => void run("delete", row.id)}><Text style={styles.actionText}>{busy ? "Deleting…" : "Delete review"}</Text></Pressable>
+        </View>
+      </> : <Pressable accessibilityRole="button" accessibilityLabel={`Delete your ${row.code} ${row.term} review`}
+        disabled={busy || !!confirm} style={styles.action} onPress={() => { setConfirm(row.id); setError(""); }}>
+        <Text style={styles.actionText}>Delete</Text>
+      </Pressable>}
+    </View>)}
+    {!confirm && !!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+    {!confirm && !!(next || error) && <Pressable accessibilityRole="button" style={styles.action} disabled={busy}
+      onPress={() => void run("list", next)}><Text style={styles.actionText}>{busy ? "Loading…" : error
+        ? "Retry unlisted reviews" : "Show more unlisted reviews"}</Text></Pressable>}
+  </View>;
+}
+
+function ReviewDirectory({ userId }: { userId: string }) {
   const router = useRouter();
+  const unlisted = useUnlistedReviews(userId);
   const insets = useSafeAreaInsets();
   const list = useRef<FlatList<ReviewCourse>>(null);
   const ticket = useRef(0);
@@ -72,14 +165,6 @@ function ReviewDirectory() {
     list.current?.scrollToOffset({ offset: 0, animated: false });
   }
 
-  function openCourse(code: string) {
-    router.push({ pathname: "/courses/reviews", params: { code } });
-  }
-
-  const exactCode = exactReviewCourseCode(query);
-  const showOlderCourse = exactCode && !cursor && !loading && !failed &&
-    !courses.some(course => course.course_code === exactCode);
-
   return <CoursePage nativeID="clu-course-page-directory" style={styles.screen}>
     <ScreenHeader rowID="clu-course-header-directory">
       <Pressable accessibilityRole="button" accessibilityLabel="Back"
@@ -103,11 +188,13 @@ function ReviewDirectory() {
         </View>
       </View>
       <FlatList nativeID="clu-directory-results" ref={list} data={courses} keyExtractor={course => course.course_code}
+        ListHeaderComponent={query.trim() ? null : unlisted}
         keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         contentContainerStyle={[styles.results, { paddingBottom: insets.bottom + 24 }]}
         renderItem={({ item }) => <Pressable accessibilityRole="button"
           accessibilityLabel={item.title === item.course_code ? item.course_code : `${item.course_code}, ${item.title}`}
-          accessibilityHint="Opens course reviews" onPress={() => openCourse(item.course_code)} style={styles.row}>
+          accessibilityHint="Opens course reviews" style={styles.row}
+          onPress={() => router.push({ pathname: "/courses/reviews", params: { code: item.course_code } })}>
           <View style={styles.course}>
             <Text style={styles.code}>{item.course_code}</Text>
             {item.title !== item.course_code && <Text style={styles.title}>{item.title}</Text>}
@@ -116,21 +203,14 @@ function ReviewDirectory() {
         </Pressable>}
         ListEmptyComponent={loading ? <LoadingSkeleton variant="courses" label="Loading courses for review…" /> :
           failed ? null : <View style={styles.feedback} accessibilityLiveRegion="polite">
-            <Text style={styles.code}>{exactCode ? "Course not listed" : query.trim() ? "No matching courses" : "No courses available"}</Text>
-            <Text style={styles.title}>{exactCode ? "You can still review it if you took it in a past term."
-              : "For an older course, enter its full code, such as CMPT 120."}</Text>
+            <Text style={styles.code}>{query.trim() ? "Course not found" : "No courses available"}</Text>
+            {!!query.trim() && <Text style={styles.title}>Check the course code or try part of the title.</Text>}
           </View>}
         ListFooterComponent={<>
           {loading && courses.length > 0 && <LoadingNotice label="Loading more courses…" />}
           {failed && <Text accessibilityLiveRegion="polite" style={styles.error}>Course search couldn’t load. Try again.</Text>}
           {!loading && (failed || cursor) && <Pressable style={styles.action} accessibilityRole="button"
             onPress={() => void fetchPage(cursor)}><Text style={styles.actionText}>{failed ? "Try again" : "Show more courses"}</Text></Pressable>}
-          {showOlderCourse && <View style={styles.fallback}>
-            {courses.length > 0 && <Text style={styles.title}>Looking for an earlier course?</Text>}
-            <Pressable style={styles.action} accessibilityRole="button" onPress={() => openCourse(exactCode)}>
-              <Text style={styles.actionText}>Open reviews for {exactCode}</Text>
-            </Pressable>
-          </View>}
         </>} />
     </View>
   </CoursePage>;
@@ -151,10 +231,11 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", minHeight: 56, gap: 12, paddingVertical: 14,
     borderBottomWidth: 1, borderBottomColor: "#ECE3E3" },
   course: { flex: 1, gap: 3 },
+  review: { paddingTop: 10, gap: 6, borderBottomWidth: 1, borderBottomColor: "#ECE3E3" },
+  choices: { flexDirection: "row", flexWrap: "wrap", columnGap: 24 },
   code: { color: "#2B2525", fontSize: 17, fontWeight: "700" },
   title: { color: "#635C5C", fontSize: 15, lineHeight: 21 },
   feedback: { paddingTop: 20, gap: 6 },
-  fallback: { paddingTop: 12 },
   action: { alignSelf: "flex-start", minHeight: 48, justifyContent: "center", paddingVertical: 10 },
   actionText: { color: "#9B1C31", fontSize: 15, fontWeight: "700" },
   error: { color: "#9B1C31", fontSize: 15, paddingTop: 16 },

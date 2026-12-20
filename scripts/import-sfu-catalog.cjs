@@ -30,8 +30,10 @@ function canonicalTimestamp(value, message) {
 function validateSnapshot(snapshot, options = {}) {
   ensure(snapshot?.schema_version === 1, 'Unsupported snapshot schema.');
   ensure(typeof snapshot.term?.code === 'string', 'Missing catalog term.');
-  const term = catalogTerm(snapshot.term.code);
-  ensure(snapshot.term.year === term.year && snapshot.term.season === term.season,
+  const term = catalogTerm(options.term ?? snapshot.term.code);
+  ensure(snapshot.term.code === term.code && snapshot.term.year === term.year &&
+    snapshot.term.season === term.season &&
+    (snapshot.term.display_name === undefined || snapshot.term.display_name === term.display_name),
     'Snapshot term identity does not match its code.');
   const generatedAt = canonicalTimestamp(snapshot.generated_at, 'Invalid snapshot timestamp.');
   ensure(Array.isArray(snapshot.errors) && Array.isArray(snapshot.quarantine),

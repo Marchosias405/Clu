@@ -23,25 +23,25 @@ $$;
 create function pg_temp.accept_offer() returns uuid language sql as $$
   select public.decide_request_offer_for_round(pg_temp.fixture('offer'), 'accepted', 1, 10);
 $$;
-create function pg_temp.can_read_topic(channel text) returns boolean language plpgsql as $$
-declare own_topic text := channel || ':' || auth.uid()::text;
-begin
-  perform set_config('realtime.topic', own_topic, true);
-  return exists(select 1 from realtime.messages where topic=own_topic and extension='broadcast');
-end $$;
-
--- Count actual private broadcast rows, including deliveries to a topic whose
--- subscription predated the suspension. All fixtures roll back with this test.
-create function pg_temp.hints(channel text, i integer) returns bigint language sql stable as $$
-  select count(*) from realtime.messages where private and topic=channel || ':' || pg_temp.uid(i)::text;
+create function pg_temp.can_read_signal(channel text) returns boolean language sql stable as $$
+  select exists(select from public.activity_signals where recipient_id=auth.uid() and stream=$1);
 $$;
-create temp table hint_counts as select channel,i,pg_temp.hints(channel,i) as n
-  from unnest(array['messages','notifications']) channel cross join generate_series(1,2) i;
+
+-- Count every change, including repeated updates to the same signal. This
+-- catches duplicate fan-out as well as writes to ineligible recipients.
+create temp table hint_writes(recipient_id uuid, stream text);
+create function pg_temp.capture_hint() returns trigger language plpgsql as $$
+begin
+  insert into pg_temp.hint_writes values (new.recipient_id, new.stream);
+  return null;
+end $$;
+create trigger capture_test_signal after insert or update on public.activity_signals
+for each row execute function pg_temp.capture_hint();
 create function pg_temp.delta(channel text, i integer) returns bigint language sql stable as $$
-  select pg_temp.hints($1,$2)-h.n from hint_counts h where h.channel=$1 and h.i=$2;
+  select count(*) from pg_temp.hint_writes where stream=$1 and recipient_id=pg_temp.uid($2);
 $$;
 create function pg_temp.baseline() returns void language sql as $$
-  update hint_counts h set n=pg_temp.hints(h.channel,h.i);
+  delete from pg_temp.hint_writes;
 $$;
 
 insert into auth.users(raw_app_meta_data,id,email,email_confirmed_at)
@@ -104,9 +104,9 @@ set local role authenticated;
 select is(pg_temp.accept_offer(),pg_temp.fixture('offer'),'An exact retry after suspension acknowledges the existing acceptance');
 select is((public.get_my_points()->>'reserved')::integer,10,'Retry did not reserve points twice');
 select pg_temp.login(2);
-select is(messaging_private.realtime_actor(),null::uuid,'Suspended student cannot subscribe to activity topics');
-select ok(not pg_temp.can_read_topic('messages'),'Message subscription policy denies suspended student');
-select ok(not pg_temp.can_read_topic('notifications'),'Bell subscription policy denies suspended student');
+select is(messaging_private.realtime_actor(),null::uuid,'Suspended student loses activity access');
+select ok(not pg_temp.can_read_signal('messages'),'Message subscription policy denies suspended student');
+select ok(not pg_temp.can_read_signal('notifications'),'Bell subscription policy denies suspended student');
 select is(public.get_my_account_standing()->>'suspended','true','Suspended student can still read their own decision');
 reset role;
 select ok(not has_function_privilege('authenticated','safety_private.active_student(uuid)','execute')
@@ -163,8 +163,8 @@ update safety_private.account_standing set suspended_until=null where profile_id
 set local role authenticated;
 select pg_temp.login(2);
 select is(messaging_private.realtime_actor(),pg_temp.uid(2),'Lifted suspension restores subscription eligibility');
-select ok(pg_temp.can_read_topic('messages'),'Message subscription policy admits the reinstated student');
-select ok(pg_temp.can_read_topic('notifications'),'Bell subscription policy admits the reinstated student');
+select ok(pg_temp.can_read_signal('messages'),'Message subscription policy admits the reinstated student');
+select ok(pg_temp.can_read_signal('notifications'),'Bell subscription policy admits the reinstated student');
 select is((select count(*) from public.requests where id=pg_temp.fixture('job')),1::bigint,'Blocked accepted helper can still see the job');
 select lives_ok($$select pg_temp.report(14)$$,'Accepted helper can still report the visible job');
 select public.cancel_my_accepted_help(pg_temp.fixture('job'),1);

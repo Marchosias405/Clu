@@ -64,7 +64,7 @@ export default function ForgotPasswordScreen() {
           : "Could not send the reset link. Check your connection and try again.");
         return;
       }
-      setMessage("If an account exists, we sent a reset email. Open it on any device to choose a new password. Use the latest code if prompted. Codes expire and only work once.");
+      setMessage("If an account exists, we sent a reset email. Check your inbox and Junk or Spam folder. Open it on any device to choose a new password. Use the latest code if prompted. Codes expire and only work once.");
     } catch {
       setErrorMessage("Could not send the reset link. Check your connection and try again.");
     } finally {

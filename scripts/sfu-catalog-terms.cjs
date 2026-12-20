@@ -10,9 +10,29 @@ const TERMS = Object.freeze({
     display_name: "Spring 2027", starts: "2027-01-05", ends: "2027-04-26" }),
 });
 
-function catalogTerm(code = "2027-spring") {
-  if (!Object.hasOwn(TERMS, code)) throw new Error("Supported catalog terms: 2026-fall and 2027-spring.");
-  return TERMS[code];
+function validDate(value, year) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !value.startsWith(`${year}-`)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+// CLI codes refer to reviewed calendars. The worker supplies the complete term
+// from its lease. Neither an API response nor a snapshot can choose term dates.
+function catalogTerm(value = "2027-spring") {
+  if (typeof value === "string") {
+    if (!Object.hasOwn(TERMS, value)) throw new Error("Supported catalog terms: 2026-fall and 2027-spring.");
+    return TERMS[value];
+  }
+  const { code, year, season, display_name, starts, ends } = value ?? {};
+  if (!Number.isInteger(year) || year < 2000 || year > 2200 ||
+      !["spring", "summer", "fall"].includes(season) || code !== `${year}-${season}` ||
+      display_name !== `${season[0].toUpperCase()}${season.slice(1)} ${year}`) {
+    throw new Error("Invalid SFU term identity.");
+  }
+  if (!validDate(starts, year) || !validDate(ends, year) || starts >= ends) {
+    throw new Error("Invalid SFU term dates.");
+  }
+  return Object.freeze({ code, year, season, display_name, starts, ends });
 }
 
 module.exports = { TERMS, catalogTerm };

@@ -194,6 +194,8 @@ export default function ProfileScreen() {
               <View style={styles.accountActions}>
                 <ProfileActionRow label="SFU email verification" icon="school-outline"
                   onPress={() => router.push('/profile/verify-sfu')} />
+                <ProfileActionRow label="Two-step verification" icon="shield-checkmark-outline"
+                  onPress={() => router.push('/profile/security' as any)} />
                 <ProfileActionRow label="Blocked students" icon="ban-outline"
                   onPress={() => router.push('/profile/blocked' as any)} />
                 <ProfileActionRow label="Account decisions & appeals" accessibilityLabel="Account decisions and appeals"

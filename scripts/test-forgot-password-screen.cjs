@@ -102,6 +102,7 @@ test('reset requests validate email and ignore duplicate keyboard/button submiss
   assert.equal(app.input(emailPlaceholder).editable,false);
   app.calls[0].resolve(null);await app.settle();
   assert.match(app.text(), /Open it on any device/);assert.equal(app.busy(),false);
+  assert.match(app.text(), /Junk or Spam/);
   app.press('Return to Sign In');assert.equal(app.routes[0].pathname,'/sign-in');
   assert.equal(app.routes[0].params.email,email.trim());
 });

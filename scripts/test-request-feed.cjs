@@ -14,37 +14,199 @@ const compile = file => ts.transpileModule(fs.readFileSync(path.join(__dirname, 
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const requestsCode = compile('requests.ts'), offersCode = compile('offers.ts');
+const boardCode = compile('leaderboard.ts');
 const row = (id, more = {}) => ({ id, category: 'delivery', status: 'open', item_size: 'medium',
   owner_id: 'poster', owner_archived_at: null, deadline_at: '2026-11-02T16:30:00Z', ...more });
 const ids = page => Array.from(page.items, item => item.id);
 
-function client(responses, userIds = []) {
+function localStore() {
+  const values = new Map();
+  return {
+    getAllKeys: async () => [...values.keys()],
+    getItem: async key => values.get(key) ?? null,
+    setItem: async (key, value) => { values.set(key, value); },
+    removeItem: async key => { values.delete(key); },
+    multiRemove: async keys => { keys.forEach(key => values.delete(key)); },
+  };
+}
+
+function client(responses, userIds = [], storage = localStore(), timers = {}) {
   const calls = [];
   const rest = createClient('https://fixture.invalid', 'fixture-only', {
     accessToken: async () => null,
     global: { fetch: async (url, init) => {
-      calls.push({ url: new URL(url), body: init.body && JSON.parse(init.body), headers: new Headers(init.headers) });
-      const reply = responses.shift();
+      calls.push({ url: new URL(url), body: init.body && JSON.parse(init.body), headers: new Headers(init.headers), signal: init.signal });
+      const reply = await responses.shift();
       if (reply === undefined) throw Error('Unexpected request to ' + url);
       if (reply instanceof Response) return reply;
       return Response.json(reply);
     } },
   });
   const supabase = {
-    from: rest.from.bind(rest), rpc: rest.rpc.bind(rest),
+    from: rest.from.bind(rest), rpc: rest.rpc.bind(rest), storage: rest.storage,
     auth: { getSession: async () => { const id = userIds.shift();
       return { data: { session: id ? { user: { id }, access_token: 'test-token-' + id } : null }, error: null }; } },
   };
   function load(code, modules) {
     const exports = {};
-    vm.runInNewContext(code, { Date: Clock, exports, require: name => {
+    vm.runInNewContext(code, { Date: Clock, exports, AbortController, setTimeout, clearTimeout, ...timers, require: name => {
       assert.ok(Object.hasOwn(modules, name), name); return modules[name];
     } });
     return exports;
   }
   const offers = load(offersCode, { './supabase': { supabase } });
-  return { calls, ...load(requestsCode, { './supabase': { supabase }, './offers': offers, './profiles': {}, './points': {} }) };
+  return { calls, ...load(requestsCode, { './supabase': { supabase }, './offers': offers, './profiles': {}, './points': {} }),
+    ...load(boardCode, { './supabase': { supabase }, './offers': offers, './env': { env: { supabaseUrl: 'https://fixture.invalid' } },
+      '@react-native-async-storage/async-storage': { default: storage } }) };
 }
+
+const viewer = '00000000-0000-4000-8000-000000000001';
+const peer = '00000000-0000-4000-8000-000000000002';
+const entrant = { rank: 1, points: 250, major: 'Design', is_self: false, profile_id: peer,
+  access_level: 'profile', year_of_study: 3, interests: ['Cooking', 'Hiking'],
+  display_name: 'Maya', avatar_path: peer + '/photo.png', is_sfu_verified: true };
+const standings = { identity_private: true, revision: viewer, entries: [entrant] };
+
+test('leaderboard settings send only the owner preference and its own revision', async () => {
+  const app = client([standings, { ...standings, identity_private: false, revision: peer }], Array(4).fill(viewer));
+  const board = await app.readLeaderboard(viewer);
+  assert.equal(board.entries[0].profile_id, peer);
+  assert.equal(board.entries[0].year_of_study, 3);
+  assert.deepEqual(Array.from(board.entries[0].interests), ['Cooking', 'Hiking']);
+  const saved = await app.setLeaderboardPrivacy(viewer, false, board.revision);
+  assert.equal(saved.identity_private, false);
+  assert.deepEqual(app.calls.map(call => call.url.pathname), [
+    '/rest/v1/rpc/get_points_leaderboard', '/rest/v1/rpc/set_leaderboard_privacy',
+  ]);
+  assert.deepEqual(app.calls[1].body, { p_identity_private: false, p_revision: viewer });
+  for (const request of app.calls) assert.equal(request.headers.get('authorization'), 'Bearer test-token-' + viewer);
+});
+
+test('a resumed leaderboard waits for the interrupted save before reading the current preference', async () => {
+  for (const conflict of [false, true]) {
+    let release;
+    const saving = new Promise(resolve => { release = resolve; });
+    const latest = { ...standings, revision: '00000000-0000-4000-8000-000000000003', identity_private: false };
+    const app = client([saving, standings, latest], [viewer, peer, peer, ...Array(3).fill(viewer)]);
+    const write = app.setLeaderboardPrivacy(viewer, false, viewer);
+    const resumed = app.readLeaderboard(viewer);
+    await new Promise(setImmediate);
+    assert.equal(app.calls.length, 1, 'Resume has not read the old private value');
+    assert.equal(app.calls[0].url.pathname, '/rest/v1/rpc/set_leaderboard_privacy');
+    await assert.rejects(app.setLeaderboardPrivacy(viewer, true, viewer), /already in progress/);
+    assert.equal((await app.readLeaderboard(peer)).identity_private, true, 'Other accounts remain independent');
+    if (conflict) {
+      release(Response.json({ code: 'PT409', message: 'Conflict' }, { status: 409 }));
+      await assert.rejects(write, { code: 'PT409' });
+    } else {
+      release({ ...standings, identity_private: false, revision: peer });
+      await write;
+    }
+    const fresh = await resumed;
+    assert.equal(fresh.revision, latest.revision, 'Use the server reread even if the save returned a board');
+    assert.equal(fresh.identity_private, false);
+    assert.equal(app.calls.length, 3);
+  }
+});
+
+test('a lost privacy response keeps the gate until the old revision cannot commit', async () => {
+  const lost = () => Response.json({ message: 'Gateway timeout' }, { status: 504 });
+  const fresh = { ...standings, revision: peer };
+  const app = client([lost(), lost(), standings, fresh], Array(10).fill(viewer));
+  await assert.rejects(app.setLeaderboardPrivacy(viewer, false, viewer));
+  await assert.rejects(app.readLeaderboard(viewer));
+  await assert.rejects(app.setLeaderboardPrivacy(viewer, false, viewer), /Refresh/);
+  assert.equal(app.calls.length, 2);
+  assert.equal((await app.readLeaderboard(viewer)).revision, peer);
+  assert.deepEqual(app.calls[3].body, { p_revision: viewer, p_identity_private: true },
+    'Reconcile the observed private value without replaying a request to show the name');
+  const committed = client([lost(), fresh], Array(5).fill(viewer));
+  await assert.rejects(committed.setLeaderboardPrivacy(viewer, false, viewer));
+  assert.equal((await committed.readLeaderboard(viewer)).revision, peer);
+  assert.equal(committed.calls.length, 2, 'A changed revision needs no further write');
+  const hide = client([lost(), { ...standings, identity_private: false }, fresh], Array(6).fill(viewer));
+  await assert.rejects(hide.setLeaderboardPrivacy(viewer, true, viewer));
+  assert.equal((await hide.readLeaderboard(viewer)).identity_private, true);
+  assert.deepEqual(hide.calls[2].body, { p_revision: viewer, p_identity_private: true },
+    'A delayed hide request cannot be cancelled by an older public snapshot');
+});
+
+test('an interrupted reveal is fenced after a cold restart, even if fetch ignores abort', async () => {
+  const storage = localStore();
+  let expire, finish;
+  const hung = new Promise(resolve => { finish = resolve; });
+  const first = client([hung], [viewer], storage, {
+    setTimeout: (callback, ms) => { assert.equal(ms, 30000); expire = callback; return 1; },
+    clearTimeout: () => {},
+  });
+  const writing = first.setLeaderboardPrivacy(viewer, false, viewer);
+  await new Promise(setImmediate);
+  assert.equal(first.calls.length, 1);
+  assert.equal((await storage.getAllKeys()).length, 1);
+  // A second VM has the same persistent storage and no shared JS state.
+  const next = client([standings, { ...standings, revision: peer }], Array(5).fill(viewer), storage);
+  await assert.rejects(next.setLeaderboardPrivacy(viewer, false, viewer), /Refresh/);
+  assert.equal((await next.readLeaderboard(viewer)).revision, peer);
+  assert.deepEqual(next.calls[1].body, { p_revision: viewer, p_identity_private: true });
+  assert.deepEqual(await storage.getAllKeys(), []);
+  expire();
+  await assert.rejects(writing, /timed out/);
+  assert.equal(first.calls[0].signal.aborted, true);
+  finish(Response.json({ code: 'PT409' }, { status: 409 }));
+});
+
+test('restarted privacy recovery trusts a changed revision, and storage failures prevent dispatch', async () => {
+  const storage = localStore();
+  const before = client([Response.json({}, { status: 504 })], [viewer], storage);
+  await assert.rejects(before.setLeaderboardPrivacy(viewer, false, viewer));
+  const after = client([{ ...standings, identity_private: false, revision: peer }], [viewer, viewer], storage);
+  assert.equal((await after.readLeaderboard(viewer)).identity_private, false);
+  assert.equal(after.calls.length, 1);
+  assert.deepEqual(await storage.getAllKeys(), []);
+  storage.setItem = async () => { throw Error('storage unavailable'); };
+  const failed = client([], [viewer], storage);
+  await assert.rejects(failed.setLeaderboardPrivacy(viewer, false, viewer), /storage unavailable/);
+  assert.equal(failed.calls.length, 0);
+});
+
+test('refresh replaces the viewer preview even when the student is outside the top 50', async () => {
+  const before = { display_name: 'Old name', major: 'Math', is_discoverable: false };
+  const after = { display_name: 'New name', major: 'Design', is_discoverable: true };
+  const app = client([{ ...standings, viewer: before }, { ...standings, viewer: after }], Array(4).fill(viewer));
+  assert.deepEqual({ ...(await app.readLeaderboard(viewer)).viewer }, before);
+  assert.deepEqual({ ...(await app.readLeaderboard(viewer)).viewer }, after);
+});
+
+test('restricted cards never expose profile details or trigger photo lookups, even if the response contains extra fields', async () => {
+  const app = client([{ ...standings, entries: [
+    { ...entrant, access_level: 'anonymous' },
+    { ...entrant, rank: 2, profile_id: viewer, is_self: true, avatar_path: viewer + '/avatar.png' },
+    { ...entrant, rank: 3, access_level: 'name', profile_id: null },
+    { ...entrant, rank: 4, access_level: 'name' },
+    { ...entrant, rank: 5, profile_id: null },
+    { ...entrant, rank: 6, access_level: undefined },
+  ] }], [viewer, viewer]);
+  const { entries } = await app.readLeaderboard(viewer);
+  for (const row of entries) {
+    assert.equal(row.major, 'Design');
+    assert.equal(row.points, 250);
+    assert.equal(row.display_name, row.rank === 3 || row.rank === 4 ? 'Maya' : null);
+    for (const field of ['profile_id', 'avatar_path', 'is_sfu_verified', 'year_of_study', 'interests']) assert.equal(row[field], null);
+  }
+  assert.equal(entries[1].is_self, true);
+  assert.equal((await app.leaderboardPhotos(viewer, entries)).size, 0);
+  assert.equal(app.calls.length, 1);
+});
+
+test('leaderboard fails closed on invalid rankings, unconfirmed privacy writes and session changes', async () => {
+  const tooMany = { ...standings, entries: Array.from({ length: 51 }, (_, i) => ({ ...entrant, rank: i + 1 })) };
+  await assert.rejects(client([tooMany], [viewer, viewer]).readLeaderboard(viewer), /Invalid leaderboard/);
+  await assert.rejects(client([standings], [viewer, viewer]).setLeaderboardPrivacy(viewer, false, viewer), /not confirmed/);
+  await assert.rejects(client([standings], [viewer, peer]).readLeaderboard(viewer), /account changed/);
+  const changed = client([], [peer]);
+  await assert.rejects(changed.setLeaderboardPrivacy(viewer, false, viewer), /account changed/);
+  assert.equal(changed.calls.length, 0);
+});
 
 const categories = { ALL: null, DELIVERY: 'delivery', PICKUP: 'pickup', 'EVENT HELP': 'event_help', 'STUDY HELP': 'study_help' };
 test('campus filters use their backend category and an empty page stops before loading details', async () => {
@@ -184,6 +346,7 @@ function feedScreen() {
     'expo-router': { useRouter: () => ({ push() {} }), useFocusEffect: callback => { nextEffect = callback; } },
     '../../context/AuthContext': { useAuth: () => ({ user }) },
     '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
+    '@/components/PointsLeaderboard': { PointsLeaderboard: 'PointsLeaderboard' },
     '../../components/ScreenHeader': 'ScreenHeader',
     '../../components/NotificationBell': 'NotificationBell',
     '../../lib/requests': {
@@ -234,6 +397,25 @@ function feedScreen() {
 
 const feedRow = id => ({ id, title: 'Request ' + id, description: 'A campus request', category: 'DELIVERY', points: 10 });
 const feedPage = (ids, nextOffset = ids.length, hasMore = false) => ({ items: ids.map(feedRow), nextOffset, hasMore });
+
+test('Requests opens the board without a new tab, pauses feed refresh and clears it across accounts', async () => {
+  const app = feedScreen();
+  app.reads[0].resolve(feedPage(['r1']));
+  await app.settle();
+  app.press('Leaderboard');
+  const [board] = app.loaders('PointsLeaderboard');
+  assert.equal(board.props.userId, 'poster');
+  app.tick();
+  assert.equal(app.reads.length, 1);
+  board.props.onBack();
+  await app.settle();
+  assert.equal(app.reads.length, 2, 'Returning to Requests immediately refreshes the feed');
+  assert.ok(app.button('My offers'));
+  app.press('Leaderboard');
+  app.switchUser('another');
+  assert.equal(app.loaders('PointsLeaderboard').length, 0);
+  assert.ok(app.button('Leaderboard'));
+});
 
 test('background feed refresh keeps visible requests while pending or offline and replaces them after success', async () => {
   const app = feedScreen();

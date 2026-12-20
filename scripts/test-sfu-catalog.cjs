@@ -110,6 +110,73 @@ test("cache validates source identity and can serve data with network unavailabl
     await assert.rejects(() => cache.get("2026/fall", "departments"), /outside Spring 2027/);
   } finally { await fs.rm(directory, { recursive: true }); }
 });
+test("an errored response body cannot turn a permanent HTTP failure into a retry", async () => {
+  const cache = new ApiCache(os.tmpdir(), { refresh: true, intervalMs: 0, fetchImpl: async () => {
+    const stream = new ReadableStream({ start(controller) { controller.error(new Error("broken body")); } });
+    return new Response(stream, { status: 404 });
+  } });
+  await assert.rejects(cache.get("2027/spring", "departments"), /HTTP 404/);
+  assert.equal(cache.networkRequests, 1);
+});
+
+test("CLI refresh retains verified rows at the same limit that stops worker collection", async (t) => {
+  const output = await fs.mkdtemp(path.join(os.tmpdir(), "sfu-catalog-budget-"));
+  t.after(() => fs.rm(output, { recursive: true }));
+  const options = { ...parseArguments(["--output", output, "--refresh"]), intervalMs: 0, quiet: true, maxRequests: 4 };
+  const responses = [[{ value: "cmpt" }], [{ value: "120" }],
+    [{ value: "D100", classType: "e" }, { value: "D200", classType: "e" }], source()];
+  let requests = 0;
+  const fetchImpl = async () => Response.json(responses[requests++]);
+  const result = await collect({ ...options, fetchImpl });
+  assert.equal(requests, 4);
+  assert.equal(result.coverage.inventory_complete, false);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0].message, /Request safety limit/);
+  const saved = JSON.parse(await fs.readFile(path.join(output, "spring-2027-undergraduate-3plus.json"), "utf8"));
+  assert.deepEqual(saved.rows.map(row => row.code), ["CMPT 120"]);
+  requests = 0;
+  await assert.rejects(collect({ ...options, fetchImpl, failOnRequestLimit: true }), { code: "REQUEST_LIMIT" });
+  assert.equal(requests, 3, "stop at inventory when the worker cannot finish both detail requests");
+  requests = 0;
+  responses[2].pop();
+  const exact = await collect({ ...options, fetchImpl, failOnRequestLimit: true });
+  assert.equal(requests, 4);
+  assert.equal(exact.coverage.complete, true);
+});
+
+test("the pool drains active workers and rethrows the first failure even when it is falsy", async () => {
+  for (const reason of [null, undefined, false, 0, ""]) {
+    const started = [];
+    let drained = false;
+    const result = boundedMap([0, 1, 2, 3], async item => {
+      started.push(item);
+      if (item === 0) throw reason;
+      await new Promise(resolve => setImmediate(resolve));
+      drained = true;
+      throw new Error("late rejection");
+    }, 2);
+    await assert.rejects(result, error => error === reason);
+    assert.deepEqual(started, [0, 1]);
+    assert.equal(drained, true);
+  }
+});
+
+test("an abort with a null reason during detail fetch cannot write a snapshot", async (t) => {
+  const output = await fs.mkdtemp(path.join(os.tmpdir(), "sfu-catalog-abort-"));
+  t.after(() => fs.rm(output, { recursive: true }));
+  const stop = new AbortController();
+  const responses = [[{ value: "cmpt" }], [{ value: "120" }], [{ value: "D100", classType: "e" }]];
+  await assert.rejects(collect({
+    output, quiet: true, intervalMs: 0, signal: stop.signal,
+    fetchImpl: async () => {
+      if (responses.length) return Response.json(responses.shift());
+      stop.abort(null);
+      throw new Error("interrupted");
+    },
+  }), error => error === null);
+  assert.deepEqual(await fs.readdir(output), ["cache"]);
+});
+
 test("bounded worker pool does not exceed configured concurrency and visits every item", async () => {
   let active = 0; let maximum = 0; const visited = [];
   await boundedMap([1, 2, 3, 4, 5, 6], async (value) => { active++; maximum = Math.max(maximum, active); await new Promise((resolve) => setTimeout(resolve, 1)); visited.push(value); active--; }, 2);

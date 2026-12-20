@@ -45,17 +45,21 @@ function navigator() {
     '@/lib/messagingFeatures': { GROUP_MESSAGING_ENABLED: false },
     '@/context/AccountDeletionProvider': { AccountDeletionProvider: 'AccountDeletionProvider' },
     '@/components/AccountStandingGate': { default: 'AccountStandingGate' },
+    '@/components/MfaGate': { default: 'MfaGate' },
   };
   const exports = {};
   vm.runInNewContext(code, { exports, require(name) { assert.ok(name in mocks, 'Unexpected import ' + name); return mocks[name]; } }, { filename });
 
-  function render() {
+  function render(stopAtChallenge = false) {
     const routes = [], labels = [], buttons = [], loading = [];
+    const mounted = [];
     function visit(node) {
       if (Array.isArray(node)) { node.forEach(visit); return; }
       if (typeof node === 'string') { labels.push(node); return; }
       if (!node || typeof node !== 'object') return;
       const { type, props } = node;
+      mounted.push(type);
+      if (type === 'MfaGate' && stopAtChallenge) return;
       if (typeof type === 'function') { visit(type(props)); return; }
       if (type === Stack.Protected && !props.guard) return;
       if (type === Stack.Screen) routes.push(props.name);
@@ -64,10 +68,25 @@ function navigator() {
       visit(props.children);
     }
     visit(exports.default());
-    return { routes, labels, buttons, loading };
+    return { routes, labels, buttons, loading, mounted };
   }
   return { auth, profile, render, retries: () => retries };
 }
+
+test('two-step verification gates private providers before they fetch data while preserving deletion receipts', () => {
+  const app = navigator();
+  Object.assign(app.auth, { session: { user: { id: 'student' } }, isRestoringSession: false });
+  Object.assign(app.profile, { profile: { id: 'student' }, isProfileComplete: true });
+  const locked = app.render(true);
+  assert.ok(locked.mounted.includes('AccountDeletionProvider'));
+  assert.ok(locked.mounted.includes('MfaGate'));
+  assert.deepEqual(locked.routes, []);
+  for (const provider of ['AccountStandingGate', 'SfuVerificationProvider', 'ProfileProvider',
+    'RequestsProvider', 'NotificationsProvider', 'UnreadMessagesProvider']) {
+    assert.ok(!locked.mounted.includes(provider), provider);
+    assert.ok(app.render().mounted.includes(provider), provider);
+  }
+});
 
 test('startup waits for restoration before offering sign-in or recovery links', () => {
   const app = navigator();
@@ -108,11 +127,13 @@ test('a restored account waits for its profile and only receives eligible routes
   Object.assign(app.profile, { isLoadingProfile: false, profile: { id: 'student' } });
   const onboarding = app.render().routes;
   assert.ok(onboarding.includes('profile/onboarding'));
+  assert.ok(!onboarding.includes('profile/security'));
   assert.ok(!onboarding.includes('(tabs)') && !onboarding.includes('(auth)/sign-in'));
   assert.ok(!onboarding.includes('moderation/index') && !onboarding.includes('moderation/[id]'));
   app.profile.isProfileComplete = true;
   const complete = app.render().routes;
   assert.ok(complete.includes('(tabs)') && complete.includes('messages/[id]'));
+  assert.ok(complete.includes('profile/security'));
   assert.ok(!complete.includes('auth/social-callback'));
   assert.ok(complete.includes('moderation/index') && complete.includes('moderation/[id]'));
   assert.ok(!complete.includes('profile/onboarding') && !complete.includes('(auth)/sign-in'));

@@ -8,8 +8,8 @@ export type ConnectMessages = (callbacks: MessageConnectionCallbacks) => () => v
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Broadcasts are hints only. Subscribers reload through the authorized APIs;
-// they never insert broadcast content into their local message history.
+// Signals only invalidate the snapshot. Subscribers reload through the
+// authorized APIs and never insert event content into local message history.
 export function createMessagesRealtime(connect: ConnectMessages, refreshUnread: () => Promise<void>) {
   const listeners = new Set<MessageChangeListener>();
   const pending = new Set<string>();
@@ -51,7 +51,11 @@ export function createMessagesRealtime(connect: ConnectMessages, refreshUnread: 
     };
     try {
       close = connect({
-        changed: value => { if (current() && typeof value === 'string' && UUID.test(value)) invalidate(value.toLowerCase()); },
+        changed: value => {
+          if (!current()) return;
+          if (value === null) invalidate(null);
+          else if (typeof value === 'string' && UUID.test(value)) invalidate(value.toLowerCase());
+        },
         ready: () => {
           if (!current()) return;
           clearTimeout(retry);

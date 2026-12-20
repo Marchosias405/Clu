@@ -83,6 +83,19 @@ export async function handleVerificationRequest(request, config, send) {
     const claims = JSON.parse(atob(payload));
     if (!user.id || claims.sub !== user.id || typeof claims.session_id !== 'string')
       return reply(401, { error: 'Sign in again to verify.' });
+    // The reservation below uses service credentials. Check the caller first,
+    // using only the live Auth user and the bearer validated by that same call.
+    if (user.factors?.some(factor => factor.status === 'verified')) {
+      const denied = () => reply(403, { error: 'Complete two-step verification before requesting a code.' });
+      if (claims.aal !== 'aal2') return denied();
+      // An older AAL2 JWT can outlive its factor. Check the live session
+      // through PostgREST under the caller's role, never the worker's.
+      const check = await send(config.backend + '/rest/v1/rpc/is_mfa_enforcement_ready', {
+        ...options(), method: 'POST', body: '{}',
+        headers: { apikey: config.publicKey, Authorization: authorization, 'Content-Type': 'application/json' },
+      });
+      if (!check.ok || await check.json() !== true) return denied();
+    }
     const rpc = (name, body, timeout) => send(config.backend + '/rest/v1/rpc/' + name, {
       ...options(timeout), method: 'POST', headers: {
         apikey: config.serviceKey, Authorization: 'Bearer ' + config.serviceKey, 'Content-Type': 'application/json',
@@ -90,6 +103,9 @@ export async function handleVerificationRequest(request, config, send) {
     });
     const reserved = await rpc('reserve_sfu_verification', {
       p_user_id: user.id, p_session_id: claims.session_id, p_email: email, p_inbox_key: inboxKey,
+      // Enrollment can change after the Auth lookup. Always carry the validated
+      // token's own assurance, even if the session has since been upgraded.
+      p_token_aal: claims.aal === 'aal2' ? 'aal2' : 'aal1',
     });
     const result = await reserved.json();
     if (!reserved.ok) {

@@ -6,8 +6,40 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { eligible, target, prepare, project, expoProject, deferred } = require('./preview.cjs');
+const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight } = require('./preview.cjs');
 const { submitOrResume, waitForApk } = require('./preview-apk.cjs');
+
+test('Auth keeps existing authenticators usable while new enrollment waits for rollout', () => {
+  const config = fs.readFileSync(path.resolve(__dirname, '../../supabase/config.toml'), 'utf8');
+  const totp = config.split('[auth.mfa.totp]')[1]?.split(/^\s*\[/m)[0];
+  assert.ok(totp);
+  assert.match(totp, /^enroll_enabled\s*=\s*false\s*$/m);
+  assert.match(totp, /^verify_enabled\s*=\s*true\s*$/m);
+});
+
+test('Preview checks deletion status from the exact pilot origin without claiming a receipt', async () => {
+  const { deletionHandler } = await import('../../supabase/functions/account-deletion/worker.mjs');
+  const pilot = 'https://clu--pilot.expo.app';
+  const send = config => async (url, options) => {
+    assert.equal(url, 'https://' + project + '.supabase.co/functions/v1/account-deletion');
+    assert.equal(options.method, 'OPTIONS');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.body, undefined);
+    assert.equal(options.headers.Origin, pilot);
+    return deletionHandler({}, undefined, config)(new Request(url, options));
+  };
+  await checkDeletionPreflight(send(pilot));
+  for (const config of [undefined, '', 'https://other.example.test']) {
+    await assert.rejects(checkDeletionPreflight(send(config)), /DELETION_ALLOWED_WEB_ORIGINS/);
+  }
+  for (const missing of ['allow-origin', 'allow-headers', 'allow-methods']) {
+    await assert.rejects(checkDeletionPreflight(async (...args) => {
+      const response = await send(pilot)(...args);
+      response.headers.delete('access-control-' + missing);
+      return response;
+    }), /DELETION_ALLOWED_WEB_ORIGINS/);
+  }
+});
 
 test('Clu builds use the existing Expo project and its permanent slug', () => {
   const { expo } = require('../../app.json');

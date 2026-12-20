@@ -13,12 +13,22 @@ export function handleEmailVerified(request: Request): Response {
     return new Response("Method not allowed", { status: 405, headers: { ...headers, Allow: "GET, HEAD" } });
   }
   const params = new URL(request.url).searchParams;
-  const failed = params.has("error") || params.has("error_code") || params.has("error_description");
-  const message = failed
-    ? "This email link could not be used. It may have expired or already been opened.\n\nReturn to Clu and try signing in. If your email still needs verification, open Create Account and request a new verification email."
-    : params.get("code")
-      ? "Email verification complete.\n\nReturn to Clu on your phone and sign in with your email and password. You can close this tab."
-      : "Return to Clu and sign in with your email and password.\n\nIf your email still needs verification, open Create Account and request a new verification email.";
+  // A used link and an expired link can both produce otp_expired. This public
+  // callback cannot look up the account or prove its status from a query string.
+  // Some mobile browsers display a text response without wrapping long lines.
+  const guidance = [
+    "Return to Clu and sign in with your\nemail and password.",
+    "Already signed in to this account?\nYou're all set.",
+    "If Clu asks you to verify again,\ntap Resend Verification Email\nand open the newest link.",
+  ];
+  if (params.get("error_code") === "otp_expired") {
+    guidance.unshift(
+      "Your email may already be confirmed.",
+      "This one-time link was already used\nor has expired.",
+    );
+  } else if (params.has("error") || params.has("error_code") || params.has("error_description")) {
+    guidance.unshift("This link didn't confirm your email.");
+  }
   // Do not reflect codes, email addresses, provider errors or redirect URLs.
-  return new Response(request.method === "HEAD" ? null : `Clu\n\n${message}\n`, { status: 200, headers });
+  return new Response(request.method === "HEAD" ? null : `Clu\nEmail confirmation\n\n${guidance.join("\n\n")}\n`, { status: 200, headers });
 }

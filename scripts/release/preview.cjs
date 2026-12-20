@@ -74,6 +74,22 @@ function prepare(root, directory) {
   }
 }
 
+// An Android check or a healthy scheduled worker won't catch a blocked browser.
+// OPTIONS exercises the real pilot origin without sending any student's receipt.
+async function checkDeletionPreflight(send = fetch) {
+  const pilot = 'https://clu--pilot.expo.app';
+  const response = await send(origin + '/functions/v1/account-deletion', {
+    method: 'OPTIONS', redirect: 'error', signal: AbortSignal.timeout(20000),
+    headers: { Origin: pilot, 'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'apikey,content-type' },
+  });
+  const allowed = header => (response.headers.get(header) || '').split(',').map(value => value.trim().toLowerCase());
+  const headers = allowed('access-control-allow-headers');
+  assert.ok(response.status === 204 && response.headers.get('access-control-allow-origin') === pilot &&
+    allowed('access-control-allow-methods').includes('post') && headers.includes('apikey') && headers.includes('content-type'),
+  'Preview deletion status blocked. Check DELETION_ALLOWED_WEB_ORIGINS for the Clu pilot.');
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'gate') {
@@ -92,6 +108,7 @@ async function main() {
     });
     assert.ok(response.ok && (await response.json()).external?.email === true, 'Preview email Auth check failed');
     if (command === 'smoke') {
+      await checkDeletionPreflight();
       await require('./preview-sfu.cjs').requireReadiness(process.env);
       const callback = await fetch(origin + '/functions/v1/email-verified', { redirect: 'error', signal: AbortSignal.timeout(20000) });
       assert.ok(callback.ok && (await callback.text()).startsWith('Clu\n'), 'Preview email callback check failed');
@@ -99,5 +116,5 @@ async function main() {
   } else throw Error('Unknown Preview release command');
 }
 
-module.exports = { project, expoProject, eligible, target, prepare, deferred };
+module.exports = { project, expoProject, eligible, target, prepare, deferred, checkDeletionPreflight };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

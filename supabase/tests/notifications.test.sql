@@ -225,7 +225,8 @@ SELECT throws_ok($$SELECT public.mark_my_notification_read(NULL)$$,'42501',NULL,
 SELECT throws_ok($$SELECT public.mark_all_my_notifications_read()$$,'42501',NULL,'Anonymous mark-all RPC denied');
 RESET ROLE;
 
--- Verify the server broadcast surface and own-topic authorization predicate.
+-- Legacy private topics remain read-only, but the publishers must never send
+-- a hint to a cached broadcast subscription.
 SELECT is((SELECT count(*) FROM pg_policies WHERE schemaname='realtime' AND tablename='messages'
   AND policyname='notifications_receive_own_invalidations' AND cmd='SELECT'),1::bigint,'Recipient-only private broadcast policy installed');
 SELECT is((SELECT count(*) FROM pg_policies WHERE schemaname='realtime' AND tablename='messages'
@@ -233,8 +234,10 @@ SELECT is((SELECT count(*) FROM pg_policies WHERE schemaname='realtime' AND tabl
 SELECT is((SELECT count(*) FROM public.notifications WHERE recipient_id IN (pg_temp.uid(1),pg_temp.uid(2))
   AND actor_id=recipient_id),0::bigint,'No generated event notifies its actor');
 SELECT is((SELECT count(*) FROM realtime.messages WHERE event='notifications_changed'
-  AND topic IN ('notifications:'||pg_temp.uid(1)::text,'notifications:'||pg_temp.uid(2)::text)
-  AND (NOT private OR (payload - 'id') <> '{}'::jsonb)),0::bigint,'Broadcasts are private and contain no content beyond the generated transport ID');
+  AND topic IN ('notifications:'||pg_temp.uid(1)::text,'notifications:'||pg_temp.uid(2)::text)),
+  0::bigint,'No bell activity goes to legacy account topics');
+SELECT is((SELECT count(*) FROM public.activity_signals WHERE stream='notifications'
+  AND recipient_id IN (pg_temp.uid(1),pg_temp.uid(2))),2::bigint,'Each recipient has one bell signal across all changes');
 
 -- Foreign-key cleanup preserves safe history while exposing no forged route.
 DELETE FROM public.messages WHERE conversation_id=pg_temp.fixture('direct');

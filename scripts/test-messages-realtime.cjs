@@ -1,6 +1,7 @@
 /* global __dirname */
 // Exercise the production realtime controller and transport without a network.
 const assert = require('node:assert/strict');
+const { Buffer } = require('node:buffer');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -84,11 +85,16 @@ function transportHarness(url = 'https://campus.example') {
       this.endpoint = endpoint; this.options = options; this.disconnected = 0; this.removed = 0;
       clients.push(this);
     }
+    async setAuth(token) {
+      await new Promise((resolve, reject) => { this.authenticate = resolve; this.rejectAuth = reject; });
+      this.token = token;
+    }
     channel(topic, config) {
-      this.topic = topic; this.config = config;
+      this.tokenAtJoin = this.token;
+      this.topic = topic; this.config = config; this.handlers = [];
       const client = this;
       return {
-        on(kind, filter, callback) { client.kind = kind; client.filter = filter; client.event = callback; return this; },
+        on(kind, filter, callback) { client.handlers.push({ kind, filter, callback }); return this; },
         subscribe(callback) { client.status = callback; return this; },
       };
     }
@@ -96,8 +102,8 @@ function transportHarness(url = 'https://campus.example') {
     async removeAllChannels() { this.removed++; if (this.failRemoval) throw Error('already closed'); }
   }
   const { connectAccountMessages } = production('src/lib/messagesRealtimeTransport.ts', {
-    '@supabase/supabase-js': { RealtimeClient },
-    './env': { env: { supabaseUrl: url, supabasePublishableKey: 'public-test-key' } },
+    './activitySignals': require('./activity-signals-fixture.cjs')(RealtimeClient,
+      { supabaseUrl: url, supabasePublishableKey: 'public-test-key' }),
   });
   return { clients, connectAccountMessages };
 }
@@ -123,10 +129,19 @@ function transportHarness(url = 'https://campus.example') {
   });
   await test('untrusted hints cannot inject payloads or malformed conversation IDs', () => {
     const h = harness(); h.start(); h.changes.length = 0;
-    for (const bad of [null, undefined, {}, [], 42, '', 'fake-id', `${CHAT} extra`, { conversation_id: CHAT, body: 'injected' }]) {
+    for (const bad of [undefined, {}, [], 42, '', 'fake-id', `${CHAT} extra`, { conversation_id: CHAT, body: 'injected' }]) {
       h.connections[0].changed(bad);
     }
     h.time.advance(100); assert.deepEqual(h.changes, []); assert.equal(h.refreshes(), 1);
+  });
+  await test('content-free signals coalesce into one full refresh and stale sockets cannot trigger one', () => {
+    const h = harness(); h.start(); h.changes.length = 0;
+    h.connections[0].changed(CHAT);
+    for (let i = 0; i < 100; i++) h.connections[0].changed(null);
+    h.time.advance(100); assert.deepEqual(h.changes, [null]); assert.equal(h.refreshes(), 2);
+    h.connections[0].unavailable(); h.time.advance(5000);
+    h.connections[0].changed(null); h.time.advance(100);
+    assert.deepEqual(h.changes, [null]); assert.equal(h.refreshes(), 2);
   });
   await test('subscription readiness coalesces with pending hints into one full catch-up', () => {
     const h = harness(); h.start(); h.changes.length = 0;
@@ -191,35 +206,101 @@ function transportHarness(url = 'https://campus.example') {
     replacement.connections[0].changed(OTHER); replacement.time.advance(100);
     assert.deepEqual(replacement.changes, [null, OTHER]);
   });
-  await test('transport joins only the account private broadcast topic with its exact token', async () => {
+  await test('transport listens only for authorized signal inserts and updates with the exact token', async () => {
     const h = transportHarness(); const hints = []; let ready = 0, unavailable = 0;
     h.connectAccountMessages(A, 'token-a')({ changed: value => hints.push(value), ready: () => ready++, unavailable: () => unavailable++ });
     const client = h.clients[0];
     assert.equal(client.endpoint, 'wss://campus.example/realtime/v1');
     assert.equal(client.options.params.apikey, 'public-test-key');
     assert.equal(await client.options.accessToken(), 'token-a');
-    assert.equal(client.topic, `messages:${A}`); assert.equal(client.config.config.private, true);
-    assert.equal(client.kind, 'broadcast'); assert.equal(client.filter.event, 'messages_changed');
-    client.event({ payload: { conversation_id: CHAT, body: 'untrusted message body' } });
-    assert.deepEqual(hints, [CHAT]); client.status('SUBSCRIBED'); assert.equal(ready, 1);
+    assert.equal(client.topic, undefined, 'no anonymous channel before Auth finishes');
+    client.authenticate(); await new Promise(setImmediate);
+    assert.equal(client.tokenAtJoin, 'token-a');
+    assert.equal(client.topic, 'clu:activity:messages');
+    assert.deepEqual(client.handlers.map(({ filter }) => filter.event), ['INSERT', 'UPDATE']);
+    for (const { kind, filter, callback } of client.handlers) {
+      assert.equal(kind, 'postgres_changes');
+      assert.equal(filter.schema, 'public'); assert.equal(filter.table, 'activity_signals');
+      assert.equal(filter.filter, 'recipient_id=eq.' + A);
+      callback({ new: { recipient_id: B, stream: 'messages' } });
+      callback({ new: { recipient_id: A, stream: 'notifications' } });
+      callback({ payload: { conversation_id: CHAT } });
+      callback({ new: { recipient_id: A, stream: 'messages', conversation_id: CHAT, body: 'untrusted' } });
+    }
+    assert.deepEqual(hints, [null, null]); client.status('SUBSCRIBED'); assert.equal(ready, 1);
     for (const status of ['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED']) client.status(status);
     client.status('JOINING'); assert.equal(unavailable, 3);
+  });
+  await test('failed socket authentication schedules recovery without joining an anonymous channel', async () => {
+    const h = transportHarness(); const calls = [];
+    const close = h.connectAccountMessages(A, 'token-a')({
+      changed: () => calls.push('changed'), ready: () => calls.push('ready'), unavailable: () => calls.push('unavailable'),
+    });
+    h.clients[0].rejectAuth(Error('offline')); await new Promise(setImmediate);
+    assert.equal(h.clients[0].topic, undefined);
+    assert.deepEqual(calls, ['unavailable']);
+    close();
+  });
+  await test('retired logins cannot join or trigger retries when delayed socket authentication settles', async () => {
+    const h = transportHarness(); const calls = [];
+    for (const settle of ['authenticate', 'rejectAuth']) {
+      const close = h.connectAccountMessages(A, 'token-a')({
+        changed: () => calls.push('changed'), ready: () => calls.push('ready'), unavailable: () => calls.push('unavailable'),
+      });
+      const client = h.clients.at(-1);
+      close(); client[settle](); await new Promise(setImmediate);
+      assert.equal(client.topic, undefined);
+      assert.deepEqual(calls, []);
+    }
+  });
+  await test('final removal followed by failed Auth refresh still receives signals on the retained token', async () => {
+    const h = transportHarness(); const hints = [];
+    const session = 'aceabeef-7777-4141-8421-fa1122334455';
+    const claims = { sub: A, aal: 'aal2', session_id: session };
+    const token = 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
+    const login = { user: { id: A }, access_token: token };
+    const close = h.connectAccountMessages(A, token)({ changed: id => hints.push(id), ready() {}, unavailable() {} });
+    h.clients[0].authenticate(); await new Promise(setImmediate);
+    const { removeAuthenticator } = production('src/lib/mfa.ts');
+    let removed = false;
+    const auth = {
+      getSession: async () => ({ data: { session: login } }),
+      mfa: {
+        challengeAndVerify: async () => ({ data: login }),
+        unenroll: async ({ factorId }) => { removed = true; return { data: { id: factorId } }; },
+      },
+      refreshSession: async () => ({ error: Error('offline') }),
+    };
+    await assert.rejects(removeAuthenticator(auth, A, 'factor', '123456'), /Sign in again/);
+    assert.ok(removed);
+    const client = h.clients[0];
+    assert.equal(await client.options.accessToken(), token);
+    assert.equal(client.topic, 'clu:activity:messages');
+    const update = client.handlers.find(({ filter }) => filter.event === 'UPDATE');
+    assert.equal(update.filter.filter, 'recipient_id=eq.' + A);
+    update.callback({ new: { recipient_id: A, stream: 'messages' } });
+    assert.deepEqual(hints, [null]);
+    close();
   });
   await test('transport creates distinct clients for account and token replacements', async () => {
     const h = transportHarness('http://127.0.0.1:54321');
     const callbacks = { changed() {}, ready() {}, unavailable() {} };
     const closeA = h.connectAccountMessages(A, 'old-token')(callbacks);
     h.connectAccountMessages(A, 'new-token')(callbacks); h.connectAccountMessages(B, 'b-token')(callbacks);
+    for (const client of h.clients) client.authenticate();
+    await new Promise(setImmediate);
+    assert.deepEqual(h.clients.map(client => client.tokenAtJoin), ['old-token', 'new-token', 'b-token']);
     closeA(); assert.equal(h.clients[0].endpoint, 'ws://127.0.0.1:54321/realtime/v1');
     assert.equal(h.clients[0].disconnected, 1); assert.equal(h.clients[0].removed, 1);
     assert.equal(h.clients[1].disconnected, 0); assert.equal(h.clients[2].disconnected, 0);
     assert.equal(await h.clients[1].options.accessToken(), 'new-token');
     assert.equal(await h.clients[2].options.accessToken(), 'b-token');
-    assert.equal(h.clients[2].topic, `messages:${B}`);
+    assert.equal(h.clients[2].handlers[0].filter.filter, 'recipient_id=eq.' + B);
   });
   await test('transport cleanup tolerates an already disconnected channel removal', async () => {
     const h = transportHarness();
     const close = h.connectAccountMessages(A, 'token')({ changed() {}, ready() {}, unavailable() {} });
+    h.clients[0].authenticate(); await new Promise(setImmediate);
     h.clients[0].failRemoval = true; close(); await new Promise(setImmediate);
     assert.equal(h.clients[0].disconnected, 1); assert.equal(h.clients[0].removed, 1);
   });

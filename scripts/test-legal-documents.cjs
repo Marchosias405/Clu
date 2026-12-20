@@ -101,6 +101,8 @@ test('signup drafts survive both documents and Android Back without an auth requ
   h.press('Privacy Policy');
   assert.ok(h.modal()); assert.equal(h.dismissals(), 1);
   assert.match(text(h.modal()), /Deleting your account/); assert.match(text(h.modal()), /Preview draft/);
+  assert.match(text(h.modal()), /even when you hide it from other students/);
+  assert.match(text(h.modal()), /excludes your sign-in email, private social links and messages/);
   assert.match(text(h.modal()), /confirm an @sfu\.ca sign-in email/);
   h.press('Read Terms'); assert.match(text(h.modal()), /Moderation and appeals/);
   assert.match(text(h.modal()), /join at any age using your own email address/);

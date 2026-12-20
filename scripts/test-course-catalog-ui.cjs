@@ -36,7 +36,7 @@ function harness(screen = 'add', initial = {}) {
   const react = {
     Fragment: 'Fragment',
     createElement: (type, properties, ...children) => ({ type, props: { ...properties, children:
-      type === 'FlatList' ? [properties.data.length ? properties.data.map((item, index) => properties.renderItem({ item, index }))
+      type === 'FlatList' ? [properties.ListHeaderComponent, properties.data.length ? properties.data.map((item, index) => properties.renderItem({ item, index }))
         : properties.ListEmptyComponent, properties.ListFooterComponent] : children } }),
     useState(initialValue) {
       const index = cursor++;
@@ -72,7 +72,7 @@ function harness(screen = 'add', initial = {}) {
     if (slot.callback !== callback) effectQueue.push(() => { slot.cleanup?.(); slot.callback = callback; slot.cleanup = focused ? callback() : null; });
   }
   const api = {
-    getAcademicTerms: async () => { calls.push(['terms']); return [fall, spring]; },
+    getAcademicTerms: async () => { calls.push(['terms']); return initial.terms ?? [fall, spring]; },
     getMyCourses: async id => {
       calls.push(['memberships', id]);
       return membershipQueue.length ? membershipQueue.shift().promise : memberships.get(id) ?? [];
@@ -104,6 +104,10 @@ function harness(screen = 'add', initial = {}) {
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
     '@/lib/courses': api,
+    '@/lib/courseReviews': {
+      getMyUnlistedReviews: initial.unlisted ?? (async () => ({ reviews: [], nextId: null })),
+      deleteCourseReview: initial.removeReview,
+    },
     '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../components/NotificationBell': { default: 'NotificationBell', __esModule: true },
@@ -195,15 +199,105 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     assert.match(app.content(), /CMPT 120/);
     assert.equal(app.calls.length, 0); assert.equal(app.joins.length, 0);
   });
-  await test('directory offers an exact older code only after a successful search', async () => {
+  await test('only the author can manage retained reviews, separately from public course search', async () => {
+    const saved = { id: 'mine', code: 'ZZXY 223W', term: 'Fall 2020', hidden: false };
+    const removals = [];
+    const app = harness('directory', {
+      unlisted: async id => ({ reviews: id === A ? [saved] : [], nextId: null }),
+      removeReview: async (...args) => { removals.push(args); if (removals.length === 1) throw Error('lost'); },
+    });
+    await app.settle();
+    assert.match(app.content(), /Your unlisted reviews/);
+    app.query('ZZXY'); app.advance(); app.searches[0].resolve({ data: [] }); await app.settle();
+    assert.match(app.content(), /Course not found/);
+    assert.doesNotMatch(app.content(), /Your unlisted reviews|Fall 2020/);
+    app.query('');
+    const label = 'Delete your ZZXY 223W Fall 2020 review';
+    app.press(label); app.press('Cancel'); assert.equal(removals.length, 0);
+    app.press(label); app.press('Delete review'); await app.settle();
+    assert.match(app.content(), /Couldn’t confirm deletion/);
+    app.press('Delete review'); await app.settle();
+    assert.deepEqual(removals, [['mine', A], ['mine', A]]);
+    assert.doesNotMatch(app.content(), /Your unlisted reviews/);
+    assert.equal(app.navigation.length, 0);
+    app.blur(); app.focus(); await app.settle();
+    app.press(label); app.switchAccount(B); await app.settle();
+    assert.doesNotMatch(app.content(), /unlisted reviews|Fall 2020|Delete review/);
+  });
+  await test('a missing owner list offers a retry without exposing private reviews in search', async () => {
+    let available = false;
+    const app = harness('directory', {
+      unlisted: async () => {
+        if (!available) throw Error('temporarily unavailable');
+        return { reviews: [{ id: 'mine', code: 'ZZXY 223W', term: 'Fall 2020', hidden: false }], nextId: null };
+      },
+    });
+    await app.settle();
+    assert.match(app.content(), /Couldn’t load your unlisted reviews/);
+    available = true;
+    app.press('Retry unlisted reviews'); await app.settle();
+    assert.match(app.content(), /Fall 2020/);
+    assert.doesNotMatch(app.content(), /Retry unlisted reviews/);
+    app.query('ZZXY 223W'); app.advance();
+    app.searches[0].resolve({ data: [] }); await app.settle();
+    assert.match(app.content(), /Course not found/);
+    assert.doesNotMatch(app.content(), /Fall 2020|Your unlisted reviews/);
+  });
+  await test('refocus waits until the pending deletion settles before listing retained reviews', async () => {
+    const removal = deferred();
+    let deleted = false, reads = 0;
+    const saved = { id: 'mine', code: 'ZZXY 223W', term: 'Fall 2020', hidden: false };
+    const app = harness('directory', {
+      unlisted: async () => { reads++; return { reviews: deleted ? [] : [saved], nextId: null }; },
+      removeReview: async () => { await removal.promise; deleted = true; },
+    });
+    await app.settle();
+    app.press('Delete your ZZXY 223W Fall 2020 review'); app.press('Delete review');
+    app.blur(); app.focus(); await app.settle();
+    assert.equal(reads, 1, 'A refocus cannot race the still-pending removal');
+    removal.resolve(); await app.settle();
+    assert.equal(reads, 2);
+    assert.doesNotMatch(app.content(), /Your unlisted reviews|Fall 2020/);
+  });
+  await test('directory distinguishes search failures from misses and never offers an unlisted code', async () => {
     const app = harness('directory'); await app.settle(); app.query(' zzxy223w '); app.advance();
     app.searches[0].resolve({ error: { code: 'offline' } }); await app.settle();
-    assert.doesNotMatch(app.content(), /Open reviews for/);
+    assert.doesNotMatch(app.content(), /Course not found|Open reviews for/);
     app.press('Try again'); app.searches[1].resolve({ data: [] }); await app.settle();
-    app.press('Open reviews for ZZXY 223W');
+    assert.match(app.content(), /Course not found/);
+    assert.deepEqual(app.allNodes().filter(node => node.type === 'Pressable')
+      .map(node => node.props.accessibilityLabel), ['Back', 'Clear search']);
+    app.query('missing title'); app.advance();
+    assert.doesNotMatch(app.content(), /Course not found/);
+    app.searches[2].resolve({ data: [] }); await app.settle();
+    assert.match(app.content(), /Course not found/);
+    assert.equal(app.navigation.length, 0);
+  });
+  await test('a partial match allows only the returned catalog course to open', async () => {
+    const app = harness('directory'); await app.settle(); app.query('ZZXY 223'); app.advance();
+    app.searches[0].resolve({ data: [{ course_code: 'ZZXY 223W', title: 'Archived class' }] });
+    await app.settle();
+    assert.doesNotMatch(app.content(), /Open reviews for|Course not found/);
+    app.press('ZZXY 223W, Archived class');
     assert.equal(app.navigation[0].params.code, 'ZZXY 223W');
-    app.query('zzz'); app.advance(); app.searches[2].resolve({ data: [] }); await app.settle();
-    assert.doesNotMatch(app.content(), /Open reviews for/);
+  });
+  await test('a catalog miss offers no join or review action, even after a late result', async () => {
+    const app = await ready(); app.query('ZZXY 223W'); app.advance();
+    assert.doesNotMatch(app.content(), /Course not found/);
+    app.searches[1].resolve(page([])); await app.settle();
+    app.searches[0].resolve(page([course()])); await app.settle();
+    assert.match(app.content(), /Course not found/);
+    assert.ok(!app.allNodes().some(node => /^(Add |Read reviews for )/.test(node.props.accessibilityLabel)));
+    assert.equal(app.joins.length, 0);
+    assert.equal(app.navigation.length, 0);
+  });
+  await test('My Courses scopes a miss to the student’s courses and clearing restores them', async () => {
+    const app = harness('index', { memberships: [course()] }); await app.settle();
+    app.query('ZZXY 223W');
+    assert.match(app.content(), /Course not found in your current courses/);
+    app.press('Clear course search');
+    assert.match(app.content(), /CMPT 120/);
+    assert.doesNotMatch(app.content(), /Course not found/);
   });
   await test('directory paginates distinct course codes and retains earlier results on retry', async () => {
     const app = harness('directory'); await app.settle(); app.advance();
@@ -238,6 +332,16 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     const oldRow = app.reviewCard(); const oldAdd = app.button('Add CMPT 120').props.onPress;
     app.query('Math'); oldRow.props.onPress(); oldAdd(); await app.settle();
     assert.equal(app.joins.length, 0); assert.equal(app.navigation.length, 0); assert.equal(app.allNodes().filter(node => node.props.accessibilityLabel?.startsWith('Add CMPT')).length, 0);
+  });
+  await test('a term break selects the nearest upcoming semester and labels new offerings dynamically', async () => {
+    const summer = { id: 'summer', displayName: 'Summer 2028', year: 2028, season: 'summer', status: 'upcoming' };
+    const later = { ...fall, id: 'later', displayName: 'Fall 2028', year: 2028, status: 'upcoming' };
+    const app = await ready({ terms: [later, summer, { ...spring, status: 'past' }] });
+    assert.equal(app.searches[0].args[0].id, summer.id);
+    assert.match(app.content(), /Summer 2028 undergraduate courses with 3\+ units/);
+    app.press('Fall 2028'); app.advance();
+    assert.equal(app.searches[1].args[0].id, later.id);
+    assert.match(app.content(), /Fall 2028 undergraduate courses with 3\+ units/);
   });
   await test('term switch clears previous cards, labels Spring coverage and rejects stale responses', async () => {
     const app = await ready(); app.searches[0].resolve(page([course()])); await app.settle();
