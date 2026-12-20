@@ -250,6 +250,11 @@ jobs:
       - name: Test moderation appeal screens and interrupted retries
         run: node scripts/test-moderation-appeals-browser.cjs .expo/task12-web
 
+      - name: Check live message and notification access across MFA changes
+        run: |
+          node scripts/test-messages-realtime-local.cjs
+          node scripts/test-notifications-local.cjs
+
       - name: Enable email confirmation for cross-device Auth tests
         run: |
           python3 - <<'PY'

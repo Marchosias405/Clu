@@ -1,5 +1,5 @@
 /* global __dirname */
-// Exercise production RPC parsing, account isolation and private realtime transport without network.
+// Exercise production RPC parsing, account isolation and activity signals without network.
 const assert = require('node:assert/strict');
 const { Buffer } = require('node:buffer');
 const fs = require('node:fs');
@@ -262,13 +262,15 @@ async function test(name, action) { await action(); checks++; console.log('PASS 
     assert.equal(await api.markNotificationRead(A, ID), ID);
     assert.deepEqual(state.calls[0], state.calls[1]);
   });
-  await test('private realtime transport pins session clients, ignores event data and cleans up independently', async () => {
+  await test('notification signals pin session clients, ignore event data and survive cross-device removal', async () => {
     const instances = [];
     class FakeClient {
       constructor(url, options) { this.url = url; this.options = options; this.channels = []; this.disconnected = false; instances.push(this); }
-      channel(topic, options) {
-        const channel = { topic, options, on: (kind, filter, callback) => {
-          channel.kind = kind; channel.filter = filter; channel.event = callback; return channel;
+      async setAuth(token) { await Promise.resolve(); this.token = token; }
+      channel(topic) {
+        this.tokenAtJoin = this.token;
+        const channel = { topic, handlers: [], on: (kind, filter, callback) => {
+          channel.handlers.push({ kind, filter, callback }); return channel;
         }, subscribe: callback => { channel.status = callback; return channel; } };
         this.channels.push(channel); return channel;
       }
@@ -277,24 +279,33 @@ async function test(name, action) { await action(); checks++; console.log('PASS 
     }
     const api = {};
     vm.runInNewContext(compile('src/lib/notificationsRealtimeTransport.ts'), { exports: api, require: name => {
-      if (name === '@supabase/supabase-js') return { RealtimeClient: FakeClient };
-      if (name === './activityRoute') return require('./activity-route-fixture.cjs');
-      assert.equal(name, './env'); return { env: { supabaseUrl: 'https://example.supabase.co', supabasePublishableKey: 'publishable' } };
+      assert.equal(name, './activitySignals');
+      return require('./activity-signals-fixture.cjs')(FakeClient,
+        { supabaseUrl: 'https://example.supabase.co', supabasePublishableKey: 'publishable' });
     } });
     const events = [], ready = [], failed = [];
     const callbacks = label => ({ changed: value => events.push([label, value]), ready: () => ready.push(label), unavailable: () => failed.push(label) });
     const closeA = api.connectAccountNotifications(A, 'token-A')(callbacks('A'));
     const closeB = api.connectAccountNotifications(B, 'token-B')(callbacks('B'));
     assert.equal(instances.length, 2);
+    assert.equal(instances[0].channels.length, 0, 'notification channel must wait for Auth');
+    await new Promise(setImmediate);
+    assert.deepEqual(instances.map(client => client.tokenAtJoin), ['token-A', 'token-B']);
     assert.equal(instances[0].url, 'wss://example.supabase.co/realtime/v1');
     assert.equal(await instances[0].options.accessToken(), 'token-A');
     assert.equal(await instances[1].options.accessToken(), 'token-B');
     const channel = instances[0].channels[0];
-    assert.equal(channel.topic, 'notifications:' + A);
-    assert.deepEqual(plain(channel.options), { config: { private: true } });
-    assert.equal(channel.filter.event, 'notifications_changed');
-    channel.event({ payload: { recipient_id: B, body: 'untrusted content', url: 'https://evil.example' } });
-    assert.deepEqual(events, [['A', A]]);
+    assert.equal(channel.topic, 'clu:activity:notifications');
+    assert.deepEqual(channel.handlers.map(({ filter }) => filter.event), ['INSERT', 'UPDATE']);
+    for (const { kind, filter, callback } of channel.handlers) {
+      assert.equal(kind, 'postgres_changes');
+      assert.equal(filter.schema, 'public'); assert.equal(filter.table, 'activity_signals');
+      assert.equal(filter.filter, 'recipient_id=eq.' + A);
+      callback({ new: { recipient_id: B, stream: 'notifications' } });
+      callback({ new: { recipient_id: A, stream: 'messages' } });
+      callback({ new: { recipient_id: A, stream: 'notifications', url: 'https://evil.example' } });
+    }
+    assert.deepEqual(events, [['A', null], ['A', null]]);
     channel.status('SUBSCRIBED'); channel.status('TIMED_OUT'); channel.status('CHANNEL_ERROR'); channel.status('CLOSED');
     assert.deepEqual(ready, ['A']); assert.deepEqual(failed, ['A', 'A', 'A']);
     closeA();
@@ -303,9 +314,17 @@ async function test(name, action) { await action(); checks++; console.log('PASS 
     const claims = { sub: A, session_id: ID, aal: 'aal2' };
     const token = 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
     const closeProtected = api.connectAccountNotifications(A, token)(callbacks('A'));
-    assert.equal(instances[2].channels[0].topic, 'notifications:aal2:' + ID);
-    assert.equal(instances[2].channels[0].options.config.private, true);
+    await new Promise(setImmediate);
+    assert.equal(instances[2].tokenAtJoin, token);
+    // A different device can remove the last factor without changing this
+    // AAL2 token. Its existing subscription must match the same recipient row.
+    const retained = instances[2].channels[0];
+    assert.equal(retained.topic, channel.topic);
+    assert.deepEqual(plain(retained.handlers), plain(channel.handlers));
     assert.equal(await instances[2].options.accessToken(), token);
+    events.length = 0;
+    retained.handlers[1].callback({ new: { recipient_id: A, stream: 'notifications' } });
+    assert.deepEqual(events, [['A', null]]);
     closeProtected();
   });
   console.log(`Notifications client: ${checks} checks passed.`);
