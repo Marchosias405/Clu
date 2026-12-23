@@ -3,7 +3,7 @@ import { ActivityIndicator, AppState, ScrollView, Text, View } from 'react-nativ
 import { getAccountStanding } from '../lib/accountStanding';
 import type { AccountStanding } from '../lib/accountStanding';
 import { moderationAccessLost } from '../lib/moderation';
-import { actionLabel, appealStatusLabel, listOwnActions } from '../lib/moderationAppeals';
+import { actionLabel, appealStatusLabel, listOwnActions, removedActionLabel } from '../lib/moderationAppeals';
 import type { OwnAction, AppealCursor } from '../lib/moderationAppeals';
 import AppealEditor from './AppealEditor';
 import DetailsDisclosure from './DetailsDisclosure';
@@ -53,7 +53,7 @@ export default function AccountAppeals({ userId, onClose, active = true }: { use
       <Text style={styles.body}>{standing.warning_count % 3}/3 warnings this cycle</Text>
       <Text style={styles.body}>Every third warning means a 7-day suspension.</Text>
       <DetailsDisclosure title="How warnings and appeals work">
-        <Text style={styles.small}>Overturned warnings are excluded. Upheld warnings still count.</Text>
+        <Text style={styles.small}>Removed warnings no longer count.</Text>
         <Text style={styles.small}>You can appeal each decision once, even during a suspension. It stays in effect during review. Response times vary.</Text>
       </DetailsDisclosure>
     </View>}
@@ -61,16 +61,19 @@ export default function AccountAppeals({ userId, onClose, active = true }: { use
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     {rows.map(row => <View key={row.id} testID={`account-action-${row.id}`} style={styles.card}>
       <Text style={styles.subheading}>{actionLabel(row.kind)}</Text>
-      {row.revoked_at && <Text style={styles.body}>Overturned</Text>}
+      {row.revoked_at && <Text style={styles.body}>{removedActionLabel(row.kind)}</Text>}
       <Text style={styles.small}>{new Date(row.created_at).toLocaleString()}</Text>
       <Text style={styles.value}>{row.reason}</Text>
       {row.automatic_suspension && <Text style={styles.body}>This was the third warning in its cycle.</Text>}
-      {row.appeal ? <View style={styles.notice}>
+      {row.appeal && row.revoked_at && row.appeal.status !== 'overturned' ? <DetailsDisclosure title="Earlier appeal">
+        <Text style={styles.value}>{row.appeal.explanation}</Text>
+        {!!row.appeal.decision_reason && <Text style={styles.body}>{row.appeal.decision_reason}</Text>}
+      </DetailsDisclosure> : row.appeal ? <View style={styles.notice}>
         <Text style={styles.subheading}>{appealStatusLabel(row.appeal.status)}</Text>
         <DetailsDisclosure title="Your appeal">
           <Text style={styles.value}>{row.appeal.explanation}</Text>
         </DetailsDisclosure>
-        {!!row.appeal.decision_reason && <Text style={styles.value}>Admin response: {row.appeal.decision_reason}</Text>}
+        {!!row.appeal.decision_reason && <Text style={styles.value}>{row.appeal.decision_reason}</Text>}
         {!!row.appeal.effect && <Text style={styles.body}>{row.appeal.effect}</Text>}
       </View> : !row.revoked_at && <AppealEditor userId={userId} targetId={row.id} kind="submit" onDone={refresh} onAccessLost={refresh} />}
     </View>)}

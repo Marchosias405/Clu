@@ -36,7 +36,11 @@ async function test(name,fn){await fn();checks++;console.log('PASS '+name);}
 (async()=>{
   await test('enforcement validation and receipt projection reject invalid actions and preserve exact fields',async()=>{
     const attempt={...fields,reportId:id(2),operationId:id(4)};
-    for(const change of [{kind:'ban_forever'},{expectedVersion:-1},{reason:'tiny'},{kind:'remove_review',reviewUpdatedAt:null}]) assert.throws(()=>api.normalizeEnforcement({...attempt,...change}));
+    for(const change of [{kind:'ban_forever'},{expectedVersion:-1},{reason:' \n\u00a0 '},{reason:'x'.repeat(2001)},{kind:'remove_request',reason:'tiny'},{kind:'remove_review',reviewUpdatedAt:null}]) assert.throws(()=>api.normalizeEnforcement({...attempt,...change}));
+    for (const kind of ['warn','suspend_7_days']) {
+      assert.equal(api.normalizeEnforcement({...attempt,kind,reason:'  X '}).reason,'X');
+      assert.equal(api.normalizeEnforcement({...attempt,kind,reason:'Spam'}).reason,'Spam');
+    }
     response={...receipt,subject_id:id(7)};
     assert.deepEqual(plain(await api.enforceReport(id(1),attempt)),receipt);
     assert.equal(calls[0][2].p_kind,'warn');

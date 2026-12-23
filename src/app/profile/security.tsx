@@ -19,7 +19,7 @@ export default function SecurityScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Temporary SFU sign-in</Text>
-        <Text style={styles.body}>You have access on this device for up to eight hours. Your authenticator is still on.</Text>
+        <Text style={styles.body}>Your SFU email backup code gives you access on this device for up to eight hours. Your authenticator is still on.</Text>
         <Text style={styles.body}>To change security settings, sign in with your authenticator. If you lost it, restore your saved setup key or contact support@joinclu.app. Never share your key or codes.</Text>
       </View>
     </ScrollView>
@@ -175,7 +175,7 @@ function Settings({ accountId }: { accountId: string }) {
           </> : removing ? <>
             <Text accessibilityRole="header" style={styles.heading}>{factors.length === 1 ? 'Turn off two-step verification?' : 'Remove this authenticator?'}</Text>
             <Text style={styles.body}>{factors.length === 1
-              ? 'Anyone who can sign in with a linked account could access Clu without a second code. Enter a fresh code to confirm.'
+              ? 'Removing your last authenticator turns off two-step verification for all sign-ins. Enter a fresh six-digit code from your authenticator to confirm.'
               : 'Enter a fresh code from the authenticator you want to remove. Your other authenticators will still work.'}</Text>
             <AuthenticatorCode code={code} onChange={setCode} busy={busy} onFocusChange={onCodeFocus} label={factors.length === 1 ? 'Confirm and turn off' : 'Confirm removal'}
               submit={() => void run('remove')} />
@@ -184,15 +184,24 @@ function Settings({ accountId }: { accountId: string }) {
             <Ionicons name={protectedAccount ? 'shield-checkmark' : 'shield-outline'} size={38} color={protectedAccount ? '#287448' : '#9B1C31'} />
             <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>
               {protectedAccount ? 'Two-step verification is on' : 'Protect your Clu account'}</Text>
-            <Text style={styles.body}>Two-step verification protects Google, Discord and email sign-ins with a six-digit authenticator code.</Text>
-            {protectedAccount && <ModerationButton title="Add a backup authenticator" primary disabled={busy}
-              onPress={() => { setCode(''); setError(''); recover(true); }} />}
-            {protectedAccount ? factors.map((factor, index) => <ModerationButton key={factor.id} disabled={busy}
-              title={factors.length === 1 ? 'Turn off two-step verification' : 'Remove ' + (factor.friendly_name || 'authenticator ' + (index + 1))}
-              onPress={() => { setError(''); setRemoving(factor.id); }} />) : <>
-              <Text style={styles.body}>Keep your authenticator separate from your Google or Discord account. A separate verified SFU mailbox can also help you sign in temporarily if you lose your authenticator.</Text>
+            {protectedAccount ? <>
+              <Text style={styles.body}>{factors.length === 1
+                ? 'Your authenticator is already set up.'
+                : `You have ${factors.length} authenticators set up.`}</Text>
+              <ModerationButton title="Add a backup authenticator" primary disabled={busy}
+                onPress={() => { setCode(''); setError(''); recover(true); }} />
+              {factors.map((factor, index) => <ModerationButton key={factor.id} disabled={busy}
+                title={factors.length === 1 ? 'Remove authenticator' : 'Remove ' + (factor.friendly_name || 'authenticator ' + (index + 1))}
+                onPress={() => { setCode(''); setError(''); setRemoving(factor.id); }} />)}
+            </> : <>
+              <Text style={styles.body}>Protect Google, Discord and email sign-ins with a six-digit code. Use an authenticator you can access separately from those accounts.</Text>
               <ModerationButton title={busy ? 'Starting…' : 'Set up authenticator'} primary disabled={busy} onPress={() => void run('start')} />
             </>}
+            <View style={[styles.notice, { backgroundColor: '#F8F5F4' }]}>
+              <Text accessibilityRole="header" style={styles.subheading}>SFU email backup code</Text>
+              <Text style={styles.body}>If you lose your authenticator, choose <Text style={{ fontWeight: '700' }}>Use my verified SFU email</Text> at the two-step sign-in screen. A one-time code gives you up to eight hours of access.</Text>
+              <Text style={styles.small}>Verify your SFU email in Profile first. Staff and anyone with an SFU sign-in need another recovery option. An email code can’t remove your authenticator.</Text>
+            </View>
           </>}
           {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
         </View>

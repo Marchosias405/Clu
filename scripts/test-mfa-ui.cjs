@@ -182,7 +182,6 @@ test('SFU recovery needs a refreshed, server-approved session and relocks on exp
     return { data: { session: state.session } };
   };
   await settle();
-  await press('Can’t use your authenticator?');
   await press('Use my verified SFU email');
   assert.equal(find('Button', 'Send SFU code').disabled, true);
   find('Code', 'Verified SFU email').onChangeText(' Test@SFU.ca ');
@@ -203,12 +202,89 @@ test('SFU recovery needs a refreshed, server-approved session and relocks on exp
   await press('Verify SFU code and sign in');
   assert.deepEqual(state.recovery[2], { action: 'verify-sfu', email: 'test@sfu.ca', code: '0123ABCD4567' });
   assert.ok(shows('Temporary SFU sign-in'));
+  assert.ok(contains('SFU email backup code'));
+  assert.ok(!find('Button', 'Remove authenticator'));
   assert.ok(!find('Button', 'Add a backup authenticator'));
   state.remaining = 0;
   state.expire();
   await settle();
-  assert.ok(!find('Frame') && find('Button', 'Can’t use your authenticator?'));
+  assert.ok(!find('Frame') && find('Button', 'Use my verified SFU email'));
   assert.equal(state.enrollments + state.removals, 0);
+});
+
+test('switching methods clears codes and never routes SFU requests to the primary mailbox', async () => {
+  const { state, settle, press, find, contains } = loginFixture();
+  state.user.email = 'test@example.test';
+  await settle();
+  find('Code', 'Authenticator code').onChangeText('123456');
+  await settle();
+  await press('Use my verified SFU email');
+  assert.equal(state.recovery.length, 0);
+  assert.ok(!find('Code', 'Authenticator code') && !find('Button', 'Email a recovery code'));
+  const email = find('Code', 'Verified SFU email');
+  email.onChangeText('test@example.test');
+  await settle();
+  find('Code', 'Verified SFU email').onSubmitEditing();
+  assert.equal(state.recovery.length, 0);
+  email.onChangeText('student@sfu.ca');
+  await settle();
+  const send = find('Button', 'Send SFU code');
+  send.onPress(); send.onPress();
+  await settle();
+  assert.deepEqual(state.recovery, [{ action: 'send-sfu', email: 'student@sfu.ca' }]);
+  const code = find('Code', 'SFU recovery code');
+  assert.equal(code.autoComplete, 'one-time-code');
+  code.onChangeText('ABCDE');
+  await settle();
+  find('Code', 'SFU recovery code').onSubmitEditing();
+  assert.equal(state.recovery.length, 1);
+  find('Code', 'Verified SFU email').onChangeText('different@sfu.ca');
+  await settle();
+  assert.ok(!find('Code', 'SFU recovery code') && !contains('ABCDE'));
+  await press('Other recovery options');
+  assert.ok(find('Button', 'Get help from support') && !find('Code', 'Verified SFU email'));
+  await press('Back to sign-in');
+  assert.equal(find('Code', 'Authenticator code').value, '');
+  await press('Use my verified SFU email');
+  assert.equal(find('Code', 'Verified SFU email').value, '');
+  assert.ok(!find('Frame'));
+});
+
+test('a sign-in that already uses SFU mail offers separate recovery help', async () => {
+  for (const address of ['student@SFU.CA', 'student@mail.sfu.ca']) {
+    const { state, settle, press, find } = loginFixture();
+    state.user.email = address;
+    await settle();
+    assert.ok(!find('Button', 'Use my verified SFU email') && find('Code', 'Authenticator code'));
+    await press('Other recovery options');
+    assert.ok(find('Button', 'Get help from support'));
+    assert.equal(state.recovery.length, 0);
+  }
+});
+
+test('accepted code alone never unlocks Clu without a server-confirmed grant', async () => {
+  const { auth, state, settle, press, find } = loginFixture();
+  state.remaining = 0;
+  auth.refreshSession = async () => {
+    state.session = { ...state.session, access_token: 'sfu' };
+    return { data: { session: state.session } };
+  };
+  await settle();
+  await press('Use my verified SFU email');
+  find('Code', 'Verified SFU email').onChangeText('student@sfu.ca');
+  await settle();
+  find('Code', 'Verified SFU email').onSubmitEditing();
+  await settle();
+  find('Code', 'SFU recovery code').onChangeText('ABCDEF012345');
+  await settle();
+  state.response = { data: { status: 'granted' } };
+  find('Code', 'SFU recovery code').onSubmitEditing();
+  await settle();
+  assert.ok(!find('Frame') && !find('Code'));
+  state.remaining = 28794;
+  await press('Check sign-in again');
+  assert.ok(find('Frame'));
+  assert.equal(state.recovery.length, 2);
 });
 
 test('legacy entries show a masked login hint without suggesting a server-only label', async () => {
@@ -254,7 +330,7 @@ test('login identifies one authenticator, clears a rejected code and waits for f
 test('email recovery on a locked device never signs in, enrolls, or sends the user ID or email', async () => {
   const { state, settle, press, find, shows, contains, attempts } = loginFixture();
   await settle();
-  await press('Can’t use your authenticator?');
+  await press('Other recovery options');
   assert.equal(state.recovery.length, 0);
   assert.ok(!find('Code') && !find('Frame'));
   state.response = { error: { context: { status: 429 }, message: 'private-diagnostics' } };
@@ -266,7 +342,7 @@ test('email recovery on a locked device never signs in, enrolls, or sends the us
   await settle();
   assert.deepEqual(state.recovery, [{ action: 'send' }, { action: 'send' }]);
   assert.ok(contains('Email sent') && !find('Frame'));
-  await press('I have no signed-in device');
+  await press('Get help from support');
   find('Code').onChangeText('0123-abcd 6789');
   await settle();
   const reference = '7ca2e12b-1ed7-4b49-aa55-a98460602823';
@@ -456,15 +532,33 @@ test('temporary assurance failure locks the app, then restores only the same log
   assert.ok(!shows('fixture-key') && find('Button', 'Set up authenticator'));
 });
 
+test('settings show verified authenticators and explain where to request an SFU backup code', async () => {
+  const { state, settle, find, shows, contains, press, auth } = fixture(true);
+  await settle();
+  assert.ok(shows('Your authenticator is already set up.') && !find('Button', 'Set up authenticator'));
+  assert.ok(shows('SFU email backup code') && shows('Use my verified SFU email'));
+  assert.ok(contains('Staff and anyone with an SFU sign-in') && !find('Button', 'Send SFU code'));
+  await press('Remove authenticator');
+  assert.ok(contains('Removing your last authenticator turns off two-step verification'));
+  auth.mfa.challengeAndVerify = async () => ({ error: { code: 'mfa_verification_failed' } });
+  find('Code').onChangeText('654321');
+  await settle();
+  find('Code').onSubmitEditing();
+  await settle();
+  assert.ok(contains('This authenticator is still on.') && find('Button', 'Remove authenticator'));
+  assert.equal(state.removals, 0);
+  assert.deepEqual(state.recovery, []);
+});
+
 for (const loseConnection of [false, true]) {
   test('committed removal with failed refresh reconciles ' + (loseConnection ? 'after Retry' : 'immediately'), async () => {
     const { state, settle, press, find, shows } = fixture(true);
     state.loseConnection = loseConnection;
     await settle();
-    await press('Turn off two-step verification');
+    await press('Remove authenticator');
     await press('Cancel');
     assert.ok(shows('Two-step verification is on'));
-    await press('Turn off two-step verification');
+    await press('Remove authenticator');
     find('Code').onChangeText('123456');
     await settle();
     find('Code').onSubmitEditing();
@@ -476,6 +570,7 @@ for (const loseConnection of [false, true]) {
       await press('Retry');
     }
     assert.ok(shows('Protect your Clu account'));
+    assert.ok(!shows('Your authenticator is already set up.') && !find('Button', 'Remove authenticator'));
     assert.equal(state.removals, 1);
     assert.equal(state.refreshes, 1);
   });

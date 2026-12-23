@@ -6,7 +6,7 @@ const { expoProject } = require('./preview.cjs');
 const { owner, slug, android } = require('../../app.json').expo;
 
 // The signed Pixel 7 release was built locally and reserved on EAS.
-const lastLocalVersionCode = 27;
+const lastLocalVersionCode = 30;
 const maxVersionCode = 2100000000;
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 

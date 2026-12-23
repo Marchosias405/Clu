@@ -79,7 +79,7 @@ async function main() {
    assert.deepEqual(decisions[0],decisions[1]);
    assert.equal((await api(colleague,'resolve_moderation_appeal',{...outcome,p_operation_id:randomUUID()})).status,409);
    let standing=await rpc(target,'get_my_account_standing');assert.equal(standing.warning_count,2);assert.equal(standing.suspended,false);
-   const inbox=await rpc(target,'get_my_notifications_v2');assert.equal(inbox.filter(n=>n.title==='Warning overturned').length,1);
+   const inbox=await rpc(target,'get_my_notifications_v2');assert.equal(inbox.filter(n=>n.title==='Warning removed').length,1);
    pass('concurrent resolution retry creates one audit result and an earlier-warning reversal removes its derived suspension');
    const a2=await rpc(target,'submit_moderation_appeal',submit(1));
    const contested={p_appeal_id:a2,p_operation_id:randomUUID(),p_expected_version:0,p_outcome:'upheld',p_reason:'The existing warning is supported by the evidence.'};

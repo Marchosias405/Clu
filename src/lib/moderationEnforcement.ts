@@ -3,7 +3,12 @@ import { isReportId } from './safetyReports';
 
 export const ENFORCEMENT_ACTIONS = ['warn', 'suspend_7_days', 'remove_review', 'remove_request'] as const;
 export type EnforcementKind = typeof ENFORCEMENT_ACTIONS[number];
-export const enforcementLabel = (kind: EnforcementKind) => ({ warn: 'Issue a warning', suspend_7_days: 'Suspend for 7 days', remove_review: 'Hide course review', remove_request: 'Remove request' })[kind];
+export const enforcementLabel = (kind: EnforcementKind) => ({ warn: 'Warn student', suspend_7_days: 'Suspend for 7 days', remove_review: 'Hide course review', remove_request: 'Remove request' })[kind];
+export function actionNoteError(kind: EnforcementKind, note: string) {
+  if (kind !== 'warn' && kind !== 'suspend_7_days') return decisionValidation(note);
+  const length = Array.from(note.trim()).length;
+  return length < 1 || length > 2000 ? 'Add a short note for the student.' : '';
+}
 export type EnforcementAttempt = {
   reportId: string; operationId: string; expectedVersion: number; kind: EnforcementKind; reason: string; reviewUpdatedAt: string | null;
   // A separate report or appeal can change standing without editing this report.
@@ -15,7 +20,7 @@ export type EnforcementContext = {
   version: number; is_admin: boolean; can_act: boolean; warning_count: number; suspended_until: string | null;
   review_removed: boolean; review_updated_at: string | null;
   current_review: { comment: string; difficulty: number; workload: number; grade: string | null; tips: string; instructor: string } | null;
-  actions: { id: string; kind: EnforcementKind; reason: string; created_at: string; automatic_suspension: boolean; suspended_until: string | null; revoked_at?: string | null }[];
+  actions: { id: string; kind: EnforcementKind; reason: string; created_at: string; automatic_suspension: boolean; suspended_until: string | null; revoked_at?: string | null; can_lift: boolean }[];
 };
 export const isEnforcementKind = (value: unknown): value is EnforcementKind => ENFORCEMENT_ACTIONS.some(kind => kind === value);
 const date = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
@@ -23,7 +28,7 @@ const count = (value: unknown) => Number.isSafeInteger(value) && Number(value) >
 function invalid(): never { throw Object.assign(new Error('Moderation response unavailable.'), { code: 'CC_MOD_RESPONSE' }); }
 export function normalizeEnforcement(value: EnforcementAttempt): EnforcementAttempt {
   if (!value || !isReportId(value.reportId) || !isReportId(value.operationId) || !count(value.expectedVersion)
-    || !isEnforcementKind(value.kind) || typeof value.reason !== 'string' || decisionValidation(value.reason)
+    || !isEnforcementKind(value.kind) || typeof value.reason !== 'string' || actionNoteError(value.kind, value.reason)
     || (value.expectedWarningCount !== undefined && (value.kind !== 'warn' || !count(value.expectedWarningCount)))
     || (value.reviewUpdatedAt !== null && !date(value.reviewUpdatedAt))
     || (value.kind === 'remove_review' && !date(value.reviewUpdatedAt))) invalid();
@@ -51,7 +56,8 @@ export async function getEnforcementContext(userId: string, reportId: string): P
         || !date(item.created_at) || typeof item.automatic_suspension !== 'boolean'
         || (item.suspended_until !== null && !date(item.suspended_until)) || (item.revoked_at != null && !date(item.revoked_at))) invalid();
       return { id: item.id, kind: item.kind, reason: item.reason, created_at: item.created_at,
-        automatic_suspension: item.automatic_suspension, suspended_until: item.suspended_until, revoked_at: item.revoked_at ?? null };
+        automatic_suspension: item.automatic_suspension, suspended_until: item.suspended_until, revoked_at: item.revoked_at ?? null,
+        can_lift: item.can_lift === true };
     }) };
 }
 export async function enforceReport(userId: string, input: EnforcementAttempt): Promise<EnforcementReceipt> {

@@ -2,15 +2,15 @@
 
 Before changing recovery emails or the Expo Hosting `account` alias, follow the [password recovery rollout and rollback guide](password-recovery-rollout.md). Publish and verify the code-entry page first.
 
-For the initial authenticator rollout, follow the [Auth release order](account-security.md#server-and-client-rollout). Confirm new TOTP enrollment is disabled on Preview and verification stays enabled for existing factors. Keep enrollment closed until enforcement, the three follow-up migrations, SFU worker, recovery and both clients have passed their checks. A successful workflow alone does not open enrollment.
+Preview already supports optional authenticator enrollment. For the first rollout in a new environment, follow the [Auth release order](account-security.md#server-and-client-rollout). Start with new TOTP enrollment disabled and verification enabled for existing factors. Keep enrollment closed until enforcement, the three follow-up migrations, SFU worker, recovery and both clients have passed their checks. A successful workflow alone does not open enrollment.
 
 GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the five Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
 
 ## Android updates
 
-Clu uses [Expo's remote Android version counter](https://docs.expo.dev/build-reference/app-versions/). The local Pixel 7 APK reserved code **27**. Android Preview increments that counter for each new build, so the next cloud build should use **28 or higher**. Production shares the same Android package and counter. The displayed version can stay at 1.0.0.
+Clu uses [Expo's remote Android version counter](https://docs.expo.dev/build-reference/app-versions/). The local Pixel 7 APK reserved code **30**. Android Preview increments that counter for each new build, so the next cloud build should use **31 or higher**. Production shares the same Android package and counter. The displayed version can stay at 1.0.0.
 
-- Check the counter with `eas build:version:get --platform android --profile preview`. A new submission requires the counter to be at least the highest recorded Android code for this package and to have room for one increment. A reset from 29 to 27 would stop submission before it spends a build.
+- Check the counter with `eas build:version:get --platform android --profile preview`. A new submission requires the counter to be at least the highest recorded Android code for this package and to have room for one increment. A reset from 32 to 30 would stop submission before it spends a build.
 - The [APK checks](../scripts/release/preview-apk.cjs) use the local minimum and the full EAS history of finished builds for this package. Every valid code counts, including expired downloads and builds outside Preview. A different build must beat that maximum. A retry can reuse the exact same build ID at the highest code. The workflow checks eligibility before deploying and again after smoke tests, immediately before publishing the link.
 - Keep EAS history intact. Retain at least one finished build with a valid version code and the record for the highest distributed code. For another local APK, wait for cloud builds to finish, reserve a higher code using `eas build:version:set --platform android --profile preview` and raise `lastLocalVersionCode` and its tests before distribution.
 - Keep the package and signing key unchanged. Test by installing over the previous APK and confirming that Android offers **Update** and retains app data. If Android rejects the update, compare the version codes and signing certificates before retrying.
@@ -91,7 +91,7 @@ See [private support procedures for existing accounts and conversations](preview
 
 ## Browser pilot
 
-The [public Clu landing page](https://clu.expo.app/) and its SFU course guides live at the root of the Expo Hosting project. They link into the signed-in pilot below. To publish the public pages:
+The [public Clu landing page](https://joinclu.app/) is served by GitHub Pages. The [Expo landing page](https://clu.expo.app/) and SFU course guides live at the root of Expo Hosting. These commands publish the Expo copy.
 
 ```sh
 node scripts/release/landing.cjs
@@ -169,7 +169,7 @@ Row-level `UPDATE` and `DELETE`, object storage API file deletion and project de
    TESTED_SHA="$(git rev-parse origin/main)" node scripts/release/preview-apk.cjs verify .github/preview-apk.json
    ```
 
-3. Continue only if verification succeeds. The unexpired internal Preview APK must match the project, package, source and CI message. Its `appBuildVersion` must be **28 or higher** and exceed every other finished build's valid code for this package. For example, after v29, a v28 receipt fails even if its link works.
+3. Continue only if verification succeeds. The unexpired internal Preview APK must match the project, package, source and CI message. Its `appBuildVersion` must be **31 or higher** and exceed every other finished build's valid code for this package. For example, after v32, a v31 receipt fails even if its link works.
 4. The pull request may change only the receipt, the Preview workflow and this guide. GitHub checks the build again and skips submission. If the receipt fails, choose an eligible APK of the required commit or leave the tracked receipt unchanged and use a normal release. Re-running a receipt-only release never creates a replacement.
 
 ## What gets released

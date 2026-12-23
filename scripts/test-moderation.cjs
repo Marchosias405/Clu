@@ -65,7 +65,8 @@ const fields = () => ({ expectedVersion: 0, status: 'reviewing', note: '  Review
     const { api, state } = client();
     assert.equal(await api.getModerationAccess(id(1)), 'moderator');
     state.data = [summary()];
-    assert.deepEqual(plain(await api.listModerationReports(id(1), 'new', { report_id: id(8), created_at: when })), [summary()]);
+    assert.deepEqual(plain(await api.listModerationReports(id(1), 'unresolved', { report_id: id(8), created_at: when })), [summary()]);
+    assert.equal(state.calls[1].args.p_status, 'unresolved');
     assert.equal(state.calls[1].args.p_before_created_at, when, 'preserve cursor microseconds');
     state.data = receipt(attempt());
     assert.deepEqual(plain(await api.recordModerationDecision(id(1), attempt())), receipt(attempt()));
@@ -76,17 +77,29 @@ const fields = () => ({ expectedVersion: 0, status: 'reviewing', note: '  Review
     for (const patch of [{ expectedVersion: -1 }, { status: 'ban' }, { note: 'short' }, { note: 'a'.repeat(2001) }, { operationId: 'bad' }]) {
       await assert.rejects(api.recordModerationDecision(id(1), { ...attempt(), ...patch }), code('CC_MOD_INPUT'));
     }
-    await assert.rejects(api.listModerationReports(id(1), 'new', { report_id: 'bad', created_at: when }), code('CC_MOD_INPUT'));
+    await assert.rejects(api.listModerationReports(id(1), 'unresolved', { report_id: 'bad', created_at: when }), code('CC_MOD_INPUT'));
     assert.equal(state.calls.length, 0);
     for (const data of [{ role: 'student' }, {}, null, []]) { state.data = data; await assert.rejects(api.getModerationAccess(id(1))); }
   });
   await test('queue excludes additional transport fields and rejects duplicate IDs or mixed statuses', async () => {
     const { api, state } = client();
     state.data = [{ ...summary(), evidence: 'private', reporter_id: id(8) }];
-    assert.deepEqual(plain(await api.listModerationReports(id(1), 'new')), [summary()]);
+    assert.deepEqual(plain(await api.listModerationReports(id(1), 'unresolved')), [summary()]);
     for (const data of [[summary(), summary()], [{ ...summary(), triage_status: 'dismissed' }], {}, Array(21).fill(summary())]) {
-      state.data = data; await assert.rejects(api.listModerationReports(id(1), 'new'));
+      state.data = data; await assert.rejects(api.listModerationReports(id(1), 'unresolved'));
     }
+  });
+  await test('legacy report states group into exactly two filters without losing rows', async () => {
+    const { api, state } = client();
+    assert.deepEqual(plain(api.REPORT_FILTERS), ['unresolved', 'resolved']);
+    state.data = ['new', 'reviewing', 'escalated'].map((triage_status, index) => ({ ...summary(), report_id:id(10+index), triage_status }));
+    assert.deepEqual(plain(await api.listModerationReports(id(1), 'unresolved')), state.data);
+    await assert.rejects(api.listModerationReports(id(1), 'resolved'), code('CC_MOD_RESPONSE'));
+    state.data = [{ ...summary(), triage_status:'dismissed' }];
+    assert.deepEqual(plain(await api.listModerationReports(id(1), 'resolved')), state.data);
+    await assert.rejects(api.listModerationReports(id(1), 'escalated'), code('CC_MOD_INPUT'));
+    assert.equal(api.reportStatusLabel('dismissed'), 'Resolved');
+    assert.equal(api.reportStatusLabel('reviewing'), 'Unresolved');
   });
   await test('all four evidence types whitelist only scalar snapshot fields', async () => {
     const { api, state } = client();

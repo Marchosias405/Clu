@@ -186,6 +186,23 @@ async function test(name, action) { await action(); checks++; console.log('PASS 
       await assert.rejects(() => api.loadNotificationPage(A), codeIs('INVALID_RESPONSE'));
     }
   });
+  await test('old appeal notices use simple labels without editing the original reason', async () => {
+    const { api, state } = client();
+    for (const [outcome, title] of [['upheld','Appeal declined'],['overturned','Appeal accepted']]) {
+      state.response = [row({ event_type:'appeal_decided', navigation_key:'account_notice', actor_id:null, request_id:null,
+        offer_id:null, conversation_id:null, message_id:null, title:'Appeal decided: decision ' + outcome,
+        body:'The original decision was ' + outcome + '. Open your profile.' })];
+      const notice = (await api.loadNotificationPage(A)).items[0];
+      assert.equal(notice.title, title);
+      assert.doesNotMatch(notice.body, /upheld|overturned/);
+    }
+    state.response = [row({ event_type:'account_warning', navigation_key:'account_notice', actor_id:null, request_id:null,
+      offer_id:null, conversation_id:null, message_id:null, title:'Warning overturned',
+      body:'This warning was overturned on appeal. It no longer counts.\n\nOriginal reason: spam' })];
+    const notice = (await api.loadNotificationPage(A)).items[0];
+    assert.equal(notice.title, 'Warning removed');
+    assert.equal(notice.body, 'This warning was removed. It no longer counts.\n\nOriginal reason: spam');
+  });
   await test('appeal result routes to own decisions and rejects private pointers or oversized text', async () => {
     const { api, state } = client();
     const notice = row({ event_type: 'appeal_decided', navigation_key: 'account_notice', actor_id: null,

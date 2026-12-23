@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { sfuAccessSeconds, signInChallenge, verificationMessage, verifyTotp, type Authenticator, type Setup } from '../lib/mfa';
 import { supabase } from '../lib/supabase';
 import AuthenticatorCode from './AuthenticatorCode';
-import MfaRecovery, { signInHint } from './MfaRecovery';
+import MfaRecovery, { SfuRecovery, signInHint } from './MfaRecovery';
 import { LoadingState } from './LoadingState';
 import { ModerationButton, moderationStyles as styles } from './ModerationShell';
 
@@ -39,7 +39,7 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
   const draft = useState<Setup | null>(null);
   const [attempt, retry] = useState(0);
   const [selected, select] = useState('');
-  const [recovering, recover] = useState(false);
+  const [recovery, setRecovery] = useState<'sfu' | 'help' | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,7 +56,7 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
         if (!active) return;
         const expiresAt = started + seconds * 1000;
         if (seconds && expiresAt > Date.now()) {
-          recover(false);
+          setRecovery(null);
           setState({ expiresAt });
           return;
         }
@@ -106,6 +106,17 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
       <SetupDraft.Provider value={draft}>{children}</SetupDraft.Provider>
     </TemporaryAccess.Provider>;
   }
+  function changeMethod(method: typeof recovery) {
+    setCode(''); setError(''); setRecovery(method);
+    if (!method) {
+      setState('checking');
+      retry(value => value + 1);
+    }
+  }
+
+  // The server checks the verified mailbox, linked identities and staff roles.
+  // Don't suggest a second step we already know uses the sign-in mailbox.
+  const usesSfuLogin = /[@.]sfu\.ca$/i.test(session?.user.email?.trim() ?? '');
   const hint = signInHint(session?.user.email);
   const label = Array.isArray(state) && state.length === 1 ? state[0].friendly_name : undefined;
   return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -119,10 +130,10 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
             <Text accessibilityRole="header" style={styles.heading}>Can’t check your sign-in</Text>
             <Text style={styles.body}>Check your connection and try again. If this continues, contact support@joinclu.app.</Text>
             <ModerationButton title="Retry" primary disabled={busy} onPress={() => { setState('checking'); retry(value => value + 1); }} />
-          </> : recovering ? <>
-            <MfaRecovery accountId={accountId} cancel={() => {
-              recover(false); setState('checking'); retry(value => value + 1);
-            }} />
+          </> : recovery === 'sfu' && !usesSfuLogin ? <>
+            <SfuRecovery accountId={accountId} back={() => changeMethod(null)} help={() => changeMethod('help')} />
+          </> : recovery ? <>
+            <MfaRecovery accountId={accountId} cancel={() => changeMethod(null)} />
           </> : <>
             <Text accessibilityRole="header" style={styles.heading}>Two-step verification</Text>
             {!!hint && <Text style={styles.subheading}>Signing in as {hint}</Text>}
@@ -131,12 +142,16 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
               : <Text style={styles.body}>Use the six-digit code from the Clu entry for your sign-in email. Your SFU verification email may be different.</Text>}
             <AuthenticatorCode code={code} onChange={setCode} factors={state} factorId={selected} onSelect={id => { select(id); setError(''); }}
               busy={busy} submit={() => void submit()} label="Verify and sign in" />
-            <ModerationButton title="Can’t use your authenticator?" disabled={busy}
-              onPress={() => { setCode(''); setError(''); recover(true); }} />
-            <Text style={styles.small}>You can also restore your saved setup key in your authenticator. Never share your key or codes.</Text>
+            {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+            <Text style={styles.subheading}>Can’t use your authenticator?</Text>
+            {usesSfuLogin ? <Text style={styles.small}>You already use SFU email to sign in. Use a backup authenticator or ask support for help.</Text> : <>
+              <ModerationButton title="Use my verified SFU email" disabled={busy} onPress={() => changeMethod('sfu')} />
+              <Text style={styles.small}>Get a one-time code even if you’re signed out on every device.</Text>
+            </>}
+            <ModerationButton title="Other recovery options" disabled={busy} onPress={() => changeMethod('help')} />
           </>}
-          {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-          {(!recovering || state === 'failed') && <ModerationButton title="Sign out" disabled={busy} onPress={() => void submit(true)} />}
+          {state === 'failed' && !!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+          {(!recovery || state === 'failed') && <ModerationButton title="Sign out" disabled={busy} onPress={() => void submit(true)} />}
         </>}
       </View>
     </ScrollView>

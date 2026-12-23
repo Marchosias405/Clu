@@ -97,22 +97,23 @@ async function main() {
     await fits(page,page.getByRole('button',{name:'View original report and evidence',exact:true}));
     await page.setViewportSize({width:1280,height:820});
     const explanationBox=await page.getByText(explanation,{exact:true}).boundingBox();
-    const editorBox=await page.getByRole('textbox',{name:'Appeal decision reason',exact:true}).boundingBox();
+    const editorBox=await page.getByRole('textbox',{name:'Note to the student',exact:true}).boundingBox();
     assert.ok(editorBox.x >= explanationBox.x + explanationBox.width, 'Evidence sits beside the desktop decision form');
-    await page.getByRole('textbox',{name:'Appeal decision reason',exact:true}).fill('The original warning remains appropriate after considering your explanation.');
-    await page.getByRole('button',{name:'Review decision',exact:true}).click();
+    await page.getByRole('textbox',{name:'Note to the student',exact:true}).fill('Spam');
+    await page.getByRole('button',{name:'Keep warning',exact:true}).click();
+    await page.getByText(/kept the original decision\.\s+Spam/).waitFor();
     await page.getByRole('button',{name:'Confirm appeal decision',exact:true}).click();
     await page.getByText('Appeal decision recorded.',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Refresh result',exact:true}).click();
-    await page.getByText('Original decision upheld',{exact:true}).waitFor();
+    await page.getByText('Appeal declined',{exact:true}).waitFor();
     await page.setViewportSize({width:320,height:760});
     // A visible appeal page updates without requiring a manual refresh.
-    await studentPage.getByText('Original decision upheld',{exact:true}).waitFor({timeout:40000});
+    await card.getByText('Appeal declined',{exact:true}).waitFor({timeout:40000});
     await studentPage.getByText('Current formal warnings: 1',{exact:true}).waitFor();
     await openRoute(studentPage, origin+'/notifications');
-    await studentPage.getByRole('button',{name:/Appeal decided: decision upheld/}).click();
+    await studentPage.getByRole('button',{name:/Appeal declined/}).click();
     await studentPage.getByText('Current formal warnings: 1',{exact:true}).waitFor();
-    await studentPage.getByText('Original decision upheld',{exact:true}).waitFor();
+    await card.getByText('Appeal declined',{exact:true}).waitFor();
     assert.equal(sql(`select count(*) from public.notifications where recipient_id='${target.id}' and event_type='appeal_decided' and read_at is not null`),'1');
     pass('upheld appeal refreshes automatically, leaves count unchanged and opens from its own read-tracked bell notice');
     const second=await issue(1);await issue(2);
@@ -138,9 +139,8 @@ async function main() {
     const secondAppeal=sql(`select id from safety_private.appeals where action_id='${second.action_id}'`);
     await page.getByRole('button',{name:'Back to appeals',exact:true}).click();
     await page.getByRole('button',{name:'Review appeal '+secondAppeal.slice(0,8),exact:true}).click();
-    await page.getByRole('button',{name:'Overturn',exact:true}).click();
-    await page.getByRole('textbox',{name:'Appeal decision reason',exact:true}).fill('The evidence does not support this warning; the decision is overturned.');
-    await page.getByRole('button',{name:'Review decision',exact:true}).click();
+    await page.getByRole('button',{name:'Lower warning count',exact:true}).click();
+    await page.getByText('We removed this warning from your count.',{exact:true}).waitFor();
     await fits(page,page.getByRole('button',{name:'Confirm appeal decision',exact:true}));
     const resolveEndpoint='**/rest/v1/rpc/resolve_moderation_appeal';
     await page.route(resolveEndpoint,lose);await page.getByRole('button',{name:'Confirm appeal decision',exact:true}).click();
@@ -148,11 +148,12 @@ async function main() {
     await page.unroute(resolveEndpoint,lose);await page.getByRole('button',{name:'Retry saved attempt',exact:true}).click();
     await page.getByText('Appeal decision recorded.',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Refresh result',exact:true}).click();
-    await page.getByText('Original decision overturned',{exact:true}).waitFor();
+    await page.getByText('Appeal accepted',{exact:true}).waitFor();
     assert.equal(sql(`select count(*) from safety_private.appeal_decisions where appeal_id='${secondAppeal}'`),'1');
     await page.screenshot({path:'.expo/appeals-admin-check.png'});
     await studentPage.getByRole('button',{name:'Refresh decisions',exact:true}).click();
-    await studentPage.getByText('Original decision overturned',{exact:true}).waitFor();
+    await card.getByText('Appeal accepted',{exact:true}).waitFor();
+    await card.getByText('Warning removed',{exact:true}).waitFor();
     await studentPage.getByText('Current formal warnings: 2',{exact:true}).waitFor();
     await studentPage.getByRole('button',{name:'Back',exact:true}).click();
     // Leaving the suspension overlay restores the original profile/appeals route.
@@ -161,7 +162,7 @@ async function main() {
     await studentPage.getByText('Hi, Target Fixture',{exact:true}).waitFor();
     assert.equal((await rpc(target,'get_my_account_standing')).warning_count,2);
     await openRoute(studentPage, origin+'/notifications');
-    await studentPage.getByRole('button',{name:/Appeal decided: decision overturned/}).click();
+    await studentPage.getByRole('button',{name:/Appeal accepted/}).click();
     await studentPage.getByText('Current formal warnings: 2',{exact:true}).waitFor();
     await studentPage.screenshot({path:'.expo/appeal-notices-student-check.png',fullPage:true});
     assert.equal(sql(`select count(*) from public.notifications where recipient_id='${target.id}' and event_type='appeal_decided'`),'2');

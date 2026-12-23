@@ -153,8 +153,8 @@ select is((public.get_course_review_summary('APPEAL 991')->'my_reviews'->0->>'co
 select throws_ok($$select public.get_my_moderation_actions(now(),null)$$,'22023',null,'Partial pagination cursor rejected');
 reset role;
 select is((select count(*)::int from public.notifications where recipient_id=pg_temp.uid(2) and event_type='appeal_decided'),6,'Every appeal outcome has exactly one private notice, including exact retries');
-select is((select count(*)::int from public.notifications where recipient_id=pg_temp.uid(2) and title='Appeal decided: decision upheld'),1,'Upheld decision creates its own notice');
-select is((select count(*)::int from public.notifications where recipient_id=pg_temp.uid(2) and title='Appeal decided: decision overturned'),5,'Warning, suspension and review reversals all notify');
+select is((select count(*)::int from public.notifications where recipient_id=pg_temp.uid(2) and title='Appeal declined'),1,'Upheld decision creates its own notice');
+select is((select count(*)::int from public.notifications where recipient_id=pg_temp.uid(2) and title='Appeal accepted'),5,'Warning, suspension and review reversals all notify');
 select ok((select bool_and(n.actor_id is null and n.request_id is null and n.offer_id is null and n.conversation_id is null and n.message_id is null and n.navigation_key='account_notice') from public.notifications n where recipient_id=pg_temp.uid(2) and event_type='appeal_decided'),'Appeal notices contain no private staff or report pointers');
 select ok((select bool_and(n.created_at=d.created_at and n.read_at is null) from public.notifications n join safety_private.appeal_decisions d on n.source_event_key='moderation-appeal:'||d.id::text where n.recipient_id=pg_temp.uid(2)),'Decision timestamp preserved and new notices unread');
 select notifications_private.copy_appeal_decision(d) from safety_private.appeal_decisions d where d.appeal_id in(select id from safety_private.appeals where appellant_id=pg_temp.uid(2));
@@ -193,7 +193,7 @@ select throws_ok($$select public.mark_all_my_notifications_read_v3()$$,'42501',n
 reset role;
 select is((select count(*)::int from safety_private.appeal_views where admin_id in(pg_temp.uid(4),pg_temp.uid(5))),1,'Private detail reads audited');
 select is((select count(*)::int from safety_private.appeal_decisions where admin_id in(pg_temp.uid(4),pg_temp.uid(5))),6,'Each finalized appeal has exactly one audit decision');
-select is((select count(*)::int from public.notifications where recipient_id=pg_temp.uid(2) and title='Warning overturned'),2,'Overturned warnings update their existing bell notices');
+select is((select count(*)::int from public.notifications where recipient_id=pg_temp.uid(2) and title='Warning removed'),2,'Overturned warnings update their existing bell notices');
 update safety_private.enforcement_actions set actor_id=null where id=pg_temp.aid('w1');
 set local role authenticated;
 select pg_temp.login(5);
