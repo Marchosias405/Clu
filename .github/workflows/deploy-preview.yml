@@ -171,4 +171,5 @@ jobs:
           APK_SHA: ${{ steps.source.outputs.sha }}
         run: |
           eas env:exec preview 'node scripts/release/preview.cjs smoke' --non-interactive
+          TESTED_SHA="$APK_SHA" node scripts/release/preview-apk.cjs verify "$RUNNER_TEMP/apk-receipt/build.json"
           printf 'Preview deployed at `%s`. [Install the Android APK](%s) built from `%s`.\n' "$TESTED_SHA" "$APK_PAGE" "$APK_SHA" >> "$GITHUB_STEP_SUMMARY"
