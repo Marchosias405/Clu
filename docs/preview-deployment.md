@@ -2,9 +2,39 @@
 
 Before changing recovery emails or the Expo Hosting `account` alias, follow the [password recovery rollout and rollback guide](password-recovery-rollout.md). Publish and verify the code-entry page first.
 
-For the authenticator rollout, follow the [Auth release order](account-security.md#server-and-client-rollout). Confirm new TOTP enrollment is disabled on Preview and verification stays enabled for existing factors. Keep enrollment closed until enforcement, the three follow-up migrations, SFU worker, recovery and both clients have passed their checks. A successful workflow alone does not open enrollment.
+For the initial authenticator rollout, follow the [Auth release order](account-security.md#server-and-client-rollout). Confirm new TOTP enrollment is disabled on Preview and verification stays enabled for existing factors. Keep enrollment closed until enforcement, the three follow-up migrations, SFU worker, recovery and both clients have passed their checks. A successful workflow alone does not open enrollment.
 
-GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the four Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
+GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the five Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
+
+## Android updates
+
+Clu uses [Expo's remote Android version counter](https://docs.expo.dev/build-reference/app-versions/). The local Pixel 7 APK reserved code **27**. Android Preview increments that counter for each new build, so the next cloud build should use **28 or higher**. Production shares the same Android package and counter. The displayed version can stay at 1.0.0.
+
+- Check the counter with `eas build:version:get --platform android --profile preview`. A new submission requires the counter to be at least the highest recorded Android code for this package and to have room for one increment. A reset from 29 to 27 would stop submission before it spends a build.
+- The [APK checks](../scripts/release/preview-apk.cjs) use the local minimum and the full EAS history of finished builds for this package. Every valid code counts, including expired downloads and builds outside Preview. A different build must beat that maximum. A retry can reuse the exact same build ID at the highest code. The workflow checks eligibility before deploying and again after smoke tests, immediately before publishing the link.
+- Keep EAS history intact. Retain at least one finished build with a valid version code and the record for the highest distributed code. For another local APK, wait for cloud builds to finish, reserve a higher code using `eas build:version:set --platform android --profile preview` and raise `lastLocalVersionCode` and its tests before distribution.
+- Keep the package and signing key unchanged. Test by installing over the previous APK and confirming that Android offers **Update** and retains app data. If Android rejects the update, compare the version codes and signing certificates before retrying.
+
+### Before starting a release
+
+1. Coordinate all Android builds for `com.marchosias405.campusclutch`. Let earlier builds finish. Pause other submissions, including Production, local builds and manual EAS jobs, until the Preview run finishes and the install link is checked. GitHub serializes only this workflow. The Expo counter check cannot reserve a code against another writer.
+2. From the repository root in Bash with EAS CLI signed in, run `node scripts/release/preview-apk.cjs check-versions`. This reads all pages of finished Android builds and checks the counter without submitting a build. Compare the reported floor with the highest code distributed to testers. If the floor is lower or the command fails, pause the release.
+
+### Recover missing Android version history
+
+- **Empty history.** Check the Expo account, project, package filter and service availability. Restore access to the finished builds.
+- **Finished builds but no valid version code.** Set `BUILD_ID` to the UUID of the last distributed build and run `eas build:view "$BUILD_ID" --json`. Check that `appBuildVersion` is a positive integer no greater than 2,100,000,000. Restore the record for the highest distributed code in the finished build list. Retrying with unchanged, unusable records will block both new submissions and receipt verification.
+- **The original records cannot be restored.** Reconcile the highest distributed code using the signed APKs and release records. The local minimum and Expo counter alone cannot establish what testers installed. If the highest code is unknown, keep releases paused. Otherwise, check the build allowance and establish a separately reviewed, correctly signed EAS build above that code before enabling automation.
+
+Rerun `check-versions` after recovery. Confirm the reported floor covers the highest distributed version and the counter meets that floor. A replacement must still exceed the previous code even if its download expired during the history check.
+
+### If the backend deployed but the install link was withheld
+
+The final check runs after the database, Edge Functions and smoke tests. A competing build at the same or a higher code can invalidate the selected APK. Keep the previous link, check that existing clients still work and inspect the failed step. Completed migrations remain applied. Do not undo migrations or lower the Android counter to recover a link.
+
+- For a transient smoke or Expo read error, fix the cause and retry while the tested revision is still current.
+- For a superseded APK in a normal run, confirm the counter and build allowance before retrying on current `main`. The workflow can submit a replacement.
+- For a superseded APK in a [receipt-only run](#reuse-an-already-signed-apk), rerunning selects the same build. Start a new eligible release with the tracked receipt unchanged, or use a qualifying build for the new parent commit. If `main` has moved, use the new tested revision.
 
 ## Browser deletion status
 
@@ -125,12 +155,27 @@ If the approved SQL already committed outside the CLI, prepare the workdir in st
 
 Row-level `UPDATE` and `DELETE`, object storage API file deletion and project deletion need their own review. A sufficiently privileged administrator can deliberately alter the safeguards. Supabase also exempts certain platform maintenance roles from user event triggers. [PostgreSQL event triggers on Supabase](https://supabase.com/blog/event-triggers-wo-superuser)
 
-To verify CD with an already signed APK, update `.github/preview-apk.json` in a pull request with the EAS build ID and its full source SHA. The APK must come from the immediately preceding `main` commit. The release may change only that receipt, the Preview workflow and this guide. GitHub checks the source and Expo build metadata, skips build submission and publishes the same install link. A failed verification stops the run. Later commits that leave the receipt untouched follow the regular build process.
+## Reuse an already signed APK
+
+1. Fetch the latest `origin/main`. Prepare `.github/preview-apk.json` with the following fields. Replace `sha` with the full 40-character SHA of `origin/main`, which must be the immediate parent of the release on `main`. Replace `id` with the EAS build UUID for that commit.
+
+   ```json
+   {"sha": "<40-character parent SHA>", "id": "<EAS build UUID>"}
+   ```
+
+2. **Before committing**, run the following in Bash with EAS CLI signed in. This only reads build metadata.
+
+   ```bash
+   TESTED_SHA="$(git rev-parse origin/main)" node scripts/release/preview-apk.cjs verify .github/preview-apk.json
+   ```
+
+3. Continue only if verification succeeds. The unexpired internal Preview APK must match the project, package, source and CI message. Its `appBuildVersion` must be **28 or higher** and exceed every other finished build's valid code for this package. For example, after v29, a v28 receipt fails even if its link works.
+4. The pull request may change only the receipt, the Preview workflow and this guide. GitHub checks the build again and skips submission. If the receipt fails, choose an eligible APK of the required commit or leave the tracked receipt unchanged and use a normal release. Re-running a receipt-only release never creates a replacement.
 
 ## What gets released
 
 - Preview is pinned to `udbijakeasbvoycjyghe`. A dry run checks the migration history in an isolated work directory before requesting an APK. The deployment skips seed data and role imports. Ten historical retention and signup-policy migrations have separate rollout checkpoints. Their exact filenames are listed in [preview.cjs](../scripts/release/preview.cjs). Review the rollout and dry run before changing that list.
-- Functions are `account-deletion`, `android-push`, `email-verified` and `sfu-verification`, using the JWT settings in `supabase/config.toml`. Existing schedules, dashboard Auth configuration, worker secrets and the separately hosted password-reset page have their own rollout procedures.
-- If the run fails partway through, fix the cause and rerun the failed jobs while that commit is still current. Migration history preserves completed migrations. The APK step resumes the build ID saved by this workflow run. A missing receipt or an expired, failed, or canceled build requires a new submission. Functions can be deployed again. The install link is published in the run summary after the checks pass.
+- Functions are `account-deletion`, `android-push`, `email-verified`, `sfu-verification` and `mfa-recovery`, using the JWT settings in `supabase/config.toml`. Existing schedules, dashboard Auth configuration, worker secrets and the separately hosted password-reset page have their own rollout procedures.
+- If a normal release fails partway through, fix the cause and rerun the failed jobs while that commit is still current. Migration history preserves completed migrations. The APK step resumes a pending or eligible build. A missing receipt or an expired, failed, canceled or version-rejected build requires a new submission and uses another build allowance. Check the remote counter and build allowance first. A mismatched identity stops the run. Functions can be deployed again. The install link is published in the run summary after the checks pass.
 
 Run the offline release checks with `node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs`. For the provider setup, see [Expo builds on CI](https://docs.expo.dev/build/building-on-ci/) and [Supabase deployment environments](https://supabase.com/docs/guides/deployment/managing-environments).
