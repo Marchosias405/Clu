@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { useId, useRef, useState } from 'react';
+import { Platform, Text, TextInput, View } from 'react-native';
 import { beginSetup, emailRecovery, recoverWithSfu, setupErrorMessage, sfuRecoveryAddress, type Setup } from '../lib/mfa';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -93,7 +93,9 @@ export function SfuRecovery({ accountId, back, help }: { accountId: string; back
   const running = useRef(false);
 
   const [granted, setGranted] = useState(false);
+  const emailErrorId = useId();
   const validEmail = Boolean(sfuRecoveryAddress(email));
+  const showEmailError = !!email && !validEmail;
   const validCode = /^[A-F0-9]{12}$/.test(code);
 
   async function run(verify: boolean) {
@@ -123,11 +125,12 @@ export function SfuRecovery({ accountId, back, help }: { accountId: string; back
     <Text style={styles.body}>Enter the SFU email you verified on this Clu account. You don’t need another signed-in device.</Text>
     <Text style={styles.value}>Verified SFU email</Text>
     <TextInput accessibilityLabel="Verified SFU email" value={email} editable={!busy}
+      {...(Platform.OS === 'web' && showEmailError && { 'aria-invalid': true, 'aria-describedby': emailErrorId })}
       keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="student@sfu.ca"
       autoComplete="off" returnKeyType="done" onSubmitEditing={() => { if (!sent) void run(false); }}
       placeholderTextColor="#88797B" style={styles.input}
       onChangeText={value => { setEmail(value); setSent(false); setCode(''); setError(''); }} />
-    {!!email && !validEmail && <Text style={styles.small}>Enter your @sfu.ca address without a plus tag.</Text>}
+    {showEmailError && <Text id={emailErrorId} accessibilityLiveRegion="polite" style={styles.small}>Enter your @sfu.ca address without a plus tag.</Text>}
     {sent && <>
       <Text accessibilityLiveRegion="polite" style={styles.body}>If this address matches, check your SFU inbox and Spam for “Your one-time Clu sign-in code”. Enter the newest code here within 10 minutes.</Text>
       <Text style={styles.value}>SFU recovery code</Text>

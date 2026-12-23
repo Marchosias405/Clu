@@ -123,7 +123,8 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
                 {target !== 'student' && <Text style={styles.small}>Removing content needs at least 10 characters.</Text>}
               </>}
             </View>
-            {context.student && (context.warningCount > 0 || (context.suspendedUntil && Date.parse(context.suspendedUntil) > Date.now()))
+            {/* The server filters expired suspensions. Local time must not hide an active correction. */}
+            {context.student && (context.warningCount > 0 || context.suspendedUntil !== null)
               ? corrections(context.label) : null}
           </ModerationRegion>
         </>}

@@ -116,7 +116,7 @@ async function main() {
     await card.getByText('Appeal declined',{exact:true}).waitFor();
     assert.equal(sql(`select count(*) from public.notifications where recipient_id='${target.id}' and event_type='appeal_decided' and read_at is not null`),'1');
     pass('upheld appeal refreshes automatically, leaves count unchanged and opens from its own read-tracked bell notice');
-    const second=await issue(1);await issue(2);
+    const second=await issue(1),third=await issue(2);
     await reloadSignedIn(studentPage, target.credentials);await studentPage.getByText('Account temporarily suspended',{exact:true}).waitFor();
     await studentPage.getByRole('button',{name:'Account decisions & appeals',exact:true}).click();
     await studentPage.getByText('Current formal warnings: 3',{exact:true}).waitFor();
@@ -164,6 +164,8 @@ async function main() {
     await openRoute(studentPage, origin+'/notifications');
     await studentPage.getByRole('button',{name:/Appeal accepted/}).click();
     await studentPage.getByText('Current formal warnings: 2',{exact:true}).waitFor();
+    await studentPage.getByTestId('account-action-'+third.action_id)
+      .getByText(/The seven-day suspension from this third warning has ended/).waitFor();
     await studentPage.screenshot({path:'.expo/appeal-notices-student-check.png',fullPage:true});
     assert.equal(sql(`select count(*) from public.notifications where recipient_id='${target.id}' and event_type='appeal_decided'`),'2');
     // A failed status refresh must never manufacture a zero warning count.

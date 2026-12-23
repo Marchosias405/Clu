@@ -47,6 +47,12 @@ async function test(name,fn){await fn();checks++;console.log('PASS '+name);}
     response={id:id(8),outcome:'overturned',effect:'Applied'};await assert.rejects(api.sendAppealAttempt(id(1),{...attempt,kind:'resolve'}));
     response={id:id(8),outcome:'upheld',effect:'Unchanged',private_subject:id(9)};assert.equal(await api.sendAppealAttempt(id(1),{...attempt,kind:'resolve'}),id(8));
   });
+  await test('student history distinguishes the end of one automatic suspension and accepts older servers',async()=>{
+    const warning={id:id(2),created_at:'2026-11-12T00:00:00Z',kind:'warn',reason:'X',revoked_at:null,automatic_suspension:true,appeal:null};
+    response=[warning,{...warning,id:id(3),suspension_ended:true},{...warning,id:id(4),suspension_ended:false}];
+    assert.deepEqual(plain(await api.listOwnActions(id(1))).map(row=>row.suspension_ended),[false,true,false]);
+    response=[{...warning,suspension_ended:'false'}];await assert.rejects(api.listOwnActions(id(1)));
+  });
   await test('student and admin projections exclude private identities and reject malformed pages',async()=>{
     const stamp='2026-11-12T00:00:00Z';response=[{id:id(2),created_at:stamp,kind:'warn',reason:'Reason',revoked_at:null,automatic_suspension:false,
       reporter_id:id(9),appeal:{id:id(8),explanation:'Explanation',status:'upheld',created_at:stamp,decision_reason:'Decision',effect:'Unchanged',admin_id:id(9)}}];

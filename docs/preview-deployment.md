@@ -6,6 +6,8 @@ Preview already supports optional authenticator enrollment. For the first rollou
 
 GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the five Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
 
+Before rolling back the web pilot or an Android release, [reconcile saved admin actions](admin-profile-reviews.md#before-rolling-back-an-admin-client). Older clients cannot retry a saved warning or suspension with a 1–9 character note. Keep the original admin session and a compatible client available for recovery.
+
 ## Android updates
 
 Clu uses [Expo's remote Android version counter](https://docs.expo.dev/build-reference/app-versions/). The local Pixel 7 APK reserved code **30**. Android Preview increments that counter for each new build, so the next cloud build should use **31 or higher**. Production shares the same Android package and counter. The displayed version can stay at 1.0.0.

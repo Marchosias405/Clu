@@ -3,10 +3,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const text=n=>n==null||typeof n==='boolean'?'':typeof n!=='object'?String(n):Array.isArray(n)?n.map(text).join(''):text(n.props?.children);
 const nodes=n=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(nodes):[n,...nodes(n.props?.children)];
 const stamp='2026-11-14T12:00:00Z';
-function harness({pending=null, unavailable=false, target='request', warningCount=0}={}) {
+function harness({pending=null, unavailable=false, target='request', warningCount=0, suspendedUntil=null}={}) {
  const slots=[],effects=[],cleanups=[];let cursor=0,tree,listener,invalidations=0;const calls=[];
  const state={ready:false,busy:false,pending,receipt:null,conflict:false,accessLost:false,error:''};
- const context={label:'Fixture target',updatedAt:stamp,warningCount,suspendedUntil:null,evidence:[{label:'Description',value:'Please check this content.'}]};
+ const context={label:'Fixture target',updatedAt:stamp,warningCount,suspendedUntil,evidence:[{label:'Description',value:'Please check this content.'}]};
  if(target==='student')context.student={avatarPath:'target/photo.jpg',isDiscoverable:false,isSfuVerified:true};
  const React={createElement:(type,props,...children)=>({type,props:{...props,children}}),
   useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v;}];},
@@ -42,6 +42,11 @@ function harness({pending=null, unavailable=false, target='request', warningCoun
  h=harness({target:'course_review'});await h.settle();assert.equal(h.button('Remove request'),undefined);h.fill('Misleading review must be revised.');h.press('Hide course review');assert.match(h.text(),/student can publish a revised review/);
  assert.equal(h.nodes().find(n=>n.type==='Keyboard').props.behavior,'height');assert.equal(h.nodes().find(n=>n.type==='Scroll').props.keyboardShouldPersistTaps,'handled');h.close();
  console.log('PASS review actions preserve revision option and keyboard-friendly layout');
+ h=harness({target:'student'});await h.settle();
+ assert.ok(!h.nodes().some(n=>n.type==='Corrections'));h.close();
+ h=harness({target:'student',suspendedUntil:new Date(Date.now()-1000).toISOString()});await h.settle();
+ assert.equal(h.nodes().find(n=>n.type==='Corrections')?.props.studentId,'target');h.close();
+ console.log('PASS a fast device clock still lets the server check suspension corrections');
  h=harness({target:'student',warningCount:2});await h.settle();assert.equal(h.button('Hide course review'),undefined);
  assert.match(h.text(),/Hidden profile/);assert.match(h.text(),/SFU verified/);
  assert.equal(h.nodes().find(n=>n.type==='Photo').props.path,'target/photo.jpg');
@@ -62,5 +67,5 @@ function harness({pending=null, unavailable=false, target='request', warningCoun
  console.log('PASS unavailable context prevents new actions');
  h=harness();await h.settle();h.update({accessLost:true});assert.equal(h.invalidations(),1);h.close();
  console.log('PASS access loss invalidates admin gate');
- console.log('Direct moderation screen: 6 checks passed');
+ console.log('Direct moderation screen: 7 checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

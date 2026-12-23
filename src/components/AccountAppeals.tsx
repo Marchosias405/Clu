@@ -64,7 +64,9 @@ export default function AccountAppeals({ userId, onClose, active = true }: { use
       {row.revoked_at && <Text style={styles.body}>{removedActionLabel(row.kind)}</Text>}
       <Text style={styles.small}>{new Date(row.created_at).toLocaleString()}</Text>
       <Text style={styles.value}>{row.reason}</Text>
-      {row.automatic_suspension && <Text style={styles.body}>This was the third warning in its cycle.</Text>}
+      {row.automatic_suspension && <Text style={styles.body}>{row.suspension_ended
+        ? 'The seven-day suspension from this third warning has ended. Other suspensions may still apply.'
+        : 'This was the third warning in its cycle.'}</Text>}
       {row.appeal && row.revoked_at && row.appeal.status !== 'overturned' ? <DetailsDisclosure title="Earlier appeal">
         <Text style={styles.value}>{row.appeal.explanation}</Text>
         {!!row.appeal.decision_reason && <Text style={styles.body}>{row.appeal.decision_reason}</Text>}

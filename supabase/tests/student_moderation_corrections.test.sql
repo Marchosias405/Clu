@@ -117,6 +117,10 @@ select pg_temp.login(4);
 insert into ids values ('a1',pg_temp.issue(6,511,'warn',0)),('a2',pg_temp.issue(6,512,'warn',1)),
   ('a3',pg_temp.issue(6,513,'warn',2)),('separate',pg_temp.issue(6,514,'suspend_7_days'));
 select is(pg_temp.item(6,'a3')->>'can_lift','true','A third warning can have its suspension lifted');
+select pg_temp.login(6);
+select is((select x->>'suspension_ended' from jsonb_array_elements(public.get_my_moderation_actions()) x
+  where x->>'id'=pg_temp.ref('a3')::text),'false','A current automatic suspension is not presented as ended');
+select pg_temp.login(4);
 select is(jsonb_array_length(public.list_student_corrections(pg_temp.uid(6),
   (pg_temp.item(6,'a2')->>'created_at')::timestamptz,pg_temp.ref('a2'))),1,'Paging past the second warning returns only the first warning');
 select is(pg_temp.correct(6,'a1','remove_warning'),true,'An earlier warning can be removed without an appeal');
@@ -124,6 +128,21 @@ select is(pg_temp.item(6,'a3')->>'can_lift','false','The third warning no longer
 select pg_temp.login(6);
 select is(public.get_my_account_standing()->>'warning_count','2','Only the chosen warning is removed');
 select is(public.get_my_account_standing()->>'suspended','true','The separate seven-day suspension remains');
+select is((select x->>'suspension_ended' from jsonb_array_elements(public.get_my_moderation_actions()) x
+  where x->>'id'=pg_temp.ref('a3')::text),'true','History identifies the ended automatic suspension despite an overlapping suspension');
+reset role;
+select is((select count(*) from public.notifications where recipient_id=pg_temp.uid(6)
+  and source_event_key='moderation-warning:'||pg_temp.ref('a1')::text and title='Warning removed'
+  and body like '%suspension%ended%Other suspensions%' and read_at is null),1::bigint,
+  'The correction explicitly tells the student which suspension ended without promising access');
+select is((select count(*) from public.notifications where recipient_id=pg_temp.uid(6)
+  and source_event_key='moderation-warning:'||pg_temp.ref('a3')::text and title='Suspension removed'
+  and body like '%warning still counts%spam'),1::bigint,
+  'The original third warning notice keeps its note and explains the suspension ended');
+select is((select title from public.notifications where recipient_id=pg_temp.uid(6)
+  and source_event_key='moderation-warning:'||pg_temp.ref('a2')::text),'Formal warning',
+  'The unaffected warning notice is unchanged');
+set local role authenticated;
 select pg_temp.login(4);
 select is(pg_temp.correct(6,'separate','remove_suspension'),true,'Remove the last independent suspension');
 select pg_temp.login(6);
@@ -139,6 +158,8 @@ select is(pg_temp.correct(7,'b3','remove_suspension'),true,'Automatic suspension
 select is(pg_temp.item(7,'b3')->>'can_lift','false','The warning remains but its suspension cannot be lifted twice');
 select pg_temp.login(7);
 select is(public.get_my_account_standing()->>'warning_count','4','Lifting a suspension does not remove a warning');
+select is((select x->>'suspension_ended' from jsonb_array_elements(public.get_my_moderation_actions()) x
+  where x->>'id'=pg_temp.ref('b3')::text),'true','History shows when the suspension alone has been lifted');
 select is(public.get_my_account_standing()->>'suspended','false','The student can immediately use the app');
 insert into ids values ('appeal-b4',pg_temp.appeal('b4',604));
 select pg_temp.login(5);

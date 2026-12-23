@@ -37,6 +37,8 @@ The signing certificate matches v27 and v29. An Android 15 Pixel 7 emulator upda
 
 **Preview rollout.** The [break roster](supabase/migrations/20261223064000_break_classmates.sql), [backup and support](supabase/migrations/20261223074500_mfa_recovery.sql), [temporary SFU access](supabase/migrations/20261223081000_sfu_recovery.sql), [recovery timer and suspension check](supabase/migrations/20261223083000_sfu_recovery_standing.sql) and [three admin updates](docs/admin-profile-reviews.md#preview-rollout) are on Preview. The [ten deferred migrations](scripts/release/preview.cjs) remain separate. The regular SFU verification email check passed. Delivery of the **sign-in backup code** still needs independent Android and web results.
 
+**After the v30 APK.** The PR adds screen-reader feedback for invalid SFU addresses and lets the server decide whether admins can correct a suspension when a phone clock runs ahead. The [student notice follow-up](docs/admin-profile-reviews.md#follow-up-for-suspension-notices) needs its own Preview migration approval. Check these changes on the next build. Before rolling back an admin client, [reconcile saved short-note actions](docs/admin-profile-reviews.md#before-rolling-back-an-admin-client).
+
 ## Recent improvements
 
 - [Join Clu](https://joinclu.app/) shows the live count toward the iOS launch goal of 500 students with verified SFU email addresses.

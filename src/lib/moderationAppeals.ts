@@ -6,6 +6,7 @@ import { isReportId } from './safetyReports';
 export type AppealStatus = 'pending' | 'upheld' | 'overturned';
 export type AppealCursor = { created_at: string; id: string };
 export type OwnAction = AppealCursor & { kind: EnforcementKind; reason: string; revoked_at: string | null; automatic_suspension: boolean;
+  suspension_ended: boolean;
   appeal: { id: string; explanation: string; status: AppealStatus; created_at: string; decision_reason: string | null; effect: string | null } | null };
 export type AppealSummary = AppealCursor & { kind: EnforcementKind; status: AppealStatus };
 export type AppealDetail = AppealSummary & { version: number; explanation: string; action_id: string; action_reason: string;
@@ -60,12 +61,16 @@ export async function listOwnActions(userId: string, cursor?: AppealCursor): Pro
   if (!Array.isArray(data) || data.length > 20) invalid();
   return data.map(v => {
     if (!record(v) || !isReportId(v.id) || !date(v.created_at) || !isEnforcementKind(v.kind) || typeof v.reason !== 'string'
-      || !nullableDate(v.revoked_at) || typeof v.automatic_suspension !== 'boolean') invalid();
+      || !nullableDate(v.revoked_at) || typeof v.automatic_suspension !== 'boolean'
+      || (v.suspension_ended !== undefined && typeof v.suspension_ended !== 'boolean')) invalid();
     const a = v.appeal;
     if (a !== null && (!record(a) || !isReportId(a.id) || !status(a.status) || !date(a.created_at)
       || typeof a.explanation !== 'string' || !nullableText(a.decision_reason) || !nullableText(a.effect))) invalid();
     return { id: v.id, created_at: v.created_at, kind: v.kind, reason: v.reason, revoked_at: v.revoked_at,
-      automatic_suspension: v.automatic_suspension, appeal: a ? { id: a.id, status: a.status, created_at: a.created_at,
+      // Older servers only have the original decision. Never infer the status
+      // of one suspension from the student's overall account standing.
+      automatic_suspension: v.automatic_suspension, suspension_ended: v.suspension_ended === true,
+      appeal: a ? { id: a.id, status: a.status, created_at: a.created_at,
         explanation: a.explanation, decision_reason: a.decision_reason, effect: appealEffect(a.effect) } : null };
   });
 }

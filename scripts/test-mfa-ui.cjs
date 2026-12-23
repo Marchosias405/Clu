@@ -12,7 +12,7 @@ const jsx = (type, props, key) => ({ type, props, key });
 
 // Give each keyed component its own hook state. When the gate blocks, the
 // settings screen must actually unmount, including its input and reveal state.
-function fixture(verified = false) {
+function fixture(verified = false, platform = 'android') {
   let instances = new Map(), current, index, effects, nodes, text;
   const react = {
     createContext(value) {
@@ -21,6 +21,7 @@ function fixture(verified = false) {
       return ctx;
     },
     useContext: ctx => ctx.value,
+    useId: () => 'fixture-id',
     useMemo: fn => fn(),
     useRef(value) { return current[index++] ??= { current: value }; },
     useState(initial) {
@@ -76,7 +77,7 @@ function fixture(verified = false) {
   };
   const mocks = {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
-    'react-native': { KeyboardAvoidingView: 'Keyboard', Platform: { OS: 'android' }, TextInput: 'Code', Text: 'Text', View: 'View', ScrollView: 'Scroll',
+    'react-native': { KeyboardAvoidingView: 'Keyboard', Platform: { OS: platform }, TextInput: 'Code', Text: 'Text', View: 'View', ScrollView: 'Scroll',
       AppState: { addEventListener: () => ({ remove() {} }) } },
     'expo-image': { Image: 'Image' }, 'base64-js': require('base64-js'),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
@@ -138,7 +139,7 @@ function fixture(verified = false) {
     for (let i = 0; i < 4; i++) { render(); await new Promise(setImmediate); }
   }
   const find = (type, title) => nodes.find(n => n.type === type &&
-    (!title || n.props.title === title || n.props.accessibilityLabel === title))?.props;
+    (!title || n.props.title === title || n.props.accessibilityLabel === title || n.props.children === title))?.props;
   async function press(title) {
     const button = find('Button', title);
     assert.ok(button && !button.disabled, title);
@@ -152,8 +153,8 @@ function fixture(verified = false) {
   };
 }
 
-function loginFixture() {
-  const screen = fixture(true);
+function loginFixture(platform) {
+  const screen = fixture(true, platform);
   const { auth, state } = screen;
   state.factors[0].friendly_name = 'Clu-ab12cd34';
   const attempts = [], checks = [];
@@ -210,6 +211,36 @@ test('SFU recovery needs a refreshed, server-approved session and relocks on exp
   await settle();
   assert.ok(!find('Frame') && find('Button', 'Use my verified SFU email'));
   assert.equal(state.enrollments + state.removals, 0);
+});
+
+test('SFU email validation announces guidance and clears the web error association', async () => {
+  const guidance = 'Enter your @sfu.ca address without a plus tag.';
+  for (const platform of ['web', 'android']) {
+    const { settle, press, find } = loginFixture(platform);
+    await settle();
+    await press('Use my verified SFU email');
+    const field = () => find('Code', 'Verified SFU email');
+    const checkClear = () => {
+      assert.equal(field()['aria-invalid'], undefined);
+      assert.equal(field()['aria-describedby'], undefined);
+      assert.equal(find('Text', guidance), undefined);
+    };
+    checkClear();
+    for (const corrected of ['student@sfu.ca', '']) {
+      field().onChangeText('student+tag@sfu.ca');
+      await settle();
+      const hint = find('Text', guidance);
+      assert.equal(hint.accessibilityLiveRegion, 'polite');
+      if (platform === 'web') {
+        assert.equal(field()['aria-invalid'], true);
+        assert.ok(hint.id);
+        assert.equal(field()['aria-describedby'], hint.id);
+      }
+      field().onChangeText(corrected);
+      await settle();
+      checkClear();
+    }
+  }
 });
 
 test('switching methods clears codes and never routes SFU requests to the primary mailbox', async () => {
