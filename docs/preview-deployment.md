@@ -18,8 +18,15 @@ Clu uses [Expo's remote Android version counter](https://docs.expo.dev/build-ref
 ### Before starting a release
 
 1. Coordinate all Android builds for `com.marchosias405.campusclutch`. Let earlier builds finish. Pause other submissions, including Production, local builds and manual EAS jobs, until the Preview run finishes and the install link is checked. GitHub serializes only this workflow. The Expo counter check cannot reserve a code against another writer.
-2. Before enabling automation, confirm the Clu Expo project has a finished Android record with a valid code. Run `eas build:list --platform android --app-identifier com.marchosias405.campusclutch --status finished --limit 1`. The December 23, 2026 check found 36 finished records. Expired download links still count.
-3. An empty first page or history with no usable version stops the workflow before submission or publication. Check the Expo account, project, package filter and service availability. Restore access to the records before retrying. A local minimum alone cannot establish what testers already installed. If the history is genuinely gone or the project is new, reconcile the highest distributed code against signed APKs and the remote counter. Establish a separately reviewed, correctly signed initial EAS build above that baseline before enabling automation. Check build allowance first.
+2. From the repository root in Bash with EAS CLI signed in, run `node scripts/release/preview-apk.cjs check-versions`. This reads all pages of finished Android builds and checks the counter without submitting a build. Compare the reported floor with the highest code distributed to testers. If the floor is lower or the command fails, pause the release.
+
+### Recover missing Android version history
+
+- **Empty history.** Check the Expo account, project, package filter and service availability. Restore access to the finished builds.
+- **Finished builds but no valid version code.** Set `BUILD_ID` to the UUID of the last distributed build and run `eas build:view "$BUILD_ID" --json`. Check that `appBuildVersion` is a positive integer no greater than 2,100,000,000. Restore the record for the highest distributed code in the finished build list. Retrying with unchanged, unusable records will block both new submissions and receipt verification.
+- **The original records cannot be restored.** Reconcile the highest distributed code using the signed APKs and release records. The local minimum and Expo counter alone cannot establish what testers installed. If the highest code is unknown, keep releases paused. Otherwise, check the build allowance and establish a separately reviewed, correctly signed EAS build above that code before enabling automation.
+
+Rerun `check-versions` after recovery. Confirm the reported floor covers the highest distributed version and the counter meets that floor. A replacement must still exceed the previous code even if its download expired during the history check.
 
 ### If the backend deployed but the install link was withheld
 
@@ -150,7 +157,12 @@ Row-level `UPDATE` and `DELETE`, object storage API file deletion and project de
 
 ## Reuse an already signed APK
 
-1. Fetch the latest `origin/main`. Prepare `.github/preview-apk.json` with the EAS build ID and the full SHA of that commit. It must be the immediate parent of the release on `main`.
+1. Fetch the latest `origin/main`. Prepare `.github/preview-apk.json` with the following fields. Replace `sha` with the full 40-character SHA of `origin/main`, which must be the immediate parent of the release on `main`. Replace `id` with the EAS build UUID for that commit.
+
+   ```json
+   {"sha": "<40-character parent SHA>", "id": "<EAS build UUID>"}
+   ```
+
 2. **Before committing**, run the following in Bash with EAS CLI signed in. This only reads build metadata.
 
    ```bash

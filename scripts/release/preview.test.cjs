@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight } = require('./preview.cjs');
-const { submitOrResume, waitForApk } = require('./preview-apk.cjs');
+const { checkVersions, submitOrResume, waitForApk } = require('./preview-apk.cjs');
 
 test('Auth keeps existing authenticators usable while new enrollment waits for rollout', () => {
   const config = fs.readFileSync(path.resolve(__dirname, '../../supabase/config.toml'), 'utf8');
@@ -236,6 +236,24 @@ test('expired builds beyond the first page still protect against a reset counter
   }
 });
 
+test('expiry during the history scan withholds the APK and protects its version on retry', async t => {
+  const expiry = Date.parse('2030-01-01T00:00:00Z');
+  const apk = { ...built, expirationDate:new Date(expiry).toISOString() };
+  let now;
+  t.mock.method(Date, 'now', () => now);
+  function expiringScan(versionCode) {
+    const fixture = expoFixture([apk], { versionCode }, [apk, earlier]);
+    now = expiry - 1;
+    return args => {
+      if (args[0] === 'build:list') now = expiry;
+      return fixture.eas(args);
+    };
+  }
+  await assert.rejects(waitForApk(receipt, expiringScan('28')), /expired during the history check/);
+  assert.throws(() => submitOrResume(sha, receipt, expiringScan('27')), /at least 28/);
+  assert.deepEqual(submitOrResume(sha, receipt, expiringScan('28')), replacement);
+});
+
 test('the same or a higher version on another build invalidates a previously eligible APK', async () => {
   for (const appBuildVersion of ['28', '29']) {
     const history = [built];
@@ -255,6 +273,26 @@ test('Preview requires retained history even with a valid local floor and remote
   assert.deepEqual(fixture.commands.map(args => args[0]), ['build:list', 'build:view', 'build:list']);
 });
 
+test('unusable history blocks all release paths until a trusted version is restored', async () => {
+  const history = [{ ...earlier, appBuildVersion:undefined }, { ...built, appBuildVersion:'28x' }];
+  const fixture = expoFixture([built, built], { versionCode:'29' }, history);
+  const missing = /no valid versionCode in 2 finished builds/;
+  assert.throws(() => checkVersions(fixture.eas), missing);
+  assert.throws(() => submitOrResume(sha, null, fixture.eas), missing);
+  assert.throws(() => submitOrResume(sha, receipt, fixture.eas), missing);
+  await assert.rejects(waitForApk(receipt, fixture.eas), missing);
+  assert.ok(fixture.commands.every(args => ['build:list', 'build:view'].includes(args[0])));
+
+  history[0].appBuildVersion = '29';
+  const reset = expoFixture([built], { versionCode:'27' }, history);
+  assert.throws(() => checkVersions(reset.eas), /at least 29/);
+  assert.throws(() => submitOrResume(sha, null, reset.eas), /at least 29/);
+  await assert.rejects(waitForApk(receipt, reset.eas), /above 29/);
+  assert.deepEqual(checkVersions(fixture.eas), { floor:29, counter:29 });
+  assert.deepEqual(fixture.commands.slice(-2).map(args => args[0]), ['build:list', 'build:version:get']);
+  assert.deepEqual(submitOrResume(sha, null, fixture.eas), replacement);
+});
+
 test('a full page followed by an empty page retains the highest finished code', () => {
   const history = Array.from({ length:50 }, (_, i) => ({
     ...earlier, id:'22222222-1234-1234-1234-' + String(i).padStart(12, '0'),
@@ -268,8 +306,7 @@ test('a full page followed by an empty page retains the highest finished code', 
 });
 
 test('malformed Expo history stops submission and delivery', async () => {
-  for (const history of [{ builds:[earlier] }, [earlier, earlier], [{ ...earlier, appIdentifier:'other' }],
-    [{ ...earlier, appBuildVersion:undefined }]]) {
+  for (const history of [{ builds:[earlier] }, [earlier, earlier], [{ ...earlier, appIdentifier:'other' }]]) {
     const fixture = expoFixture([built], undefined, history);
     assert.throws(() => submitOrResume(sha, null, fixture.eas), /build history/);
     await assert.rejects(waitForApk(receipt, fixture.eas), /build history/);
@@ -299,7 +336,7 @@ test('Preview requires successful smoke and APK verification before sharing the 
 
 test('terminal receipts can be replaced and mismatched builds fail closed', async () => {
   for (const changes of [{ status:'ERRORED' }, { status:'CANCELED' }, { expirationDate:'2020-01-01' }]) {
-    const fixture = expoFixture([{ ...built, ...changes }]);
+    const fixture = expoFixture([{ ...built, ...changes }], { versionCode:'28' });
     assert.deepEqual(submitOrResume(sha, receipt, fixture.eas), replacement);
     assert.deepEqual(fixture.commands.map(args => args[0]), ['build:view', 'build:list', 'build:version:get', 'build']);
   }

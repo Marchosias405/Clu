@@ -45,10 +45,26 @@ function versionFloor(eas, candidate) {
       floor = Math.max(floor, code);
     }
     if (page.length < limit) {
-      assert.ok(hasRecordedVersion, 'Expo Android build history has no valid versionCode. Check retained builds.');
+      assert.ok(hasRecordedVersion, 'Expo Android build history has no valid versionCode in ' + seen.size +
+        ' finished builds. Restore the highest distributed code or establish a reviewed baseline. ' +
+        'See docs/preview-deployment.md before retrying.');
       return floor;
     }
   }
+}
+
+// A reset remote counter would spend a build on an Android downgrade.
+function checkCounter(eas, floor) {
+  const remote = eas(['build:version:get', '--platform', 'android', '--profile', 'preview', '--non-interactive', '--json']);
+  const counter = versionCode(remote?.versionCode);
+  assert.ok(counter >= floor && counter < maxVersionCode,
+    'Expected Android versionCode counter of at least ' + floor + ' with room to increment. Check Expo before retrying.');
+  return counter;
+}
+
+function checkVersions(eas) {
+  const floor = versionFloor(eas);
+  return { floor, counter: checkCounter(eas, floor) };
 }
 
 const unfinished = new Set(['NEW', 'PENDING_UPLOAD', 'IN_QUEUE', 'IN_PROGRESS']);
@@ -73,14 +89,12 @@ function submitOrResume(sha, receipt, eas) {
     if (unfinished.has(previous.status)) return receipt;
     assert.ok(['ERRORED', 'CANCELED', 'FINISHED'].includes(previous.status), 'Unknown Expo build status');
   }
-  const reusable = previous && ready(previous);
-  const floor = versionFloor(eas, reusable ? previous : undefined);
-  if (reusable && versionCode(previous.appBuildVersion) > floor) return receipt;
-  // A reset remote counter would spend a build on an Android downgrade.
-  const remote = eas(['build:version:get', '--platform', 'android', '--profile', 'preview', '--non-interactive', '--json']);
-  const counter = versionCode(remote?.versionCode);
-  assert.ok(counter >= floor && counter < maxVersionCode,
-    'Expected Android versionCode counter of at least ' + floor + ' with room to increment. Check Expo before retrying.');
+  const finished = previous?.status === 'FINISHED' ? previous : null;
+  const floor = versionFloor(eas, finished);
+  const code = versionCode(finished?.appBuildVersion);
+  if (finished && ready(finished) && code > floor) return receipt;
+  // If the receipt expired during pagination, its version still counts for a replacement.
+  checkCounter(eas, Math.max(floor, code));
   const [build] = eas(['build','--platform','android','--profile','preview','--message','Preview CI ' + sha,
     '--no-wait','--non-interactive','--json']);
   assert.ok(build && uuid.test(build.id), 'Missing Expo build ID');
@@ -95,6 +109,7 @@ async function waitForApk({ sha, id }, eas, pause = delay) {
     checkBuild(build, id, sha);
     if (ready(build)) {
       const floor = versionFloor(eas, build);
+      assert.ok(ready(build), 'Preview APK expired during the history check. Retry the regular build or choose an unexpired APK.');
       assert.ok(versionCode(build.appBuildVersion) > floor,
         'Expected Android versionCode above ' + floor + '. Retry the regular build or select an eligible signed APK.');
       return `https://expo.dev/accounts/${owner}/projects/${slug}/builds/${id}`;
@@ -104,14 +119,17 @@ async function waitForApk({ sha, id }, eas, pause = delay) {
   }
   throw Error('Timed out waiting for the Preview APK. Retrying this workflow will resume its recorded build.');
 }
-module.exports = { submitOrResume, waitForApk };
+module.exports = { checkVersions, submitOrResume, waitForApk };
 if (require.main === module) {
   const eas = args => JSON.parse(execFileSync('eas', args, {
     encoding:'utf8', stdio:['ignore','pipe','inherit'], maxBuffer: 8 * 1024 * 1024,
   }));
   const [command, file] = process.argv.slice(2);
   async function run() {
-    if (command === 'submit') {
+    if (command === 'check-versions') {
+      const { floor, counter } = checkVersions(eas);
+      console.log('Android versionCode floor: ' + floor + ', Expo counter: ' + counter);
+    } else if (command === 'submit') {
       const previous = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
       const receipt = submitOrResume(process.env.TESTED_SHA, previous, eas);
       fs.writeFileSync(file, JSON.stringify(receipt));
