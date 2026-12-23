@@ -12,8 +12,22 @@ Clu uses [Expo's remote Android version counter](https://docs.expo.dev/build-ref
 
 - Check the counter with `eas build:version:get --platform android --profile preview`. A new submission requires the counter to be at least the highest recorded Android code for this package and to have room for one increment. A reset from 29 to 27 would stop submission before it spends a build.
 - The [APK checks](../scripts/release/preview-apk.cjs) use the local minimum and the full EAS history of finished builds for this package. Every valid code counts, including expired downloads and builds outside Preview. A different build must beat that maximum. A retry can reuse the exact same build ID at the highest code. The workflow checks eligibility before deploying and again after smoke tests, immediately before publishing the link.
-- Keep EAS history intact. Before deleting a build record, preserve the highest distributed code in `lastLocalVersionCode` and its tests. For another local APK, coordinate with pending cloud builds, reserve a higher code using `eas build:version:set --platform android --profile preview` and raise the local minimum before distribution. A counter check cannot reserve a code against another writer.
+- Keep EAS history intact. Retain at least one finished build with a valid version code and the record for the highest distributed code. For another local APK, wait for cloud builds to finish, reserve a higher code using `eas build:version:set --platform android --profile preview` and raise `lastLocalVersionCode` and its tests before distribution.
 - Keep the package and signing key unchanged. Test by installing over the previous APK and confirming that Android offers **Update** and retains app data. If Android rejects the update, compare the version codes and signing certificates before retrying.
+
+### Before starting a release
+
+1. Coordinate all Android builds for `com.marchosias405.campusclutch`. Let earlier builds finish. Pause other submissions, including Production, local builds and manual EAS jobs, until the Preview run finishes and the install link is checked. GitHub serializes only this workflow. The Expo counter check cannot reserve a code against another writer.
+2. Before enabling automation, confirm the Clu Expo project has a finished Android record with a valid code. Run `eas build:list --platform android --app-identifier com.marchosias405.campusclutch --status finished --limit 1`. The December 23, 2026 check found 36 finished records. Expired download links still count.
+3. An empty first page or history with no usable version stops the workflow before submission or publication. Check the Expo account, project, package filter and service availability. Restore access to the records before retrying. A local minimum alone cannot establish what testers already installed. If the history is genuinely gone or the project is new, reconcile the highest distributed code against signed APKs and the remote counter. Establish a separately reviewed, correctly signed initial EAS build above that baseline before enabling automation. Check build allowance first.
+
+### If the backend deployed but the install link was withheld
+
+The final check runs after the database, Edge Functions and smoke tests. A competing build at the same or a higher code can invalidate the selected APK. Keep the previous link, check that existing clients still work and inspect the failed step. Completed migrations remain applied. Do not undo migrations or lower the Android counter to recover a link.
+
+- For a transient smoke or Expo read error, fix the cause and retry while the tested revision is still current.
+- For a superseded APK in a normal run, confirm the counter and build allowance before retrying on current `main`. The workflow can submit a replacement.
+- For a superseded APK in a [receipt-only run](#reuse-an-already-signed-apk), rerunning selects the same build. Start a new eligible release with the tracked receipt unchanged, or use a qualifying build for the new parent commit. If `main` has moved, use the new tested revision.
 
 ## Browser deletion status
 

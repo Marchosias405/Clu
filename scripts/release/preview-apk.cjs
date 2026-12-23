@@ -21,13 +21,17 @@ function versionCode(value) {
 // build can be retried without advancing past its own version.
 function versionFloor(eas, candidate) {
   let floor = lastLocalVersionCode;
+  let hasRecordedVersion = false;
   const seen = new Set();
   const limit = 50;
   for (let offset = 0; ; offset += limit) {
     const page = eas(['build:list', '--platform', 'android', '--app-identifier', android.package,
       '--status', 'finished', '--limit', String(limit), '--offset', String(offset), '--non-interactive', '--json']);
-    assert.ok(Array.isArray(page) && page.length <= limit && (offset > 0 || page.length > 0),
-      'Missing or invalid Expo Android build history');
+    assert.ok(Array.isArray(page) && page.length <= limit, 'Invalid Expo Android build history');
+    // This project already has finished builds. An empty first page could hide
+    // an installed version. An empty page after a full page is normal.
+    assert.ok(offset > 0 || page.length > 0,
+      'Empty Expo Android build history. Check the project, package and retained builds before retrying.');
     for (const entry of page) {
       assert.ok(uuid.test(entry?.id) && !seen.has(entry.id) && entry.app?.id === expoProject &&
         entry.appIdentifier === android.package && entry.platform === 'ANDROID' && entry.status === 'FINISHED',
@@ -36,10 +40,14 @@ function versionFloor(eas, candidate) {
       const code = versionCode(entry.appBuildVersion);
       // A rejected APK with missing metadata must not poison its replacement.
       if (!code) continue;
+      hasRecordedVersion = true;
       if (candidate && entry.id === candidate.id && code === versionCode(candidate.appBuildVersion)) continue;
       floor = Math.max(floor, code);
     }
-    if (page.length < limit) return floor;
+    if (page.length < limit) {
+      assert.ok(hasRecordedVersion, 'Expo Android build history has no valid versionCode. Check retained builds.');
+      return floor;
+    }
   }
 }
 

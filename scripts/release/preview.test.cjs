@@ -248,8 +248,28 @@ test('the same or a higher version on another build invalidates a previously eli
   }
 });
 
+test('Preview requires retained history even with a valid local floor and remote counter', async () => {
+  const fixture = expoFixture([built], { versionCode:'27' }, []);
+  assert.throws(() => submitOrResume(sha, null, fixture.eas), /Empty Expo Android build history/);
+  await assert.rejects(waitForApk(receipt, fixture.eas), /Empty Expo Android build history/);
+  assert.deepEqual(fixture.commands.map(args => args[0]), ['build:list', 'build:view', 'build:list']);
+});
+
+test('a full page followed by an empty page retains the highest finished code', () => {
+  const history = Array.from({ length:50 }, (_, i) => ({
+    ...earlier, id:'22222222-1234-1234-1234-' + String(i).padStart(12, '0'),
+  }));
+  history[49].appBuildVersion = '29';
+  const reset = expoFixture([], { versionCode:'27' }, history);
+  assert.throws(() => submitOrResume(sha, null, reset.eas), /versionCode/);
+  const current = expoFixture([], { versionCode:'29' }, history);
+  assert.deepEqual(submitOrResume(sha, null, current.eas), replacement);
+  assert.deepEqual(current.commands.map(args => args[0]), ['build:list', 'build:list', 'build:version:get', 'build']);
+});
+
 test('malformed Expo history stops submission and delivery', async () => {
-  for (const history of [[], { builds:[earlier] }, [earlier, earlier], [{ ...earlier, appIdentifier:'other' }]]) {
+  for (const history of [{ builds:[earlier] }, [earlier, earlier], [{ ...earlier, appIdentifier:'other' }],
+    [{ ...earlier, appBuildVersion:undefined }]]) {
     const fixture = expoFixture([built], undefined, history);
     assert.throws(() => submitOrResume(sha, null, fixture.eas), /build history/);
     await assert.rejects(waitForApk(receipt, fixture.eas), /build history/);
@@ -257,11 +277,24 @@ test('malformed Expo history stops submission and delivery', async () => {
   }
 });
 
-test('Preview rechecks the selected source and APK after smoke tests before sharing the link', () => {
-  const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/deploy-preview.yml'), 'utf8');
-  const publish = workflow.slice(workflow.indexOf('- name: Verify Preview and publish the install link'));
-  assert.match(publish, /APK_SHA: \$\{\{ steps\.source\.outputs\.sha \}\}/);
-  assert.match(publish, /preview\.cjs smoke[^]*TESTED_SHA="\$APK_SHA" node scripts\/release\/preview-apk\.cjs verify "\$RUNNER_TEMP\/apk-receipt\/build\.json"[^]*Install the Android APK/);
+test('Preview requires successful smoke and APK verification before sharing the link', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/deploy-preview.yml'), 'utf8')
+    .replaceAll('\r\n', '\n');
+  const steps = workflow.split(/^      - name: /m);
+  const publish = steps.find(step => step.startsWith('Verify Preview and publish the install link\n'));
+  assert.ok(publish);
+  assert.doesNotMatch(publish, /continue-on-error/);
+  assert.match(publish, /^        shell: bash$/m);
+  assert.match(publish, /^          APK_SHA: \$\{\{ steps\.source\.outputs\.sha \}\}$/m);
+  // GitHub runs explicit Bash steps with -e. Check the whole block so a
+  // commented-out command, set +e, or a trailing || true cannot pass.
+  const commands = publish.split('\n        run: |\n')[1].trimEnd().split('\n').map(line => line.trim());
+  assert.deepEqual(commands, [
+    "eas env:exec preview 'node scripts/release/preview.cjs smoke' --non-interactive",
+    'TESTED_SHA="$APK_SHA" node scripts/release/preview-apk.cjs verify "$RUNNER_TEMP/apk-receipt/build.json"',
+    "printf 'Preview deployed at `%s`. [Install the Android APK](%s) built from `%s`.\\n' \"$TESTED_SHA\" \"$APK_PAGE\" \"$APK_SHA\" >> \"$GITHUB_STEP_SUMMARY\"",
+  ]);
+  assert.match(workflow, /if: failure\(\) && steps\.publish\.outcome == 'failure'/);
 });
 
 test('terminal receipts can be replaced and mismatched builds fail closed', async () => {
