@@ -115,7 +115,7 @@ test('the isolated workdir excludes deferred versions, credentials and seeds and
   file('app.json',JSON.stringify({expo:{extra:{eas:{projectId:expoProject}},android:{package:'com.marchosias405.campusclutch'}}}));
   file('eas.json',JSON.stringify({build:{preview:{environment:'preview',distribution:'internal'}}}));
   file('app.config.js');
-  for (const fn of ['account-deletion','android-push','email-verified','sfu-verification']) file('supabase/functions/'+fn+'/index.ts');
+  for (const fn of ['account-deletion','android-push','email-verified','sfu-verification','mfa-recovery']) file('supabase/functions/'+fn+'/index.ts');
   for (const skipped of deferred) file('supabase/migrations/'+skipped);
   file('supabase/config.toml'); file('supabase/.temp/project-ref','other'); file('supabase/seed.sql');
   const stage=path.join(dir,'stage');
@@ -140,6 +140,7 @@ test('the actual Preview bundle retains pilot migrations missing from the previo
     '20261207055311', '20261207063017', '20261207063044', '20261207071758',
     '20261207072715', '20261210093000', '20261210094651', '20261211025931',
     '20261214052151', '20261214052152',
+    '20261223064000', '20261223074500', '20261223081000',
   ]) {
     assert.equal(versions.filter(v => v === version).length, 1, 'Missing or duplicate Preview migration ' + version);
   }

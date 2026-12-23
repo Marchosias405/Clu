@@ -1,14 +1,17 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { AppState, KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
-import { signInChallenge, verifyTotp, type Authenticator, type Setup } from '../lib/mfa';
+import { sfuAccessSeconds, signInChallenge, verificationMessage, verifyTotp, type Authenticator, type Setup } from '../lib/mfa';
 import { supabase } from '../lib/supabase';
 import AuthenticatorCode from './AuthenticatorCode';
+import MfaRecovery, { signInHint } from './MfaRecovery';
 import { LoadingState } from './LoadingState';
 import { ModerationButton, moderationStyles as styles } from './ModerationShell';
 
-type Check = 'checking' | 'failed' | 'allowed' | Authenticator[];
+type Check = 'checking' | 'failed' | 'allowed' | Authenticator[] | { expiresAt: number };
+const TemporaryAccess = createContext(false);
+export const useTemporaryAccess = () => useContext(TemporaryAccess);
 
 // A failed recheck unmounts private screens, including their native modals.
 // Keep only the pending enrollment in memory for this login, never the code.
@@ -30,12 +33,13 @@ export default function MfaGate({ children }: { children: ReactNode }) {
 }
 
 function SessionCheck({ accountId, token, children }: { accountId: string; token: string; children: ReactNode }) {
-  const { signOut } = useAuth();
+  const { signOut, session } = useAuth();
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<Check>('checking');
   const draft = useState<Setup | null>(null);
   const [attempt, retry] = useState(0);
   const [selected, select] = useState('');
+  const [recovering, recover] = useState(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -44,13 +48,38 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
   useEffect(() => {
     let active = true;
     setCode(''); setError('');
-    void signInChallenge(supabase.auth, token, accountId).then(factors => {
+    void signInChallenge(supabase.auth, token, accountId).then(async factors => {
       if (!active) return;
+      if (factors.length) {
+        const started = Date.now();
+        const seconds = await sfuAccessSeconds(supabase, token);
+        if (!active) return;
+        const expiresAt = started + seconds * 1000;
+        if (seconds && expiresAt > Date.now()) {
+          recover(false);
+          setState({ expiresAt });
+          return;
+        }
+      }
       select(factors[0]?.id ?? '');
       setState(factors.length ? factors : 'allowed');
     }).catch(() => { if (active) setState('failed'); });
     return () => { active = false; };
   }, [accountId, token, attempt]);
+
+  const until = typeof state === 'object' && !Array.isArray(state) ? state.expiresAt : 0;
+  useEffect(() => {
+    if (!until) return;
+    const lock = () => {
+      setState('checking');
+      retry(value => value + 1);
+    };
+    const timer = setTimeout(lock, Math.max(0, until - Date.now()));
+    const resume = AppState.addEventListener('change', status => {
+      if (status === 'active' && Date.now() >= until) lock();
+    });
+    return () => { clearTimeout(timer); resume.remove(); };
+  }, [until]);
 
   async function submit(logout = false) {
     if (running.current) return;
@@ -64,15 +93,21 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
         // the new session above opens the protected tree.
         await verifyTotp(supabase.auth, accountId, selected, code);
       }
-    } catch {
-      setError(logout ? 'Unable to sign out. Try again.' : 'Couldn’t verify that code. Try the next code from your authenticator.');
+    } catch (cause) {
+      setError(logout ? 'Unable to sign out. Try again.' : verificationMessage(cause));
     } finally {
       running.current = false;
       setBusy(false); setCode('');
     }
   }
 
-  if (state === 'allowed') return <SetupDraft.Provider value={draft}>{children}</SetupDraft.Provider>;
+  if (state === 'allowed' || (typeof state === 'object' && !Array.isArray(state))) {
+    return <TemporaryAccess.Provider value={state !== 'allowed'}>
+      <SetupDraft.Provider value={draft}>{children}</SetupDraft.Provider>
+    </TemporaryAccess.Provider>;
+  }
+  const hint = signInHint(session?.user.email);
+  const label = Array.isArray(state) && state.length === 1 ? state[0].friendly_name : undefined;
   return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.center, {
       flex: undefined, flexGrow: 1, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24,
@@ -84,15 +119,24 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
             <Text accessibilityRole="header" style={styles.heading}>Can’t check your sign-in</Text>
             <Text style={styles.body}>Check your connection and try again. If this continues, contact support@joinclu.app.</Text>
             <ModerationButton title="Retry" primary disabled={busy} onPress={() => { setState('checking'); retry(value => value + 1); }} />
+          </> : recovering ? <>
+            <MfaRecovery accountId={accountId} cancel={() => {
+              recover(false); setState('checking'); retry(value => value + 1);
+            }} />
           </> : <>
             <Text accessibilityRole="header" style={styles.heading}>Two-step verification</Text>
-            <Text style={styles.body}>Open your authenticator app and enter the six-digit code for Clu.</Text>
-            <AuthenticatorCode code={code} onChange={setCode} factors={state} factorId={selected} onSelect={select}
+            {!!hint && <Text style={styles.subheading}>Signing in as {hint}</Text>}
+            {label && /^Clu-[0-9a-f]{8}$/i.test(label)
+              ? <Text style={styles.body}>Enter the six-digit code for {label} from your authenticator.</Text>
+              : <Text style={styles.body}>Use the six-digit code from the Clu entry for your sign-in email. Your SFU verification email may be different.</Text>}
+            <AuthenticatorCode code={code} onChange={setCode} factors={state} factorId={selected} onSelect={id => { select(id); setError(''); }}
               busy={busy} submit={() => void submit()} label="Verify and sign in" />
-            <Text style={styles.small}>Lost your device? Restore your authenticator using your saved setup key. Never send anyone your key or codes.</Text>
+            <ModerationButton title="Can’t use your authenticator?" disabled={busy}
+              onPress={() => { setCode(''); setError(''); recover(true); }} />
+            <Text style={styles.small}>You can also restore your saved setup key in your authenticator. Never share your key or codes.</Text>
           </>}
           {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-          <ModerationButton title="Sign out" disabled={busy} onPress={() => void submit(true)} />
+          {(!recovering || state === 'failed') && <ModerationButton title="Sign out" disabled={busy} onPress={() => void submit(true)} />}
         </>}
       </View>
     </ScrollView>

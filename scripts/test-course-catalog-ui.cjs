@@ -8,8 +8,8 @@ const root = path.resolve(__dirname, '..');
 const ts = require(path.join(root, 'node_modules/typescript'));
 const A = 'account-a';
 const B = 'account-b';
-const fall = { id: 'fall', displayName: 'Fall 2026', year: 2026, season: 'fall', status: 'current' };
-const spring = { id: 'spring', displayName: 'Spring 2027', year: 2027, season: 'spring', status: 'upcoming' };
+const fall = { id: 'fall', displayName: 'Fall 2026', year: 2026, season: 'fall', status: 'current', startsOn: '2026-09-09' };
+const spring = { id: 'spring', displayName: 'Spring 2027', year: 2027, season: 'spring', status: 'upcoming', startsOn: '2027-01-05' };
 const course = (id = 'course-1', term = fall, extra = {}) => ({ id, code: 'CMPT 120', title: 'Introduction to Computing',
   term, status: 'active', campusDisplayName: 'Burnaby', units: 3, membershipStatus: 'enrolled', ...extra });
 const page = (courses, nextCursor = null) => ({ courses, nextCursor });
@@ -112,6 +112,8 @@ function harness(screen = 'add', initial = {}) {
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../components/NotificationBell': { default: 'NotificationBell', __esModule: true },
   };
+  const clock = require('./course-list-fixture.cjs')(api, initial.now);
+  modules['@/lib/courseList'] = clock.exports;
   const directoryModule = {};
   const directorySource = fs.readFileSync(path.join(root, 'src/lib/courseReviewDirectory.ts'), 'utf8');
   vm.runInNewContext(ts.transpileModule(directorySource, { compilerOptions: {
@@ -162,7 +164,7 @@ function harness(screen = 'add', initial = {}) {
     assert.ok(found, 'Missing review card ' + code); return found;
   }
   return {
-    render, settle, advance, blur, focus, button, press, reviewCard, searches, joins, leaves, navigation, calls, memberships, membershipQueue,
+    clock, render, settle, advance, blur, focus, button, press, reviewCard, searches, joins, leaves, navigation, calls, memberships, membershipQueue,
     content: () => textOf(tree), allNodes: () => nodes(tree),
     query: value => { nodes(tree).find(node => node.type === 'TextInput').props.onChangeText(value); render(); },
     switchAccount: id => { userId = id; dirty = true; render(); },
@@ -461,7 +463,7 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     const retry = deferred(); app.membershipQueue.push(retry);
     const handler = app.button('Retry loading your courses').props.onPress;
     const before = app.calls.length; handler(); handler(); app.render();
-    assert.equal(app.calls.length, before + 1, 'retry cannot overlap a read');
+    assert.deepEqual(app.calls.slice(before), [['terms'], ['memberships', A]], 'retry cannot overlap a calendar or membership read');
     assert.match(app.content(), /CMPT 120/);
     retry.resolve([course('replacement', fall, { code: 'MATH 151' })]); await app.settle();
     assert.match(app.content(), /MATH 151/); assert.doesNotMatch(app.content(), /CMPT 120|couldn't load/);
@@ -495,6 +497,38 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     assert.doesNotMatch(app.content(), /CMPT 120|Remove course/);
     assert.match(app.content(), /MATH 151/);
     assert.match(app.content(), /couldn't load your courses/);
+  });
+  await test('the break shows only the last started semester and rolls saved courses forward on the first day', async () => {
+    const summer = { id: 'summer', displayName: 'Summer 2026', startsOn: '2026-05-11', status: 'past' };
+    const app = harness('mine', { now: '2026-09-09T06:59:59Z', terms: [fall, summer], memberships: [
+      course('end', summer), course('new', fall, { code: 'MATH 151' }),
+      course('left', summer, { code: 'LEFT', membershipStatus: 'left' }),
+      course('archive', summer, { code: 'ARCHIVED', status: 'archived' }),
+      course('done', summer, { code: 'DONE', membershipStatus: 'completed' }),
+    ] });
+    await app.settle();
+    assert.match(app.content(), /CMPT 120/); assert.doesNotMatch(app.content(), /MATH 151|LEFT|ARCHIVED|DONE/);
+    app.press('Read reviews for CMPT 120, Summer 2026');
+    assert.equal(app.navigation[0].pathname, '/courses/reviews');
+    app.press('Find classmates in CMPT 120');
+    assert.equal(app.navigation[1].pathname, '/courses/classmates');
+    assert.equal(app.navigation[1].params.courseId, 'end');
+    app.press('Previous Terms'); assert.doesNotMatch(app.content(), /CMPT 120|LEFT|Classmates/);
+    assert.match(app.content(), /ARCHIVED/); assert.match(app.content(), /DONE/);
+    app.press('Upcoming'); assert.match(app.content(), /MATH 151/);
+    assert.equal(app.allNodes().some(node => node.props.accessibilityLabel?.startsWith('Find classmates in ')), false);
+    app.clock.tick('2026-09-09T07:00:00Z'); await app.settle();
+    assert.doesNotMatch(app.content(), /MATH 151/);
+    app.press('Current Term'); assert.match(app.content(), /MATH 151/); assert.doesNotMatch(app.content(), /CMPT 120/);
+    app.press('Previous Terms'); assert.match(app.content(), /CMPT 120/); assert.doesNotMatch(app.content(), /Classmates/);
+    app.blur(); assert.equal(app.clock.subscriptions(), 0);
+  });
+  await test('a skipped term prevents old personal enrollments from reappearing during the next break', async () => {
+    const ended = { ...fall, status: 'past' };
+    const summer = { id: 'summer', displayName: 'Summer 2026', startsOn: '2026-05-11', status: 'past' };
+    const app = harness('mine', { now: '2026-12-24T12:00:00Z', terms: [ended, summer], memberships: [course('old', summer)] });
+    await app.settle(); assert.doesNotMatch(app.content(), /CMPT 120/);
+    app.press('Previous Terms'); assert.match(app.content(), /CMPT 120/);
   });
   await test('current, upcoming and past cards share one course review route while classmates stays separate', async () => {
     const past = { ...fall, id: 'past', displayName: 'Summer 2026', status: 'past' };

@@ -1,16 +1,29 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useRef, useState } from 'react';
-import { Image, KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { fromByteArray } from 'base64-js';
+import { Image } from 'expo-image';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import AuthenticatorCode from '../../components/AuthenticatorCode';
 import { LoadingState } from '../../components/LoadingState';
-import { useSetupDraft } from '../../components/MfaGate';
+import { useSetupDraft, useTemporaryAccess } from '../../components/MfaGate';
+import MfaRecovery from '../../components/MfaRecovery';
 import { ModerationButton, ModerationFrame, moderationStyles as styles } from '../../components/ModerationShell';
 import { useAuth } from '../../context/AuthContext';
-import { beginSetup, removeAuthenticator, verifiedTotpFactors, verifyTotp, type Authenticator } from '../../lib/mfa';
+import { beginSetup, removeAuthenticator, setupErrorMessage, verificationMessage, verifiedTotpFactors, verifyTotp, type Authenticator } from '../../lib/mfa';
 import { supabase } from '../../lib/supabase';
 
 export default function SecurityScreen() {
   const { user, draftSessionId } = useAuth();
+  const temporary = useTemporaryAccess();
+  if (temporary) return <ModerationFrame title="Two-step verification">
+    <ScrollView contentContainerStyle={styles.content}>
+      <View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Temporary SFU sign-in</Text>
+        <Text style={styles.body}>You have access on this device for up to eight hours. Your authenticator is still on.</Text>
+        <Text style={styles.body}>To change security settings, sign in with your authenticator. If you lost it, restore your saved setup key or contact support@joinclu.app. Never share your key or codes.</Text>
+      </View>
+    </ScrollView>
+  </ModerationFrame>;
   return user ? <Settings key={user.id + ':' + draftSessionId} accountId={user.id} /> : null;
 }
 
@@ -18,12 +31,32 @@ function Settings({ accountId }: { accountId: string }) {
   const [factors, setFactors] = useState<Authenticator[] | null>(null);
   const [setup, setSetup] = useSetupDraft();
   const [removing, setRemoving] = useState('');
-  const [reveal, setReveal] = useState(false);
+  const [recovering, recover] = useState(false);
+  const [reveal, setReveal] = useState<'qr' | 'key' | null>(null);
+  const [qrFailed, setQrFailed] = useState(false);
+  // Android's Expo Image loader expects base64 for inline SVG. Never send
+  // the QR to a conversion service or put the setup credential in a cache.
+  const qrSvg = setup?.qrSvg;
+  const qrSource = useMemo(() => qrSvg ? {
+    uri: 'data:image/svg+xml;base64,' + fromByteArray(new TextEncoder().encode(qrSvg)),
+  } : null, [qrSvg]);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const scroll = useRef<ScrollView>(null);
+  const codeFocused = useRef(false);
   const protectedAccount = Boolean(factors?.length);
+
+  // Focus can precede the Android keyboard resize, or the keyboard may
+  // already be open. Keep the field and the actions below it together.
+  function keepCodeVisible() {
+    if (codeFocused.current && Platform.OS !== 'web') scroll.current?.scrollToEnd({ animated: false });
+  }
+  function onCodeFocus(focused: boolean) {
+    codeFocused.current = focused;
+    keepCodeVisible();
+  }
 
   async function load() {
     const session = await supabase.auth.getSession();
@@ -33,7 +66,7 @@ function Settings({ accountId }: { accountId: string }) {
     if (error || !data.user || data.user.id !== accountId) throw new Error();
     const fresh = verifiedTotpFactors(data.user);
     // A setup restored after Retry may have expired or completed elsewhere.
-    if (setup && (fresh.length || !data.user.factors?.some(factor =>
+    if (setup && (Boolean(fresh.length) !== setup.backup || !data.user.factors?.some(factor =>
       factor.id === setup.id && factor.status === 'unverified' && factor.factor_type === 'totp'))) {
       setSetup(null);
     }
@@ -51,7 +84,10 @@ function Settings({ accountId }: { accountId: string }) {
         return;
       }
       if (action === 'start') {
-        setSetup(await beginSetup(supabase, accountId));
+        const next = await beginSetup(supabase, accountId);
+        setQrFailed(false);
+        setReveal(next.qrSvg ? 'qr' : null);
+        setSetup(next);
         return;
       }
       if (action === 'verify' && setup) {
@@ -60,13 +96,13 @@ function Settings({ accountId }: { accountId: string }) {
         // Unenrollment can commit even if refreshing the session then fails.
         // Drop the old confirmation before reloading. If offline, only Retry
         // is available until Auth can tell us which factors remain.
-        let uncertain = false;
+        let removalError = '';
         try { await removeAuthenticator(supabase.auth, accountId, removing, code); }
-        catch { uncertain = true; }
+        catch (cause) { removalError = verificationMessage(cause); }
         setRemoving(''); setFactors(null);
         const fresh = await load();
-        if (uncertain && fresh.some(factor => factor.id === removing)) {
-          setError('This authenticator is still on. Check your connection and try the next code.');
+        if (removalError && fresh.some(factor => factor.id === removing)) {
+          setError('This authenticator is still on. ' + removalError);
         }
         return;
       } else if (action === 'cancel' && setup) {
@@ -78,12 +114,12 @@ function Settings({ accountId }: { accountId: string }) {
           await supabase.auth.mfa.unenroll({ factorId: setup.id });
         }
       }
-      setSetup(null); setRemoving(''); setReveal(false); setFactors(null);
+      setSetup(null); setRemoving(''); setReveal(null); setFactors(null);
       await load();
-    } catch {
-      if (action === 'start') setError('Setup is unavailable. Check your connection and try again when this server supports two-step verification.');
+    } catch (error) {
+      if (action === 'start') setError(setupErrorMessage(error));
       else if (action === 'verify') {
-        setError('Couldn’t confirm the change. Try the next code or reopen this screen to check your settings.');
+        setError(verificationMessage(error) + ' Reopen this screen to check your settings if needed.');
       } else setError('Unable to check two-step verification. Check your connection and retry.');
     } finally {
       setBusy(false); setCode(''); running.current = false;
@@ -99,44 +135,62 @@ function Settings({ accountId }: { accountId: string }) {
 
   return <ModerationFrame title="Two-step verification">
     <KeyboardAvoidingView style={[styles.screen, { backgroundColor: '#F8F5F4' }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
+      <ScrollView ref={scroll} style={{ flex: 1 }} onLayout={keepCodeVisible}
+        keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <View style={[styles.card, { backgroundColor: 'white', alignSelf: 'center', width: '100%', maxWidth: 520 }]}>
           {factors === null ? error
             ? <ModerationButton title="Retry" disabled={busy} onPress={() => void run('load')} />
             : <LoadingState title="Checking two-step verification" />
+          : recovering ? <MfaRecovery accountId={accountId} cancel={() => recover(false)}
+              onFocusChange={onCodeFocus} onSetup={next => {
+                recover(false); setQrFailed(false); setReveal(next.qrSvg ? 'qr' : null); setSetup(next);
+              }} />
           : setup ? <>
             <Text style={styles.heading} accessibilityRole="header">Add Clu to your authenticator</Text>
-            {Platform.OS === 'web' && !!setup.qr && <>
-              <Text style={styles.body}>Scan this QR code with your authenticator app, or use the setup key below.</Text>
-              <Image source={{ uri: setup.qr }} accessibilityLabel="Private Clu setup QR code"
-                style={{ width: 192, height: 192, alignSelf: 'center' }} />
+            {setup.backup && <Text style={styles.small}>Keep your original entry. After confirming this new one, go back to sign-in on the other device and select the new label.</Text>}
+            <Text style={styles.subheading}>{setup.label}</Text>
+            {qrSource && !qrFailed && reveal === 'qr' && <>
+              <Text style={styles.body}>Scan this QR code with an authenticator on another device.</Text>
+              <View style={{ alignSelf: 'center', width: '100%', maxWidth: 240, padding: 14, backgroundColor: '#FFFFFF' }}>
+                <Image source={qrSource} accessibilityLabel="Private Clu setup QR code"
+                  cachePolicy="none" contentFit="contain" style={{ width: '100%', aspectRatio: 1 }}
+                  onError={() => { setQrFailed(true); setReveal(null); }} />
+              </View>
             </>}
-            <Text style={styles.body}>In your authenticator, choose “Enter a setup key”, name the account Clu and select time-based codes.</Text>
+            {qrSource && !qrFailed && <ModerationButton title={reveal === 'qr' ? 'Hide QR code' : 'Show QR code'}
+              onPress={() => setReveal(reveal === 'qr' ? null : 'qr')} />}
             <View style={styles.notice}>
-              <Text style={styles.value}>Keep a backup of the key somewhere safe and separate from your sign-in account. You’ll need it if you lose your device. Never share it.</Text>
-              {reveal && <Text selectable style={[styles.value, { fontWeight: '800', letterSpacing: 1 }]}>{setup.secret}</Text>}
-              <ModerationButton title={reveal ? 'Hide setup key' : 'Show setup key'} onPress={() => setReveal(!reveal)} />
+              <Text style={styles.value}>{!qrSource || qrFailed ? 'QR code unavailable. Use the setup key below.' : 'Using this device? Add Clu with the setup key.'}</Text>
+              {reveal === 'key' && <>
+                <Text style={styles.small}>In your authenticator, choose “Enter a setup key”, name the account {setup.label} and select time-based codes.</Text>
+                <Text selectable style={[styles.value, { fontWeight: '800', letterSpacing: 1 }]}>{setup.secret}</Text>
+              </>}
+              <ModerationButton title={reveal === 'key' ? 'Hide setup key' : 'Show setup key'}
+                onPress={() => setReveal(reveal === 'key' ? null : 'key')} />
+              <Text style={styles.small}>Back up your key somewhere safe in case you lose your device. Never share the key or QR code.</Text>
             </View>
-            <AuthenticatorCode code={code} onChange={setCode} busy={busy} label="Verify and turn on" submit={() => void run('verify')} />
+            <AuthenticatorCode code={code} onChange={setCode} busy={busy} onFocusChange={onCodeFocus} label="Verify and turn on" submit={() => void run('verify')} />
             <ModerationButton title="Cancel setup" disabled={busy} onPress={() => void run('cancel')} />
           </> : removing ? <>
             <Text accessibilityRole="header" style={styles.heading}>{factors.length === 1 ? 'Turn off two-step verification?' : 'Remove this authenticator?'}</Text>
             <Text style={styles.body}>{factors.length === 1
               ? 'Anyone who can sign in with a linked account could access Clu without a second code. Enter a fresh code to confirm.'
               : 'Enter a fresh code from the authenticator you want to remove. Your other authenticators will still work.'}</Text>
-            <AuthenticatorCode code={code} onChange={setCode} busy={busy} label={factors.length === 1 ? 'Confirm and turn off' : 'Confirm removal'}
+            <AuthenticatorCode code={code} onChange={setCode} busy={busy} onFocusChange={onCodeFocus} label={factors.length === 1 ? 'Confirm and turn off' : 'Confirm removal'}
               submit={() => void run('remove')} />
             <ModerationButton title="Cancel" disabled={busy} onPress={() => { setCode(''); setError(''); setRemoving(''); }} />
           </> : <>
             <Ionicons name={protectedAccount ? 'shield-checkmark' : 'shield-outline'} size={38} color={protectedAccount ? '#287448' : '#9B1C31'} />
             <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>
               {protectedAccount ? 'Two-step verification is on' : 'Protect your Clu account'}</Text>
-            <Text style={styles.body}>With two-step verification, new sign-ins with Google, Discord or email also require a six-digit code from an authenticator app.</Text>
+            <Text style={styles.body}>Two-step verification protects Google, Discord and email sign-ins with a six-digit authenticator code.</Text>
+            {protectedAccount && <ModerationButton title="Add a backup authenticator" primary disabled={busy}
+              onPress={() => { setCode(''); setError(''); recover(true); }} />}
             {protectedAccount ? factors.map((factor, index) => <ModerationButton key={factor.id} disabled={busy}
               title={factors.length === 1 ? 'Turn off two-step verification' : 'Remove ' + (factor.friendly_name || 'authenticator ' + (index + 1))}
               onPress={() => { setError(''); setRemoving(factor.id); }} />) : <>
-              <Text style={styles.body}>Use an authenticator that you can access independently of your Google or Discord account. SFU email verification only confirms your student status.</Text>
+              <Text style={styles.body}>Keep your authenticator separate from your Google or Discord account. A separate verified SFU mailbox can also help you sign in temporarily if you lose your authenticator.</Text>
               <ModerationButton title={busy ? 'Starting…' : 'Set up authenticator'} primary disabled={busy} onPress={() => void run('start')} />
             </>}
           </>}

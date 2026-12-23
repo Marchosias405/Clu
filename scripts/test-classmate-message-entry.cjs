@@ -12,6 +12,9 @@ const C = 'c0000000-0000-4000-8000-000000000003';
 const COURSE = 'd0000000-0000-4000-8000-000000000004';
 const COURSE2 = 'd0000000-0000-4000-8000-000000000006';
 const CHAT = 'e0000000-0000-4000-8000-000000000005';
+const fall = { id: 'fall', startsOn: '2026-09-09', status: 'current' };
+const ended = { ...fall, status: 'past' };
+const spring = { id: 'spring', startsOn: '2027-01-05', status: 'upcoming' };
 const compiled = ts.transpileModule(fs.readFileSync(path.join(root, 'src/app/courses/classmates.tsx'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true },
 }).outputText;
@@ -92,13 +95,16 @@ function harness(initial = {}) {
     '@/lib/messages': { startDirectConversation: (...args) => { const operation = deferred(); opens.push({ args, ...operation }); return operation.promise; } },
     '@/lib/avatars': { getProfileAvatarSignedUrl: async avatarPath => { calls.push(['avatar', avatarPath]); return avatarQueue.length ? avatarQueue.shift().promise : null; } },
     '@/lib/courses': {
-      getMyCourses: async () => { calls.push(['courses', userId]); return courseQueue.length ? courseQueue.shift().promise
-        : [COURSE, COURSE2].map(id => ({ id, code: id === COURSE ? 'CMPT 125' : 'CMPT 225', title: 'Computing' })); },
-      isCurrentCourse: () => state.currentCourse,
+      getAcademicTerms: async () => [spring, state.break ? ended : fall],
+      getMyCourses: async viewerId => { calls.push(['courses', viewerId]); return courseQueue.length ? courseQueue.shift().promise
+        : [COURSE, COURSE2].map(id => ({ id, code: id === COURSE ? 'CMPT 125' : 'CMPT 225', title: 'Computing',
+          membershipStatus: 'enrolled', status: 'active', term: !state.currentCourse ? spring : state.break ? ended : fall })); },
       getCourseClassmates: async id => { calls.push(['classmates', id, userId]); return classmateQueue.length ? classmateQueue.shift().promise : state.rows; },
     },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
   };
+  const clock = require('./course-list-fixture.cjs')(modules['@/lib/courses'], state.break ? '2027-01-05T07:59:59Z' : undefined);
+  modules['@/lib/courseList'] = clock.exports;
   const exports = {};
   vm.runInNewContext(compiled, { exports, require: name => {
     if (!(name in modules)) throw Error('Unexpected import: ' + name); return modules[name];
@@ -126,7 +132,7 @@ function harness(initial = {}) {
     assert.ok(found, 'Missing button ' + label); return found;
   }
   function press(label) { const found = button(label); assert.ok(!found.props.disabled); found.props.onPress(); render(); }
-  return { settle, render, press, button, blur, focus, appState, state, calls, opens, navigation, courseQueue, classmateQueue, avatarQueue,
+  return { clock, settle, render, press, button, blur, focus, appState, state, calls, opens, navigation, courseQueue, classmateQueue, avatarQueue,
     content: () => textOf(tree), allNodes: () => nodes(tree),
     switchAccount: id => { userId = id; dirty = true; render(); },
     switchCourse: id => { routeId = id; dirty = true; render(); },
@@ -168,6 +174,64 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     }
   }
   pass('A hidden verified classmate can send, and an unverified classmate gets a verification action');
+  for (const [isDiscoverable, canViewProfile, isVerified] of [[false, true, true], [true, false, true], [true, true, false]]) {
+    const app = harness({ break: true, isDiscoverable, isVerified, rows: [classmate(B, { canViewProfile, avatarPath: 'private/face.jpg' })] });
+    await app.settle();
+    assert.match(app.content(), /Computing/);
+    assert.doesNotMatch(app.content(), /Student b|View Profile|Message|Block student|Report student/);
+    assert.equal(app.calls.some(call => call[0] === 'avatar'), false);
+  }
+  pass('Anonymous previews during the break cannot open profiles or initiate messages');
+  {
+    const app = harness({ break: true });
+    await app.settle();
+    assert.match(app.content(), /Student b/);
+    assert.deepEqual(app.calls[0], ['courses', A]);
+    app.press('Message');
+    const refetch = deferred();
+    app.courseQueue.push(refetch);
+    app.clock.tick('2027-01-05T08:00:00Z'); await app.settle();
+    assert.doesNotMatch(app.content(), /Student b|View Profile/);
+    app.opens[0].resolve(CHAT);
+    refetch.resolve([{ id: COURSE, code: 'CMPT 125', term: ended, status: 'active', membershipStatus: 'enrolled' }]);
+    await app.settle();
+    assert.match(app.content(), /not available/);
+    assert.equal(app.navigation.length, 0);
+    assert.equal(app.calls.filter(call => call[0] === 'classmates').length, 1);
+    app.blur(); assert.equal(app.clock.subscriptions(), 0);
+    pass('A shared roster works through the break and clears at Vancouver midnight before the next response');
+  }
+  {
+    const app = harness({ break: true }); await app.settle();
+    app.appState('background'); await app.settle();
+    assert.equal(app.clock.subscriptions(), 0);
+    assert.doesNotMatch(app.content(), /Student b|View Profile/);
+    const reads = app.calls.length;
+    app.clock.tick('2027-01-05T08:00:00Z'); await app.settle();
+    assert.equal(app.calls.length, reads);
+    app.appState('active'); await app.settle();
+    assert.match(app.content(), /not available/);
+    assert.equal(app.calls.filter(call => call[0] === 'classmates').length, 1);
+    pass('After sleeping across the term boundary, a stale roster never reappears');
+  }
+  {
+    const app = harness({ break: true }), pending = deferred();
+    app.classmateQueue.push(pending); await app.settle();
+    pending.reject({ message: 'Classmate discovery is unavailable for this course.' }); await app.settle();
+    assert.match(app.content(), /final exam day/);
+    assert.match(app.content(), /rejoining/);
+    assert.doesNotMatch(app.content(), /Try Again|Student b|View Profile|Message/);
+    pass('Late membership denials explain the cutoff without suggesting a retry');
+  }
+  {
+    const app = harness({ break: true }), pending = deferred();
+    app.classmateQueue.push(pending); await app.settle();
+    pending.reject(Error('private network detail')); await app.settle();
+    assert.doesNotMatch(app.content(), /private network detail|final exam day/);
+    app.press('Try Again'); await app.settle();
+    assert.match(app.content(), /Student b/);
+    pass('Network failures during the break can still be retried');
+  }
   {
     const app = harness(); app.render();
     assert.equal(app.allNodes().find(node => node.type === 'LoadingSkeleton')?.props.variant, 'people');
@@ -262,7 +326,7 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     const app = harness(), pending = deferred(); app.courseQueue.push(pending); await app.settle();
     app.switchAccount(C); await app.settle();
     const reads = app.calls.filter(item => item[0] === 'classmates').length;
-    pending.resolve([{ id: COURSE, code: 'OLD', title: 'Old account course' }]); await app.settle();
+    pending.resolve([{ id: COURSE, code: 'OLD', title: 'Old account course', term: fall, status: 'active', membershipStatus: 'enrolled' }]); await app.settle();
     assert.equal(app.calls.filter(item => item[0] === 'classmates').length, reads);
     assert.ok(!app.content().includes('Old account')); pass('Stale course loads stop before launching classmate requests');
   }

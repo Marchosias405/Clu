@@ -437,3 +437,8 @@ verify_jwt = false
 # The worker validates the caller with Auth and checks its live database session.
 [functions.sfu-verification]
 verify_jwt = false
+
+# The recovery worker validates the bearer against Auth and matches its live
+# session, confirmed account email and current factors in a service-only RPC.
+[functions.mfa-recovery]
+verify_jwt = false

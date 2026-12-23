@@ -8,10 +8,9 @@
 -- Academic terms
 -- =========================================================
 --
--- 2026 date boundaries use SFU's published academic calendar:
---   Spring: classes Jan 5; exams end Apr 25
---   Summer: classes May 11; exams end Aug 23
---   Fall:   classes Sep 9; exams end Dec 20
+-- Keep the fixture identities stable for tests and make their dates agree
+-- with their status whenever a developer or CI creates a local database.
+-- The hosted catalog uses the school's published dates.
 
 insert into public.academic_terms (
   id,
@@ -30,8 +29,8 @@ values
     'Spring 2026',
     2026,
     'spring',
-    '2026-01-05',
-    '2026-04-25',
+    (statement_timestamp() at time zone 'America/Vancouver')::date - 180,
+    (statement_timestamp() at time zone 'America/Vancouver')::date - 70,
     'past'
   ),
   (
@@ -40,8 +39,8 @@ values
     'Summer 2026',
     2026,
     'summer',
-    '2026-05-11',
-    '2026-08-23',
+    (statement_timestamp() at time zone 'America/Vancouver')::date - 55,
+    (statement_timestamp() at time zone 'America/Vancouver')::date + 55,
     'current'
   ),
   (
@@ -50,8 +49,8 @@ values
     'Fall 2026',
     2026,
     'fall',
-    '2026-09-09',
-    '2026-12-20',
+    (statement_timestamp() at time zone 'America/Vancouver')::date + 70,
+    (statement_timestamp() at time zone 'America/Vancouver')::date + 180,
     'upcoming'
   )
 on conflict (code) do update

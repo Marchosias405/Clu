@@ -3,7 +3,6 @@ import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -27,11 +26,8 @@ import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { useProfile } from "@/context/ProfileContext";
 import { startDirectConversation } from "@/lib/messages";
 import { getProfileAvatarSignedUrl } from "@/lib/avatars";
-import {
-  getCourseClassmates,
-  getMyCourses,
-  isCurrentCourse,
-} from "@/lib/courses";
+import { getCourseClassmates } from "@/lib/courses";
+import { getCourseList, watchCourseDay } from "@/lib/courseList";
 import type {
   CourseClassmate,
   MyCourse,
@@ -141,8 +137,8 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
   const [isLoading, setIsLoading] =
     useState(true);
 
-  const [errorMessage, setErrorMessage] =
-    useState<string | null>(null);
+  const [loadError, setLoadError] =
+    useState<{ message: string; retry?: boolean } | null>(null);
 
   const loadClassmates = useCallback(
     async () => {
@@ -152,18 +148,16 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
       if (!routeCourseId || !viewerId) {
         setCourse(null);
         setClassmates([]);
-        setErrorMessage(
-          viewerId ? "No course was selected." : "Sign in to see your classmates."
-        );
+        setLoadError({ message: viewerId ? "No course was selected." : "Sign in to see your classmates." });
         setIsLoading(false);
         return;
       }
 
       setIsLoading(true);
-      setErrorMessage(null);
+      setLoadError(null);
 
       try {
-        const myCourses = await getMyCourses();
+        const myCourses = await getCourseList(viewerId);
         if (!isCurrent()) return;
 
         const selectedCourse =
@@ -172,16 +166,11 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
               item.id === routeCourseId
           ) ?? null;
 
-        if (
-          !selectedCourse ||
-          !isCurrentCourse(selectedCourse)
-        ) {
+        if (selectedCourse?.list !== "current") {
           setCourse(null);
           setClassmates([]);
 
-          setErrorMessage(
-            "This course is not available for current classmate discovery."
-          );
+          setLoadError({ message: "Classmates are not available for this course. Choose a course under Current Term." });
 
           return;
         }
@@ -224,14 +213,16 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
           );
 
         if (isCurrent()) setClassmates(displayClassmates);
-      } catch {
+      } catch (error) {
         if (!isCurrent()) return;
 
+        setCourse(null);
         setClassmates([]);
-
-        setErrorMessage(
-          "We couldn't load classmates for this course. Please try again."
-        );
+        const unavailable = error && typeof error === "object" && "message" in error &&
+          error.message === "Classmate discovery is unavailable for this course.";
+        setLoadError(unavailable
+          ? { message: "During the break, only students who joined by the final exam day and stayed enrolled can see classmates. Adding or rejoining after exams won’t unlock the list." }
+          : { message: "We couldn't load classmates for this course. Please try again.", retry: true });
       } finally {
         if (isCurrent()) setIsLoading(false);
       }
@@ -241,28 +232,38 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
-    ++focusEpoch.current;
-    setMessageError(null);
-    void loadClassmates();
-    return () => {
-      focused.current = false; ++focusEpoch.current; ++generation.current;
+    let stopWatching: (() => void) | undefined;
+    const clearRoster = () => {
+      ++focusEpoch.current; ++generation.current;
       setClassmates([]);
+      setCourse(null);
+      setMessageError(null);
       opening.current = null; setOpeningProfileId(null);
     };
-  }, [loadClassmates]));
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", state => {
+    const refresh = () => {
+      clearRoster();
+      void loadClassmates();
+    };
+    const onAppState = (state: string) => {
+      stopWatching?.();
       foreground.current = state === "active";
-      if (!foreground.current) {
-        ++focusEpoch.current; ++generation.current;
-        setClassmates([]);
-        opening.current = null; setOpeningProfileId(null);
+      if (foreground.current) {
+        stopWatching = watchCourseDay(refresh);
+        refresh();
+      } else {
+        stopWatching = undefined;
+        clearRoster();
       }
-      else if (focused.current) void loadClassmates();
-    });
-    return () => subscription.remove();
-  }, [loadClassmates]);
+    };
+    onAppState(AppState.currentState);
+    const subscription = AppState.addEventListener("change", onAppState);
+    return () => {
+      focused.current = false;
+      subscription.remove();
+      stopWatching?.();
+      clearRoster();
+    };
+  }, [loadClassmates]));
 
   const visibleClassmates = useMemo(() => {
     return [...classmates].sort(
@@ -286,9 +287,13 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
     } as any);
   };
 
+  const duringBreak = course?.term.status === "past";
+  const canContact = (item: DisplayClassmate) =>
+    !duringBreak || (showProfiles && item.canViewProfile);
+
   const handleMessage = async (profileId: string) => {
     if (!canMessage || !viewerId || profileId.toLowerCase() === viewerId.toLowerCase()
-      || !classmates.some(item => item.profileId === profileId) || !course
+      || !course || !classmates.some(item => item.profileId === profileId && canContact(item))
       || !focused.current || !foreground.current || opening.current || isLoading) return;
     const operation = {};
     const epoch = focusEpoch.current;
@@ -336,11 +341,11 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
           <View />
         </ScreenHeader>
 
-        {isLoading && visibleClassmates.length === 0 && !errorMessage ? (
+        {isLoading && visibleClassmates.length === 0 && !loadError ? (
           <ScrollView nativeID="clu-course-scroll-people" contentContainerStyle={styles.scrollContent}>
             <LoadingSkeleton variant="people" label="Loading classmates…" />
           </ScrollView>
-        ) : errorMessage ? (
+        ) : loadError ? (
           <ScrollView nativeID="clu-course-scroll-people" contentContainerStyle={styles.stateContainer} accessibilityLiveRegion="polite">
             <Ionicons
               name="alert-circle-outline"
@@ -349,14 +354,14 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
             />
 
             <Text style={styles.stateTitle}>
-              Unable to load classmates
+              {loadError.retry ? "Unable to load classmates" : "Classmates unavailable"}
             </Text>
 
             <Text style={styles.stateText}>
-              {errorMessage}
+              {loadError.message}
             </Text>
 
-            <Pressable
+            {loadError.retry && <Pressable
               style={styles.retryButton}
               accessibilityRole="button"
               accessibilityLabel="Retry loading classmates"
@@ -369,7 +374,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
               >
                 Try Again
               </Text>
-            </Pressable>
+            </Pressable>}
           </ScrollView>
         ) : (
           <ScrollView nativeID="clu-course-scroll-people"
@@ -393,7 +398,9 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
             <Text style={[styles.subtitle, { marginBottom: 16 }]}>Sorted by shared interests</Text>
             {verificationStatus !== "loading" && (!showProfiles || visibleClassmates.some(item => !item.canViewProfile)) && (
               <View style={styles.privacyNote}>
-                <Text style={styles.privacyText}>{verificationStatus === "verified"
+                <Text style={styles.privacyText}>{duringBreak
+                  ? "During the break, you can message classmates here only if you’re SFU verified and you both share your profiles."
+                  : verificationStatus === "verified"
                   ? "Your profile is hidden. You can see classmates’ interests, majors and years. Sending a direct message shares your names with each other."
                   : "You can see classmates’ interests, majors and years. Verify your SFU email to message classmates. Sharing your profile after verification also lets you see full profiles of classmates who share theirs."}</Text>
                 <Pressable accessibilityRole="button" onPress={() => router.push(verificationStatus === "verified" ? "/profile/settings" : "/profile/verify-sfu")} style={styles.visibilityLink}>
@@ -424,7 +431,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                 {visibleClassmates.map(
                   (item) => {
                     const identified = showProfiles && item.canViewProfile;
-                    const showMessage = verificationStatus === "verified" && item.profileId.toLowerCase() !== viewerId?.toLowerCase();
+                    const showMessage = verificationStatus === "verified" && canContact(item) && item.profileId.toLowerCase() !== viewerId?.toLowerCase();
                     const displayName = identified ? item.displayName : "Classmate";
                     const interests = identified ? item.sharedInterests : item.interests;
 
