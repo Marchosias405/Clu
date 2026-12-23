@@ -263,6 +263,8 @@ select is(public.ios_launch_count(), (select expected from landing_total),
   'A suspended account sees the same public total as a guest');
 select throws_ok($$select public.get_my_conversation_summaries()$$, 'PT403',
   'Your Clu account is temporarily suspended.', 'Suspended users cannot load the inbox');
+select throws_ok($$select public.my_sfu_recovery_remaining()$$, 'PT403',
+  'Your Clu account is temporarily suspended.', 'Suspended users cannot check the SFU recovery timer');
 select throws_ok($$select messaging_private.inbox_summaries(20, null, null)$$, 'PT403',
   'Your Clu account is temporarily suspended.', 'A direct helper call also checks account standing');
 select throws_ok(format('select public.%I(%s)',p.proname,c.args),'PT403',

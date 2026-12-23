@@ -82,7 +82,7 @@ jobs:
         run: node --test scripts/test-public-client-security.cjs
 
       - name: Check Edge worker authentication and allowed origins
-        run: node --test scripts/test-edge-request-boundaries.mjs scripts/test-sfu-verification-mail.mjs
+        run: node --test scripts/test-edge-request-boundaries.mjs scripts/test-sfu-verification-mail.mjs scripts/test-mfa-recovery-mail.mjs
 
       - name: Check server, browser and native auth initialization
         run: npm run test:auth-runtime

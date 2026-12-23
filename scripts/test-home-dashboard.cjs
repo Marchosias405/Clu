@@ -1,5 +1,6 @@
 /* global __dirname */
 // Exercise the Home screen's loading lifecycle and destinations without network access.
+const courseListFixture = require('./course-list-fixture.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,9 +15,12 @@ const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
 }).outputText;
 const nodes = node => Array.isArray(node) ? node.flatMap(nodes) : node && typeof node === 'object' ? [node, ...nodes(node.props.children)] : [];
 const text = node => Array.isArray(node) ? node.map(text).join('') : node == null || typeof node === 'boolean' ? '' : typeof node === 'object' ? text(node.props.children) : String(node);
-const course = (id, current = true) => ({ id, code: 'CMPT ' + id, title: 'Course ' + id, current });
+const fall = { id: 'fall', startsOn: '2026-09-09' };
+const spring = { id: 'spring', startsOn: '2027-01-05' };
+const course = (id, current = true) => ({ id, code: 'CMPT ' + id, title: 'Course ' + id, current,
+  term: current ? fall : spring, membershipStatus: 'enrolled', status: 'active' });
 
-function home() {
+function home(now) {
   const reads = [], routes = [], slots = [], snapshots = [];
   let user = { id: 'student-a' }, profile = { id: 'student-a', displayName: '  Alex Rivera  ' };
   let tree, cursor, dirty = true, nextEffect, effect, cleanup, focused = true;
@@ -53,10 +57,12 @@ function home() {
     '@/context/ProfileContext': { useProfile: () => ({ profile }) },
     '../../components/ScreenHeader': 'ScreenHeader', '../../components/NotificationBell': 'NotificationBell',
     '@/lib/courses': {
+      getAcademicTerms: async () => [spring, fall],
       getMyCourses: accountId => new Promise((resolve, reject) => reads.push({ accountId, resolve, reject })),
-      isCurrentCourse: item => item.current,
     },
   };
+  const clock = courseListFixture(modules['@/lib/courses'], now);
+  modules['@/lib/courseList'] = clock.exports;
   const exports = {};
   vm.runInNewContext(code, { exports, console: { error() {} }, require(name) {
     assert.ok(name in modules, 'Unexpected import ' + name); return modules[name];
@@ -85,7 +91,7 @@ function home() {
     dirty = true; render();
   }
   render();
-  return { reads, routes, snapshots, button, press, settle, blur, focus, switchUser, loaders: type => nodes(tree).filter(node => node.type === type), text: () => text(tree) };
+  return { clock, reads, routes, snapshots, button, press, settle, blur, focus, switchUser, loaders: type => nodes(tree).filter(node => node.type === type), text: () => text(tree) };
 }
 
 test('Home uses the signed-in name and only current courses, with working navigation', async () => {
@@ -100,6 +106,22 @@ test('Home uses the signed-in name and only current courses, with working naviga
   assert.equal(app.routes[0].pathname, '/courses/classmates'); assert.equal(app.routes[0].params.courseId, '120');
   app.press('View points'); app.press('View all courses'); app.press('Find a campus request');
   assert.deepEqual(app.routes.slice(1), ['/(tabs)/profile', '/courses', '/requests']);
+});
+
+test('Home keeps the last semester over winter break and changes at Vancouver midnight even with no new courses', async () => {
+  const midnight = courseListFixture.vancouverMidnight(spring.startsOn);
+  const app = home(midnight - 120_000);
+  const ended = { ...course('120'), current: false, term: { ...fall, status: 'past' } };
+  app.reads[0].resolve([ended]); await app.settle();
+  app.press('CMPT 120, Course 120. View classmates');
+  assert.equal(app.routes[0].pathname, '/courses/classmates'); assert.equal(app.routes[0].params.courseId, '120');
+  app.clock.tick(midnight - 1_000);
+  assert.equal(app.reads.length, 1);
+  app.clock.resume(midnight);
+  app.reads[1].resolve([ended]); await app.settle();
+  assert.doesNotMatch(app.text(), /CMPT 120/);
+  assert.ok(app.button('Add a course'));
+  app.blur(); assert.equal(app.clock.subscriptions(), 0);
 });
 
 test('an empty successful response offers Add a course and routes to the picker', async () => {

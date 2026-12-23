@@ -27,45 +27,203 @@ export async function signInChallenge(auth: Auth, token: string, accountId: stri
   throw new Error('Unable to check two-step verification.');
 }
 
-// Used by both the active login and the isolated reauthentication clients
-// for account deletion. Never substitute a token from a different session.
-export async function verifyTotp(auth: Auth, accountId: string, factorId: string, code: string): Promise<string> {
-  if (!factorId || !/^\d{6}$/.test(code)) throw new Error('Enter the six digits from your authenticator.');
-  const failed = new Error('Couldn’t verify that code. Check your connection and try the next code.');
-  try {
-    const session = await auth.getSession();
-    if (session.error || session.data.session?.user.id !== accountId) throw failed;
-    const { data, error } = await auth.mfa.challengeAndVerify({ factorId, code });
-    if (error || !data?.access_token || data.user?.id !== accountId) throw failed;
-    return data.access_token;
-  } catch {
-    throw failed;
+// Never render a provider message. Only these app-authored errors can cross
+// the sign-in boundary, including when the SDK throws instead of returning.
+class VerificationError extends Error {}
+
+const unavailable = 'Couldn’t verify that code. Check your connection, then try again.';
+
+function verificationFailure(error: unknown): VerificationError {
+  const { code, status } = (error ?? {}) as { code?: string; status?: number };
+  if (status === 429 || code === 'over_request_rate_limit') {
+    return new VerificationError('Too many attempts. Wait a few minutes before trying again.');
+  }
+  switch (code) {
+    case 'mfa_verification_failed':
+      return new VerificationError('That code didn’t match. Check which account you used in your authenticator and turn on automatic date and time. Use a fresh code from the matching Clu entry.');
+    case 'mfa_challenge_expired':
+      return new VerificationError('The verification request expired. Enter a new code to try again.');
+    case 'mfa_ip_address_mismatch':
+      return new VerificationError('Your network changed. Stay on one connection and try a fresh code.');
+    case 'mfa_verification_rejected':
+    case 'mfa_totp_verify_not_enabled':
+      return new VerificationError('Two-step verification is unavailable. Contact support@joinclu.app without sharing any codes or keys.');
+    case 'mfa_factor_not_found':
+    case 'bad_jwt':
+    case 'session_not_found':
+    case 'session_expired':
+      return new VerificationError('Your sign-in or authenticator changed. Sign out and sign in again.');
+    default:
+      return new VerificationError(unavailable);
   }
 }
 
-export type Setup = { id: string; secret: string; qr: string };
+export function verificationMessage(error: unknown) {
+  return error instanceof VerificationError ? error.message : unavailable;
+}
 
-export async function beginSetup(client: SupabaseClient, accountId: string): Promise<Setup> {
+// Used by both the active login and the isolated reauthentication clients
+// for account deletion. Never substitute a token from a different session.
+export async function verifyTotp(auth: Auth, accountId: string, factorId: string, code: string): Promise<string> {
+  if (!factorId || !/^\d{6}$/.test(code)) throw new VerificationError('Enter the six digits from your authenticator.');
+  const sessionChanged = () => verificationFailure({ code: 'session_not_found' });
+  try {
+    const session = await auth.getSession();
+    if (session.error) throw session.error;
+    if (session.data.session?.user.id !== accountId) throw sessionChanged();
+    const { data, error } = await auth.mfa.challengeAndVerify({ factorId, code });
+    if (error) throw error;
+    if (!data?.access_token || data.user?.id !== accountId) throw sessionChanged();
+    return data.access_token;
+  } catch (error) {
+    throw error instanceof VerificationError ? error : verificationFailure(error);
+  }
+}
+
+export type Setup = { id: string; label: string; secret: string; qrSvg: string; backup: boolean };
+
+// Only surface messages written here. An SDK failure can contain private details.
+class SetupError extends Error {}
+
+export function setupErrorMessage(error: unknown) {
+  return error instanceof SetupError ? error.message : 'Couldn’t start setup. Check your connection and try again.';
+}
+
+type RecoveryAction = 'send' | 'support' | 'backup';
+const recoveryUnavailable = 'Email recovery is unavailable. Try again later or contact support@joinclu.app.';
+
+// Supabase still regards this as a first-factor login. Clu's own server
+// authorizes exactly one live session, never an account-wide MFA change.
+export async function sfuAccessSeconds(client: SupabaseClient, token: string): Promise<number> {
+  try {
+    const { data, error } = await client.rpc('my_sfu_recovery_remaining')
+      .setHeader('Authorization', 'Bearer ' + token);
+    return !error && typeof data === 'number' && Number.isInteger(data) && data > 0 && data <= 28800 ? data : 0;
+  } catch {
+    // Ordinary locked sessions cannot pass the API pre-request check.
+    return 0;
+  }
+}
+
+export function sfuRecoveryAddress(value: string) {
+  const address = value.trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9._-]{0,63}@sfu\.ca$/.test(address) && !address.includes('..') && !address.includes('.@') ? address : '';
+}
+
+export async function recoverWithSfu(client: SupabaseClient, accountId: string, email: string, code?: string) {
+  const address = sfuRecoveryAddress(email);
+  if (!address) throw new SetupError('Use the SFU email you verified, without a plus tag.');
+  const verify = code !== undefined;
+  if (verify && !/^[A-F0-9]{12}$/.test(code)) throw new SetupError('Enter the 12 characters from the SFU email.');
+  try {
+    const current = await client.auth.getSession();
+    const login = current.data.session;
+    if (current.error || !login || login.user.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    const { data, error } = await client.functions.invoke('mfa-recovery', {
+      body: verify ? { action: 'verify-sfu', email: address, code } : { action: 'send-sfu', email: address },
+      headers: { Authorization: 'Bearer ' + login.access_token },
+    });
+    if (error?.context?.status === 429) throw new SetupError('Too many requests. Please wait before trying again.');
+    if (error?.context?.status === 401 || error?.context?.status === 403) {
+      throw new SetupError('Use a fresh sign-in with a separate, previously verified SFU mailbox, or choose another recovery option.');
+    }
+    if (error?.context?.status === 400) throw new SetupError('Check the address and newest SFU code. It may have expired.');
+    if (error || data?.status !== (verify ? 'granted' : 'sent')) throw new SetupError(recoveryUnavailable);
+    if (!verify) return;
+    // JWT issuance is measured in whole seconds. A token issued before or
+    // during confirmation must not gain access. The gate checks the new token.
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    const live = await client.auth.getSession();
+    if (live.error || live.data.session?.user.id !== accountId ||
+        live.data.session.access_token !== login.access_token) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    const refreshed = await client.auth.refreshSession();
+    if (refreshed.error || refreshed.data.session?.user.id !== accountId ||
+        refreshed.data.session.access_token === login.access_token) {
+      throw new SetupError('Couldn’t refresh this sign-in. Reopen Clu and try again.');
+    }
+  } catch (error) {
+    throw error instanceof SetupError ? error : new SetupError(recoveryUnavailable);
+  }
+}
+
+// The worker takes no destination or user ID. It derives both from the login
+// and validates the live session before sending or consuming a challenge.
+async function requestRecovery(client: SupabaseClient, token: string, action: RecoveryAction, code?: string) {
+  const body = action === 'send' ? { action } : { action: 'verify', purpose: action, code };
+  const { data, error } = await client.functions.invoke('mfa-recovery', {
+    body, headers: { Authorization: 'Bearer ' + token },
+  });
+  if (error) {
+    switch (error.context?.status) {
+      case 400: throw new SetupError('That recovery code is invalid or expired. Use the latest email.');
+      case 429: throw new SetupError('Too many requests. Wait before trying again.');
+      case 401:
+      case 403: throw new SetupError('This session can’t complete recovery. Check the account and device or contact support@joinclu.app.');
+      default: throw new SetupError(recoveryUnavailable);
+    }
+  }
+  if (data?.status !== (action === 'send' ? 'sent' : action)) throw new SetupError(recoveryUnavailable);
+  return data;
+}
+
+export async function emailRecovery(client: SupabaseClient, accountId: string, action: RecoveryAction, code?: string) {
+  try {
+    if (action !== 'send' && !/^[A-F0-9]{12}$/.test(code ?? '')) throw new SetupError('Enter the 12 characters from the email.');
+    const current = await client.auth.getSession();
+    const login = current.data.session;
+    if (current.error || !login || login.user.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    const data = await requestRecovery(client, login.access_token, action, code);
+    if (action === 'support') {
+      if (typeof data.reference !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(data.reference)) {
+        throw new SetupError(recoveryUnavailable);
+      }
+      return data.reference as string;
+    }
+    if (action === 'backup') {
+      const fresh = await client.auth.getSession();
+      if (fresh.error || fresh.data.session?.access_token !== login.access_token ||
+          fresh.data.session?.user.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    }
+    return '';
+  } catch (error) {
+    throw error instanceof SetupError ? error : new SetupError(recoveryUnavailable);
+  }
+}
+
+export async function beginSetup(client: SupabaseClient, accountId: string, backupCode?: string): Promise<Setup> {
   // Do not offer enrollment on older deployments or if PostgREST has not
   // picked up the enforcement hook yet. This is checked again on every setup.
   const ready = await client.rpc('is_mfa_enforcement_ready');
-  if (ready.error || ready.data !== true) throw new Error('Two-step verification is not ready on this server yet. Try again later.');
+  if (ready.error) throw new Error('Unable to check two-step verification.');
+  if (ready.data !== true) throw new SetupError('Two-step verification is not ready on this server yet. Try again later.');
   const session = await client.auth.getSession();
   const login = session.data.session;
+  const backup = backupCode !== undefined;
   if (session.error || !login || login.user.id !== accountId ||
-      (await readFactors(client.auth, login.access_token, accountId)).length) {
-    throw new Error('Your account changed. Open two-step verification again.');
+      Boolean((await readFactors(client.auth, login.access_token, accountId)).length) !== backup) {
+    throw new SetupError('Your account changed. Open two-step verification again.');
   }
+  // Auth still requires a two-step session to add a second factor. No email
+  // response creates a session, removes a factor, or unlocks the login gate.
+  if (backup) await emailRecovery(client, accountId, 'backup', backupCode);
   // Leaving setup (including a closed tab) may leave an unverified factor
   // until Auth expires it. Give a retry its own name without deleting others.
+  // Authenticator apps display the QR issuer, while Clu reads friendly_name.
+  // Use the same public label for both and for manual key entry.
+  // Older "Clu xxxxxxxx" names were internal and never appeared in the QR.
+  const label = 'Clu-' + globalThis.crypto.randomUUID().slice(0, 8);
   const { data, error } = await client.auth.mfa.enroll({
-    factorType: 'totp', issuer: 'Clu', friendlyName: 'Clu ' + globalThis.crypto.randomUUID().slice(0, 8),
+    factorType: 'totp', issuer: label, friendlyName: label,
   });
+  // Auth enrollment can be paused independently of the Data API safeguard.
+  if (error?.code === 'mfa_totp_enroll_not_enabled') {
+    throw new SetupError('New authenticator setup is paused. Try again later. You can keep signing in as usual.');
+  }
   if (error || !data?.totp?.secret || !data.id) throw new Error('Couldn’t start setup. Check your connection and try again.');
-  // Render only as an image on web. The native setup uses the same key.
-  const svg = data.totp.qr_code?.replace(/^data:image\/svg\+xml;utf-8,/, '');
-  return { id: data.id, secret: data.totp.secret,
-    qr: svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) : '' };
+  // Auth JS prefixes the SVG with a data URI. Keep it with the in-memory
+  // enrollment only. An absent image must not prevent manual setup.
+  const svg = data.totp.qr_code?.replace(/^data:image\/svg\+xml;utf-8,/, '') ?? '';
+  return { id: data.id, label, secret: data.totp.secret, qrSvg: svg.includes('<svg') ? svg : '', backup };
 }
 
 export async function removeAuthenticator(auth: Auth, accountId: string, factorId: string, code: string) {

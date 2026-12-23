@@ -14,6 +14,25 @@ vm.runInNewContext(ts.transpileModule(source, {
 }).outputText, { exports: api, crypto, Error });
 
 const accountId = 'student';
+test('temporary student access is bound to a bearer and rejects malformed lifetimes', async () => {
+  for (const [data, expected] of [[1, 1], [28800, 28800], [28801, 0], [-1, 0], [1.1, 0], ['42', 0], [null, 0]]) {
+    const rpc = name => ({ setHeader: (key, value) => {
+      assert.deepEqual([name, key, value], ['my_sfu_recovery_remaining', 'Authorization', 'Bearer current']);
+      return { data };
+    } });
+    assert.equal(await api.sfuAccessSeconds({ rpc }, 'current'), expected);
+  }
+  assert.equal(await api.sfuAccessSeconds({ rpc() { throw Error(); } }, 'current'), 0);
+});
+
+test('reject an unrelated mailbox, malformed code and account switch before requesting SFU access', async () => {
+  const client = { auth: { getSession: async () => ({ data: { session: { user: { id: 'other' } } } }) } };
+  for (const email of ['a@other.test', 't+ag@sfu.ca', 'a..b@sfu.ca', 'a.@sfu.ca']) {
+    await assert.rejects(api.recoverWithSfu(client, accountId, email), /SFU email/);
+  }
+  await assert.rejects(api.recoverWithSfu(client, accountId, 'a@sfu.ca', '123456'), /12 characters/);
+  await assert.rejects(api.recoverWithSfu(client, accountId, 'a@sfu.ca'), /sign-in changed/);
+});
 const verified = { factor_type: 'totp', status: 'verified', id: 'app' };
 const pending = { ...verified, status: 'unverified', id: 'pending' };
 function fixture() {
@@ -43,7 +62,8 @@ function fixture() {
       enroll: async options => {
         calls.push(options.friendlyName);
         assert.equal(options.factorType, 'totp');
-        assert.equal(options.issuer, 'Clu');
+        assert.equal(options.issuer, options.friendlyName);
+        assert.match(options.issuer, /^Clu-[0-9a-f]{8}$/);
         return { data: { id: 'new', totp: { secret: 'fixture', qr_code: 'data:image/svg+xml;utf-8,<svg/>' } } };
       },
       unenroll: async ({ factorId }) => {
@@ -101,10 +121,59 @@ test('a missing server safeguard prevents setup, and abandoned setups can be ret
   assert.equal(calls.length, 0);
   state.user.factors = [pending];
   const setup = await api.beginSetup(client, accountId);
-  assert.match(setup.qr, /^data:image\/svg\+xml;charset=utf-8,%3Csvg/);
+  assert.equal(setup.qrSvg, '<svg/>');
+  assert.equal(setup.label, calls[0]);
   await api.beginSetup(client, accountId);
   assert.equal(calls.length, 2);
   assert.notEqual(calls[0], calls[1]);
+});
+
+test('verification only exposes safe guidance for returned and thrown Auth failures', async () => {
+  const { auth } = fixture();
+  const raw = 'private-diagnostics 012345';
+  for (const [code, status, expected] of [
+    ['mfa_verification_failed', 422, /automatic date and time/],
+    ['mfa_ip_address_mismatch', 422, /network changed/],
+    ['mfa_challenge_expired', 422, /expired/],
+    ['mfa_factor_not_found', 404, /sign in again/],
+    ['mfa_totp_verify_not_enabled', 403, /unavailable/],
+    ['over_request_rate_limit', 429, /Too many attempts/],
+    [undefined, 429, /Too many attempts/],
+    ['unexpected_failure', 500, /connection/],
+  ]) {
+    const error = Object.assign(new Error(raw), { code, status });
+    for (const throws of [true, false]) {
+      auth.mfa.challengeAndVerify = async () => {
+        if (throws) throw error;
+        return { data: null, error };
+      };
+      await assert.rejects(api.verifyTotp(auth, accountId, verified.id, '012345'), cause => {
+        assert.match(api.verificationMessage(cause), expected);
+        assert.doesNotMatch(cause.message, /private-diagnostics|012345/);
+        return true;
+      });
+    }
+    assert.doesNotMatch(api.verificationMessage(error), /private-diagnostics|012345/);
+  }
+});
+
+test('backup setup stops on a rotated login, different user, missing factor or malformed proof', async () => {
+  const { client, state, calls, auth } = fixture();
+  const code = 'ABC123ABC123';
+  let requests = 0;
+  client.functions = { invoke: async () => {
+    requests++;
+    auth.getSession = async () => ({ data: { session: { user: state.user, access_token: 'another-session' } } });
+    return { data: { status: 'backup' } };
+  } };
+  await assert.rejects(api.beginSetup(client, accountId, code));
+  state.user.factors = [verified];
+  await assert.rejects(api.beginSetup(client, 'other', code));
+  await assert.rejects(api.beginSetup(client, accountId, '123456'));
+  assert.equal(requests, 0);
+  await assert.rejects(api.beginSetup(client, accountId, code));
+  assert.equal(requests, 1);
+  assert.deepEqual(calls, []);
 });
 
 test('removal requires a fresh same-account challenge, then refreshes assurance', async () => {

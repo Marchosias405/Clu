@@ -25,6 +25,10 @@ The [catalog migration](../supabase/migrations/20261218174148_admin_course_catal
 
 The worker and admin dashboard drive calendar rollover. A term is current from its first day through its final day in the school's time zone. After that, new fetches and approvals stop. You can still turn off weekly refresh for cleanup. The worker claims the oldest eligible job, skipping ended semesters. It renews a 30-minute lease every minute, including during long fetches. If it stops, jobs stay queued or eventually expire and unattended rollover pauses until the next check. No client or browser needs to stay open when the worker is running.
 
+**Between terms**, Home and Courses → Current Term keep showing the student's saved courses from the most recent semester that started. On the next semester's start date in Vancouver, those courses move to Previous Terms even if the student has no new courses. Enter the next semester in the calendar before it starts.
+
+Tap a course on Home to open Classmates. Under Courses, use the Classmates button for the roster or the course title for reviews. During the break, the roster is limited to students who joined by the final exam day and stayed enrolled. Adding or rejoining after exams does not grant access. To message a classmate from the roster during the break, the sender must be SFU verified and both students must share their profiles. Blocks and suspensions still apply.
+
 Stopping the worker leaves its service-role credential valid. Restrict access to the host and secret store. If you suspect exposure, isolate the host and coordinate credential rotation with the owners of all services using the key. Update `SUPABASE_SERVICE_ROLE_KEY` in the worker's secret store and restart the supervised worker on a trusted host. It reads the key at startup. Verify the dependent services and confirm **Last worker check** advances after the restart before resuming imports.
 
 ## Access and recovery

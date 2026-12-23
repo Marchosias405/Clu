@@ -25,16 +25,11 @@ import NotificationBell from "../../components/NotificationBell";
 import { useAuth } from "@/context/AuthContext";
 
 import {
-  getMyCourses,
   courseDetailsLabel,
-  isCurrentCourse,
-  isPreviousCourse,
-  isUpcomingCourse,
   leaveCourse,
 } from "@/lib/courses";
+import { getCourseList, watchCourseDay, type CourseFilter, type ListedCourse } from "@/lib/courseList";
 import type { MyCourse } from "@/types";
-
-type CourseFilter = "current" | "upcoming" | "previous";
 
 const COLORS = {
   primary: "#9B1C31",
@@ -87,7 +82,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
     useState<CourseFilter>("current");
 
   const [search, setSearch] = useState("");
-  const [courses, setCourses] = useState<MyCourse[]>([]);
+  const [courses, setCourses] = useState<ListedCourse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<
     string | null
@@ -104,7 +99,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
     setErrorMessage(null);
 
     try {
-      const result = await getMyCourses(userId);
+      const result = await getCourseList(userId);
       if (!active.current || ticket !== loadEpoch.current) return;
       setCourses(result);
     } catch {
@@ -129,7 +124,9 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
       setPendingRemoval(null);
       setRemoveError(null);
       void loadCourses();
+      const stopWatching = watchCourseDay(loadCourses);
       return () => {
+        stopWatching();
         active.current = false;
         loadBusy.current = false;
         loadEpoch.current += 1;
@@ -138,25 +135,10 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
     }, [loadCourses])
   );
 
-  const currentCourses = useMemo(
-    () => courses.filter(isCurrentCourse),
-    [courses]
-  );
-
-  const previousCourses = useMemo(
-    () => courses.filter(isPreviousCourse),
-    [courses]
-  );
-
-  const upcomingCourses = useMemo(() => courses.filter(isUpcomingCourse), [courses]);
-
   const query = search.trim().toLowerCase();
 
   const filteredCourses = useMemo(() => {
-    const source =
-      selectedFilter === "current"
-        ? currentCourses
-        : selectedFilter === "upcoming" ? upcomingCourses : previousCourses;
+    const source = courses.filter(course => course.list === selectedFilter);
 
     if (!query) {
       return source;
@@ -171,18 +153,16 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
           .includes(query)
     );
   }, [
-    currentCourses,
-    previousCourses,
-    upcomingCourses,
+    courses,
     query,
     selectedFilter,
   ]);
 
   const currentTermLabel =
-    currentCourses[0]?.term.displayName ?? "Current Courses";
+    courses.find(course => course.list === "current")?.term.displayName ?? "Current Courses";
 
-  const handleOpenClassmates = (course: MyCourse) => {
-    if (!active.current || !isCurrentCourse(course)) return;
+  const handleOpenClassmates = (course: ListedCourse) => {
+    if (!active.current || leaveBusy.current || course.list !== "current") return;
     router.push({
       pathname: "/courses/classmates",
       params: {
@@ -446,7 +426,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
                       </Pressable>
 
                       <View style={styles.courseActions}>
-                        {isCurrentCourse(course) && <Pressable
+                        {course.list === "current" && <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`Find classmates in ${course.code}`}
                           style={styles.classmatesButton}

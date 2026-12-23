@@ -6,7 +6,7 @@ const path = require('node:path');
 const project = 'udbijakeasbvoycjyghe';
 const origin = 'https://' + project + '.supabase.co';
 const expoProject = 'a5524197-aec7-42b0-a8ea-37d5fe714c68';
-const workers = ['account-deletion', 'android-push', 'email-verified', 'sfu-verification'];
+const workers = ['account-deletion', 'android-push', 'email-verified', 'sfu-verification', 'mfa-recovery'];
 
 // These local migrations have separate rollout checkpoints. Keep their SQL
 // under CI coverage, but outside the workdir used by Preview db push.

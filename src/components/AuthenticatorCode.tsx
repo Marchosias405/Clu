@@ -11,9 +11,10 @@ type Props = {
   factors?: Authenticator[];
   factorId?: string;
   onSelect?(id: string): void;
+  onFocusChange?(focused: boolean): void;
 };
 
-export default function AuthenticatorCode({ code, onChange, busy, submit, label, factors, factorId, onSelect }: Props) {
+export default function AuthenticatorCode({ code, onChange, busy, submit, label, factors, factorId, onSelect, onFocusChange }: Props) {
   const disabled = busy || code.length !== 6;
   return <View style={{ gap: 12 }}>
     {factors && factors.length > 1 && <>
@@ -24,6 +25,7 @@ export default function AuthenticatorCode({ code, onChange, busy, submit, label,
     </>}
     <Text style={styles.value}>Authenticator code</Text>
     <TextInput accessibilityLabel="Authenticator code" value={code} editable={!busy}
+      onFocus={() => onFocusChange?.(true)} onBlur={() => onFocusChange?.(false)}
       onChangeText={value => onChange(value.replace(/\D/g, '').slice(0, 6))}
       placeholder="000000" placeholderTextColor="#88797B" autoComplete="one-time-code"
       keyboardType="number-pad" autoCorrect={false} returnKeyType="done"

@@ -23,10 +23,7 @@ import NotificationBell from "../../components/NotificationBell";
 
 import { useAuth } from "@/context/AuthContext";
 import { useProfile } from "@/context/ProfileContext";
-import {
-  getMyCourses,
-  isCurrentCourse,
-} from "@/lib/courses";
+import { getCourseList, watchCourseDay } from "@/lib/courseList";
 import type { MyCourse } from "@/types";
 
 const COLORS = {
@@ -83,9 +80,9 @@ export default function HomeDashboardScreen() {
       setCourseState(previous => ({ userId, courses: previous.userId === userId ? previous.courses : [], loading: true, error: null }));
 
       try {
-        const courses = await getMyCourses(userId);
+        const courses = await getCourseList(userId);
 
-        if (isCurrentRead()) setCourseState({ userId, courses: courses.filter(isCurrentCourse), loading: false, error: null });
+        if (isCurrentRead()) setCourseState({ userId, courses: courses.filter(course => course.list === "current"), loading: false, error: null });
       } catch {
         if (isCurrentRead()) {
           setCourseState(previous => ({ ...previous, loading: false, error: "Unable to refresh your courses. Check your connection and try again." }));
@@ -101,7 +98,9 @@ export default function HomeDashboardScreen() {
     useCallback(() => {
       focused.current = true;
       void loadCurrentCourses();
+      const stopWatching = watchCourseDay(loadCurrentCourses);
       return () => {
+        stopWatching();
         focused.current = false;
         readSequence.current += 1;
         pendingRead.current = null;
@@ -109,15 +108,8 @@ export default function HomeDashboardScreen() {
     }, [loadCurrentCourses])
   );
 
-  const handleOpenCourse = (
-    courseId: string
-  ) => {
-    router.push({
-      pathname: "/courses/classmates",
-      params: {
-        courseId,
-      },
-    } as any);
+  const handleOpenCourse = (course: MyCourse) => {
+    router.push({ pathname: "/courses/classmates", params: { courseId: course.id } });
   };
 
   return (
@@ -253,7 +245,7 @@ export default function HomeDashboardScreen() {
                     accessibilityLabel={`${course.code}, ${course.title}. View classmates`}
                     style={styles.courseCard}
                     onPress={() =>
-                      handleOpenCourse(course.id)
+                      handleOpenCourse(course)
                     }
                   >
                     {!compact && <View style={styles.courseBadge}>
