@@ -146,13 +146,23 @@ test('the actual Preview bundle retains pilot migrations missing from the previo
   }
 });
 
-const built = { app:{id:expoProject}, platform:'ANDROID',distribution:'INTERNAL',buildProfile:'preview',
+test('Android Preview increments the remote version code automatically', () => {
+  const config = require('../../eas.json');
+  assert.equal(config.cli.appVersionSource, 'remote');
+  assert.equal(config.build.preview.android.autoIncrement, true);
+});
+
+const built = { appBuildVersion:'28', app:{id:expoProject}, platform:'ANDROID',distribution:'INTERNAL',buildProfile:'preview',
   gitCommitHash:sha,message:'Preview CI '+sha,id:'12345678-1234-1234-1234-123456789012',
   status:'FINISHED',artifacts:{buildUrl:'https://example.invalid/preview.apk'} };
-function expoFixture(results) {
+function expoFixture(results, counter = { versionCode: '27' }) {
   const commands = [];
   return { commands, eas(args) {
     commands.push(args);
+    if (args[0] === 'build:version:get') {
+      assert.deepEqual(args.slice(1), ['--platform', 'android', '--profile', 'preview', '--non-interactive', '--json']);
+      return counter;
+    }
     if (args[0] === 'build') return [{ id: built.id }];
     assert.equal(args[0], 'build:view');
     return results.shift();
@@ -163,7 +173,7 @@ test('only this workflow receipt can resume a Preview APK', async () => {
   const fresh = expoFixture([]);
   const receipt = submitOrResume(sha, null, fresh.eas);
   assert.deepEqual(receipt, { id: built.id, sha });
-  assert.deepEqual(fresh.commands.map(args => args[0]), ['build']);
+  assert.deepEqual(fresh.commands.map(args => args[0]), ['build:version:get', 'build']);
   for (const status of ['FINISHED', 'IN_QUEUE']) {
     const previous = expoFixture([{ ...built, status }, built]);
     assert.deepEqual(submitOrResume(sha, receipt, previous.eas), receipt);
@@ -173,12 +183,32 @@ test('only this workflow receipt can resume a Preview APK', async () => {
   assert.throws(() => submitOrResume('b'.repeat(40), receipt, fresh.eas));
 });
 
+test('a reset or missing Expo counter stops submission before using a build', () => {
+  for (const versionCode of ['1', '26', undefined, '27x']) {
+    const fixture = expoFixture([], { versionCode });
+    assert.throws(() => submitOrResume(sha, null, fixture.eas), /versionCode/);
+    assert.deepEqual(fixture.commands.map(args => args[0]), ['build:version:get']);
+  }
+});
+
+test('new and reused Preview install links must upgrade the last local APK', async () => {
+  const receipt = { id: built.id, sha };
+  for (const appBuildVersion of ['1', '26', '27', undefined, '28.5', '28x', '2100000001']) {
+    const old = { ...built, appBuildVersion };
+    assert.throws(() => submitOrResume(sha, receipt, expoFixture([old]).eas), /versionCode/);
+    await assert.rejects(waitForApk(receipt, expoFixture([old]).eas), /versionCode/);
+  }
+  const queued = { ...built, status: 'IN_QUEUE', appBuildVersion: undefined };
+  const fixture = expoFixture([queued, { ...built, appBuildVersion: '29' }]);
+  assert.ok((await waitForApk(receipt, fixture.eas, async () => {})).endsWith(built.id));
+});
+
 test('terminal receipts can be replaced and mismatched builds fail closed', async () => {
   const receipt = { id: built.id, sha };
   for (const changes of [{ status:'ERRORED' }, { status:'CANCELED' }, { expirationDate:'2020-01-01' }]) {
     const fixture = expoFixture([{ ...built, ...changes }]);
     submitOrResume(sha, receipt, fixture.eas);
-    assert.deepEqual(fixture.commands.map(args => args[0]), ['build:view', 'build']);
+    assert.deepEqual(fixture.commands.map(args => args[0]), ['build:view', 'build:version:get', 'build']);
   }
   for (const changes of [{ id:'other' }, { app:{id:'other'} }, { gitCommitHash:'b'.repeat(40) }, { distribution:'STORE' }, { message:'other' }]) {
     assert.throws(() => submitOrResume(sha, receipt, expoFixture([{ ...built, ...changes }]).eas));

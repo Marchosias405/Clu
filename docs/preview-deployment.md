@@ -4,7 +4,15 @@ Before changing recovery emails or the Expo Hosting `account` alias, follow the 
 
 For the authenticator rollout, follow the [Auth release order](account-security.md#server-and-client-rollout). Confirm new TOTP enrollment is disabled on Preview and verification stays enabled for existing factors. Keep enrollment closed until enforcement, the three follow-up migrations, SFU worker, recovery and both clients have passed their checks. A successful workflow alone does not open enrollment.
 
-GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the four Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
+GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the five Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
+
+## Android updates
+
+Clu uses [Expo's remote Android version counter](https://docs.expo.dev/build-reference/app-versions/). The local Pixel 7 APK reserved code **27**. Android Preview increments that counter for each new build, so the next cloud build should use **28 or higher**. Production shares the same Android package and counter. The displayed version can stay at 1.0.0.
+
+- Check the counter with `eas build:version:get --platform android --profile preview`. A reset counter stops submission before a build is spent. The workflow checks the finished APK's version again before sharing its link, including on retries.
+- Before distributing another local APK, coordinate with any pending builds, reserve a higher code using `eas build:version:set --platform android --profile preview` and update `lastLocalVersionCode` in [the APK checks](../scripts/release/preview-apk.cjs) and the matching tests. Never lower the remote counter.
+- Keep the package and signing key unchanged. Test by installing over the previous APK and confirming that Android offers **Update** and retains app data. If Android rejects the update, compare the version codes and signing certificates before retrying.
 
 ## Browser deletion status
 
@@ -130,7 +138,7 @@ To verify CD with an already signed APK, update `.github/preview-apk.json` in a 
 ## What gets released
 
 - Preview is pinned to `udbijakeasbvoycjyghe`. A dry run checks the migration history in an isolated work directory before requesting an APK. The deployment skips seed data and role imports. Ten historical retention and signup-policy migrations have separate rollout checkpoints. Their exact filenames are listed in [preview.cjs](../scripts/release/preview.cjs). Review the rollout and dry run before changing that list.
-- Functions are `account-deletion`, `android-push`, `email-verified` and `sfu-verification`, using the JWT settings in `supabase/config.toml`. Existing schedules, dashboard Auth configuration, worker secrets and the separately hosted password-reset page have their own rollout procedures.
+- Functions are `account-deletion`, `android-push`, `email-verified`, `sfu-verification` and `mfa-recovery`, using the JWT settings in `supabase/config.toml`. Existing schedules, dashboard Auth configuration, worker secrets and the separately hosted password-reset page have their own rollout procedures.
 - If the run fails partway through, fix the cause and rerun the failed jobs while that commit is still current. Migration history preserves completed migrations. The APK step resumes the build ID saved by this workflow run. A missing receipt or an expired, failed, or canceled build requires a new submission. Functions can be deployed again. The install link is published in the run summary after the checks pass.
 
 Run the offline release checks with `node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs`. For the provider setup, see [Expo builds on CI](https://docs.expo.dev/build/building-on-ci/) and [Supabase deployment environments](https://supabase.com/docs/guides/deployment/managing-environments).

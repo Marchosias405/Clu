@@ -4,7 +4,7 @@
 
 See what a course is like before enrolling. Clu brings student-written reviews, classmates and campus requests into one app. Android and the web pilot share accounts, messages and points through Supabase.
 
-[Explore the project](https://joinclu.app/) · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory) · [Open the web pilot](https://clu--pilot.expo.app/) · [Android v26](#android-preview-v26) · [Manual phone tests](#manual-phone-tests)
+[Explore the project](https://joinclu.app/) · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory) · [Open the web pilot](https://clu--pilot.expo.app/) · [Android v27](#android-preview-v27) · [Manual phone tests](#manual-phone-tests)
 
 ## Inside Clu
 
@@ -15,14 +15,14 @@ See what a course is like before enrolling. Clu brings student-written reviews, 
 
 Screens show sample reviews, profiles and postings.
 
-## Android Preview v26
+## Android Preview v27
 
 [Open the web pilot](https://clu--pilot.expo.app/) · [Reset a password](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) · [Start the phone checklist](#manual-phone-tests)
 
-**Pixel 7 test build** · `Clu-Pixel7-v26.apk` · Android version 1.0.0 (26) · ARM64. The signed APK is distributed separately. Its signing certificate matches v25. The Windows tester at the end of this page runs a much older build.
+**Pixel 7 test build** · `Clu-Pixel7-v27.apk` · Android version 1.0.0 (27) · ARM64. The signed APK is distributed separately. Install it over v26 and choose **Update**. The app code and signing certificate match v26. The Windows tester at the end of this page runs a much older build. See [Android build numbering](docs/preview-deployment.md#android-updates).
 
 ```text
-SHA-256  932d64d7ee37f03b8542cfaae45d0d22d77c7f33d6c8791855f08cd94d1a40c4
+SHA-256  24ffd0a05dee48410b2140095f2a0d8cc0e5c3be7fbe9f0f3871340e648bcd0c
 ```
 
 ### What changed since v19
@@ -73,7 +73,7 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 
 ## 🚧 Remaining before launch
 
-- Finish the [v26 phone tests](#manual-phone-tests). Keep conditional tests pending when the required test accounts, dates or isolated catalog are unavailable.
+- Finish the [phone tests on v27](#manual-phone-tests). Keep conditional tests pending when the required test accounts, dates or isolated catalog are unavailable.
 - Before promoting this branch, review the [follow-up suspension check for the SFU recovery timer](supabase/migrations/20261223083000_sfu_recovery_standing.sql). It is separate from the three live migrations and still pending on Preview.
 - Review the [Preview workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml), [release guide](docs/preview-deployment.md) and [database guard](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database) before promoting changes. A future web release needs its own current [SFU delivery check](docs/preview-deployment.md#sfu-verification-before-promotion).
 - Complete the separate retention and cleanup rollout, verify a hosted backup restore, configure production sign-in and mail delivery, and publish the operator name, privacy mailbox and final policies.
@@ -81,7 +81,7 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 
 ## Manual phone tests
 
-**Start with [the v26 changes](#new-v26-checks).** Then finish the [23 open checks](#open-checks-from-the-original-plan) and [match or retest 13 older results](#match-or-retest-the-v18-results). No physical v26 passes have been reported yet. Count each checkbox once, even when it covers several IDs.
+**Run [the v26 checks](#new-v26-checks) on v27.** Keep the existing test IDs and record the installed build with each result. Then finish the [23 open checks](#open-checks-from-the-original-plan) and [match or retest 13 older results](#match-or-retest-the-v18-results). The v26 → v27 update retained app data on an Android 15 emulator. Physical Pixel 7 confirmation is still pending. Count each checkbox once, even when it covers several IDs.
 
 | Pixel 7 record | Result |
 | --- | --- |
@@ -99,7 +99,7 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 
 ### New v26 checks
 
-- [ ] **UP26 · Install or update.** Note your version, profile, balance and points history. Install the signed v26 APK over the existing app where possible. Stop on a signature mismatch. Reopen twice and check the session, navigation, animations and history. Record a clean install separately.
+- [ ] **UP26 · Install or update.** Note your version, profile, balance and points history. Install the signed v27 APK over v26 where possible. Choose **Update** and keep the existing installation. Stop on a signature mismatch. Reopen twice and check the session, navigation, animations and history. Record a clean install separately.
 - [ ] **TERM26 · Between semesters.** Compare Home and Current Term after exams. Still-enrolled courses stay visible, completed courses remain under Previous Terms, future courses stay upcoming and courses you left are absent.
 - [ ] **HOME26 · Destination.** Tap an eligible Home course and check the correct Classmates roster opens. Go back. In Courses, check the same course’s title opens reviews and its Classmates button opens the roster.
 - [ ] **ROSTER26 · Break cutoff.** Compare two eligible classmates with a separate late enrollee or rejoiner. Both students must have enrolled by the last exam day and stayed enrolled. A late student can neither open the roster nor appear in it. Verify sharing, verification, blocks and suspensions still restrict profiles and messages.

@@ -5,10 +5,22 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { expoProject } = require('./preview.cjs');
 const { owner, slug } = require('../../app.json').expo;
 
+// The signed Pixel 7 release was built locally and reserved on EAS.
+const lastLocalVersionCode = 27;
+function requireVersionCode(value, minimum) {
+  const code = Number(value);
+  assert.ok((typeof value === 'string' || typeof value === 'number') &&
+    Number.isSafeInteger(code) && String(code) === String(value) && code >= minimum && code <= 2100000000,
+    'Expected Android versionCode ' + minimum + ' or higher. Check the Expo Android counter before retrying.');
+}
+
 const unfinished = new Set(['NEW', 'PENDING_UPLOAD', 'IN_QUEUE', 'IN_PROGRESS']);
 function usable(build) {
-  return build.status === 'FINISHED' && !!build.artifacts?.buildUrl &&
+  const ready = build.status === 'FINISHED' && !!build.artifacts?.buildUrl &&
     (!build.expirationDate || Date.parse(build.expirationDate) > Date.now());
+  // Also validate an APK reused from a receipt, which skips submission.
+  if (ready) requireVersionCode(build.appBuildVersion, lastLocalVersionCode + 1);
+  return ready;
 }
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 function checkBuild(build, id, sha) {
@@ -27,6 +39,9 @@ function submitOrResume(sha, receipt, eas) {
     if (usable(build) || unfinished.has(build.status)) return receipt;
     assert.ok(['ERRORED', 'CANCELED', 'FINISHED'].includes(build.status), 'Unknown Expo build status');
   }
+  // A reset remote counter would spend a build on an Android downgrade.
+  const remote = eas(['build:version:get', '--platform', 'android', '--profile', 'preview', '--non-interactive', '--json']);
+  requireVersionCode(remote?.versionCode, lastLocalVersionCode);
   const [build] = eas(['build','--platform','android','--profile','preview','--message','Preview CI ' + sha,
     '--no-wait','--non-interactive','--json']);
   assert.ok(build && uuid.test(build.id), 'Missing Expo build ID');
