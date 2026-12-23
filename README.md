@@ -33,7 +33,7 @@ SHA-256  24ffd0a05dee48410b2140095f2a0d8cc0e5c3be7fbe9f0f3871340e648bcd0c
 - **Backup and support.** A recovery code sent to the Clu sign-in mailbox lets a fully authenticated device add a backup authenticator. Without that device, the code can create a reference for an independent support review. Neither the code nor the reference unlocks the account on its own. [Account recovery steps](docs/account-security.md)
 - **Web recovery and live activity.** The password reset page links to the pilot in a separate tab without passing reset details. An older session that still needs the second step should stop receiving new messages and alerts until verified.
 
-**Preview status · December 23, 2026.** Both web links above were published and checked. The [break roster](supabase/migrations/20261223064000_break_classmates.sql), [backup and support](supabase/migrations/20261223074500_mfa_recovery.sql) and [temporary SFU access](supabase/migrations/20261223081000_sfu_recovery.sql) migrations are live with the updated recovery worker. The [ten deferred migrations](scripts/release/preview.cjs) remain separate. The regular SFU inbox delivery check passed. Recovery tests used a simulated inbox, so delivery of the new SFU sign-in code still needs a real phone check.
+**Preview status · December 23, 2026.** Both web links above were published and checked. The [break roster](supabase/migrations/20261223064000_break_classmates.sql), [backup and support](supabase/migrations/20261223074500_mfa_recovery.sql), [temporary SFU access](supabase/migrations/20261223081000_sfu_recovery.sql) and [suspension check for the SFU recovery timer](supabase/migrations/20261223083000_sfu_recovery_standing.sql) migrations are live with the updated recovery worker. The [ten deferred migrations](scripts/release/preview.cjs) remain separate. The regular SFU inbox delivery check passed. Recovery tests used a simulated inbox, so delivery of the new SFU sign-in code still needs a real phone check.
 
 ## Recent improvements
 
@@ -74,7 +74,6 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 ## 🚧 Remaining before launch
 
 - Finish the [phone tests on v27](#manual-phone-tests). Keep conditional tests pending when the required test accounts, dates or isolated catalog are unavailable.
-- Before promoting this branch, review the [follow-up suspension check for the SFU recovery timer](supabase/migrations/20261223083000_sfu_recovery_standing.sql). It is separate from the three live migrations and still pending on Preview.
 - Review the [Preview workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml), [release guide](docs/preview-deployment.md) and [database guard](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database) before promoting changes. A future web release needs its own current [SFU delivery check](docs/preview-deployment.md#sfu-verification-before-promotion).
 - Complete the separate retention and cleanup rollout, verify a hosted backup restore, configure production sign-in and mail delivery, and publish the operator name, privacy mailbox and final policies.
 - Finish production credentials, internal testing, store listings, privacy disclosures, crash monitoring, support and rollback procedures. Group conversations and creator-made quests remain deferred.

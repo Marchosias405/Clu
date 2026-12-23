@@ -2,7 +2,7 @@
 
 Before changing recovery emails or the Expo Hosting `account` alias, follow the [password recovery rollout and rollback guide](password-recovery-rollout.md). Publish and verify the code-entry page first.
 
-For the authenticator rollout, follow the [Auth release order](account-security.md#server-and-client-rollout). Confirm new TOTP enrollment is disabled on Preview and verification stays enabled for existing factors. Keep enrollment closed until enforcement, the three follow-up migrations, SFU worker, recovery and both clients have passed their checks. A successful workflow alone does not open enrollment.
+For the initial authenticator rollout, follow the [Auth release order](account-security.md#server-and-client-rollout). Confirm new TOTP enrollment is disabled on Preview and verification stays enabled for existing factors. Keep enrollment closed until enforcement, the three follow-up migrations, SFU worker, recovery and both clients have passed their checks. A successful workflow alone does not open enrollment.
 
 GitHub Actions builds an internal Android APK for the commit that passed CI on `main`. After the APK succeeds, it applies reviewed database migrations to **Clu Preview**, deploys the five Edge Functions and checks Auth, email callbacks and SFU verification. Open **Actions → Deploy Preview → Summary** for the install link and commit.
 
