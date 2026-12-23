@@ -1,5 +1,6 @@
 /* global __dirname */
 // Exercise the Home screen's loading lifecycle and destinations without network access.
+const courseListFixture = require('./course-list-fixture.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -60,7 +61,7 @@ function home(now) {
       getMyCourses: accountId => new Promise((resolve, reject) => reads.push({ accountId, resolve, reject })),
     },
   };
-  const clock = require('./course-list-fixture.cjs')(modules['@/lib/courses'], now);
+  const clock = courseListFixture(modules['@/lib/courses'], now);
   modules['@/lib/courseList'] = clock.exports;
   const exports = {};
   vm.runInNewContext(code, { exports, console: { error() {} }, require(name) {
@@ -108,14 +109,15 @@ test('Home uses the signed-in name and only current courses, with working naviga
 });
 
 test('Home keeps the last semester over winter break and changes at Vancouver midnight even with no new courses', async () => {
-  const app = home('2027-01-05T07:58:00Z');
+  const midnight = courseListFixture.vancouverMidnight(spring.startsOn);
+  const app = home(midnight - 120_000);
   const ended = { ...course('120'), current: false, term: { ...fall, status: 'past' } };
   app.reads[0].resolve([ended]); await app.settle();
   app.press('CMPT 120, Course 120. View classmates');
   assert.equal(app.routes[0].pathname, '/courses/classmates'); assert.equal(app.routes[0].params.courseId, '120');
-  app.clock.tick('2027-01-05T07:59:59Z');
+  app.clock.tick(midnight - 1_000);
   assert.equal(app.reads.length, 1);
-  app.clock.resume('2027-01-05T08:00:00Z');
+  app.clock.resume(midnight);
   app.reads[1].resolve([ended]); await app.settle();
   assert.doesNotMatch(app.text(), /CMPT 120/);
   assert.ok(app.button('Add a course'));

@@ -31,3 +31,13 @@ module.exports = function courseListFixture(api, now = '2026-10-15T12:00:00Z') {
     subscriptions: () => listeners.size + timers.size,
   };
 };
+
+// Resolve the local boundary with the runtime's Vancouver rules. Older and newer
+// time-zone databases disagree on the winter offset after 2026.
+module.exports.vancouverMidnight = function vancouverMidnight(day) {
+  const probe = Date.parse(day + 'T08:00:00Z');
+  const hour = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Vancouver', hour: '2-digit', hourCycle: 'h23',
+  }).format(probe);
+  return probe - Number(hour) * 3_600_000;
+};

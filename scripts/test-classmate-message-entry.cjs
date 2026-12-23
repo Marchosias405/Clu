@@ -1,5 +1,6 @@
 /* global __dirname */
 // Run the actual classmate component with controlled auth, focus and async responses.
+const courseListFixture = require('./course-list-fixture.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,6 +16,7 @@ const CHAT = 'e0000000-0000-4000-8000-000000000005';
 const fall = { id: 'fall', startsOn: '2026-09-09', status: 'current' };
 const ended = { ...fall, status: 'past' };
 const spring = { id: 'spring', startsOn: '2027-01-05', status: 'upcoming' };
+const springStart = courseListFixture.vancouverMidnight(spring.startsOn);
 const compiled = ts.transpileModule(fs.readFileSync(path.join(root, 'src/app/courses/classmates.tsx'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true },
 }).outputText;
@@ -103,7 +105,7 @@ function harness(initial = {}) {
     },
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
   };
-  const clock = require('./course-list-fixture.cjs')(modules['@/lib/courses'], state.break ? '2027-01-05T07:59:59Z' : undefined);
+  const clock = courseListFixture(modules['@/lib/courses'], state.break ? springStart - 1_000 : undefined);
   modules['@/lib/courseList'] = clock.exports;
   const exports = {};
   vm.runInNewContext(compiled, { exports, require: name => {
@@ -190,7 +192,7 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     app.press('Message');
     const refetch = deferred();
     app.courseQueue.push(refetch);
-    app.clock.tick('2027-01-05T08:00:00Z'); await app.settle();
+    app.clock.tick(springStart); await app.settle();
     assert.doesNotMatch(app.content(), /Student b|View Profile/);
     app.opens[0].resolve(CHAT);
     refetch.resolve([{ id: COURSE, code: 'CMPT 125', term: ended, status: 'active', membershipStatus: 'enrolled' }]);
@@ -207,7 +209,7 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(app.clock.subscriptions(), 0);
     assert.doesNotMatch(app.content(), /Student b|View Profile/);
     const reads = app.calls.length;
-    app.clock.tick('2027-01-05T08:00:00Z'); await app.settle();
+    app.clock.tick(springStart); await app.settle();
     assert.equal(app.calls.length, reads);
     app.appState('active'); await app.settle();
     assert.match(app.content(), /not available/);

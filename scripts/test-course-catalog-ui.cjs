@@ -1,5 +1,6 @@
 /* global __dirname */
 // Run the actual course screens with controlled focus, accounts, timers and network responses.
+const courseListFixture = require('./course-list-fixture.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -112,7 +113,7 @@ function harness(screen = 'add', initial = {}) {
     '../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
     '../../components/NotificationBell': { default: 'NotificationBell', __esModule: true },
   };
-  const clock = require('./course-list-fixture.cjs')(api, initial.now);
+  const clock = courseListFixture(api, initial.now);
   modules['@/lib/courseList'] = clock.exports;
   const directoryModule = {};
   const directorySource = fs.readFileSync(path.join(root, 'src/lib/courseReviewDirectory.ts'), 'utf8');
@@ -500,7 +501,8 @@ async function ready(initial) { const app = harness('add', initial); await app.s
   });
   await test('the break shows only the last started semester and rolls saved courses forward on the first day', async () => {
     const summer = { id: 'summer', displayName: 'Summer 2026', startsOn: '2026-05-11', status: 'past' };
-    const app = harness('mine', { now: '2026-09-09T06:59:59Z', terms: [fall, summer], memberships: [
+    const midnight = courseListFixture.vancouverMidnight(fall.startsOn);
+    const app = harness('mine', { now: midnight - 1_000, terms: [fall, summer], memberships: [
       course('end', summer), course('new', fall, { code: 'MATH 151' }),
       course('left', summer, { code: 'LEFT', membershipStatus: 'left' }),
       course('archive', summer, { code: 'ARCHIVED', status: 'archived' }),
@@ -517,7 +519,7 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     assert.match(app.content(), /ARCHIVED/); assert.match(app.content(), /DONE/);
     app.press('Upcoming'); assert.match(app.content(), /MATH 151/);
     assert.equal(app.allNodes().some(node => node.props.accessibilityLabel?.startsWith('Find classmates in ')), false);
-    app.clock.tick('2026-09-09T07:00:00Z'); await app.settle();
+    app.clock.tick(midnight); await app.settle();
     assert.doesNotMatch(app.content(), /MATH 151/);
     app.press('Current Term'); assert.match(app.content(), /MATH 151/); assert.doesNotMatch(app.content(), /CMPT 120/);
     app.press('Previous Terms'); assert.match(app.content(), /CMPT 120/); assert.doesNotMatch(app.content(), /Classmates/);
