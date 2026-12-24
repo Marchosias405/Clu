@@ -239,5 +239,18 @@ select is(pg_temp.act(2,202,'send-backup-setup','sixth+another@example.test','b'
 update auth.mfa_factors set status='unverified' where user_id=pg_temp.uid(6);
 select is(pg_temp.act(6,106,'verify-backup-email','sixth@example.test','c')->>'status','denied',
   'The code cannot be used after removal of the last authenticator');
+-- Ordinary Clu account deletion preserves an Auth tombstone.
+select ok(exists(select from mfa_private.backup_emails where user_id=pg_temp.uid(6))
+  and exists(select from mfa_private.backup_email_attempts where user_id=pg_temp.uid(6)),
+  'The departing student has a backup and recovery attempts before deletion');
+insert into account_private.deletions(id,profile_id,receipt_hash)
+  values(pg_temp.uid(902),pg_temp.uid(6),decode(repeat('01',32),'hex'));
+select ok(exists(select from auth.users where id=pg_temp.uid(6))
+  and not exists(select from mfa_private.backup_emails where user_id=pg_temp.uid(6))
+  and not exists(select from mfa_private.backup_email_attempts where user_id=pg_temp.uid(6)),
+  'Account deletion clears backup data even when the Auth row remains');
+select ok(exists(select from mfa_private.backup_emails where user_id=pg_temp.uid(1))
+  and exists(select from mfa_private.backup_email_attempts where user_id=pg_temp.uid(5)),
+  'Deletion leaves other accounts and mail reservations alone');
 select * from finish();
 rollback;

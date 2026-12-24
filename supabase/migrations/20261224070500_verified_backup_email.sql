@@ -34,6 +34,21 @@ alter table mfa_private.backup_email_attempts enable row level security;
 revoke all on mfa_private.backup_emails, mfa_private.backup_email_attempts
   from public, anon, authenticated, service_role;
 
+-- Clu soft-deletes Auth users, so the hard-delete cascade is not enough.
+-- Clear only the departing student's recovery configuration and challenges.
+create function mfa_private.clear_deleted_backup_email()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  delete from mfa_private.backup_email_attempts where user_id = new.profile_id;
+  delete from mfa_private.backup_emails where user_id = new.profile_id;
+  return null;
+end;
+$$;
+revoke all on function mfa_private.clear_deleted_backup_email()
+  from public, anon, authenticated, service_role;
+create trigger clear_deleted_backup_email after insert on account_private.deletions
+  for each row execute function mfa_private.clear_deleted_backup_email();
+
 -- Conservative alias comparison is for independence and send limits only.
 -- Delivery and verification require the exact, normalized address.
 create function mfa_private.mailbox_group(address text)
