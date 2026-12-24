@@ -99,6 +99,12 @@ function guardMigrations(mode, workdir, isApproved, cli, report) {
   const args = ['db', 'push', '--linked', '--include-all'];
   const dry = cli([...args, '--dry-run', '--workdir', workdir]);
   const names = parsePlan(dry.stdout, dry.stderr);
+  // The first release used a different SFU quota key. Never enable its
+  // writer on its own, or assume an interrupted rollout has no old keys.
+  const setup = names.findIndex(name => name.startsWith('20261224070500_'));
+  const limits = names.findIndex(name => name.startsWith('20261224075501_'));
+  assert.ok((setup === -1 && limits === -1) || (setup >= 0 && limits > setup),
+    'Split backup email rollout. Check existing records before continuing. See docs/account-security.md#split-upgrades.');
   if (!names.length) {
     report('No pending migrations for Preview ' + linked + '.');
     return;

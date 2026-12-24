@@ -200,6 +200,74 @@ test('backup setup stops on a rotated login, different user, missing assurance o
   assert.deepEqual(calls, []);
 });
 
+test('uncertain delivery is distinct from a rejected send in both backup email flows', async () => {
+  for (const action of ['send-backup-email', 'send-backup-setup']) {
+    const { client, calls } = fixture();
+    const request = { action, email: 'backup@example.org', ...(action === 'send-backup-setup' && { revision: 'none' }) };
+    for (const status of [400, 401, 403, 409, 422, 429, 503, null]) {
+      client.functions = { invoke: async () => {
+        if (!status) throw new Error('private-diagnostics');
+        return { error: { context: { status } } };
+      } };
+      await assert.rejects(api.updateBackup(client, accountId, request), error => {
+        assert.equal(api.isBackupSendUncertain(error), status === 503 || status === null);
+        assert.equal(api.backupRefreshRetry(error), null);
+        assert.doesNotMatch(error.message, /private-diagnostics/);
+        return true;
+      });
+    }
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('refresh-only retry after verification requires the original session and a live grant', async () => {
+  for (const outcome of ['success', 'noGrant', 'switched', 'rotated', 'signedOut', 'switchDuringCheck']) {
+    const { client, auth, calls, state } = fixture();
+    let live = (await auth.getSession()).data.session;
+    auth.getSession = async () => ({ data: { session: live } });
+    client.functions = { invoke: async (_, options) => {
+      calls.push(options.body.action);
+      return { data: { status: 'granted' } };
+    } };
+    auth.refreshSession = async () => {
+      calls.push('refresh');
+      if (outcome === 'success') throw new Error('private-diagnostics');
+      return { error: new Error('private-diagnostics'), data: { session: null } };
+    };
+    let retry;
+    await assert.rejects(api.updateBackup(client, accountId, {
+      action: 'verify-backup-email', email: 'other@example.test', code: 'ABCDEF012345',
+    }), error => {
+      retry = api.backupRefreshRetry(error);
+      assert.equal(typeof retry, 'function');
+      assert.match(error.message, /refresh this sign-in/);
+      assert.doesNotMatch(error.message, /private-diagnostics|ABCDEF012345/);
+      return true;
+    });
+    const changed = { user: { id: 'other' }, access_token: 'other' };
+    if (outcome === 'switched') live = changed;
+    if (outcome === 'rotated') live = { ...live, access_token: 'new-login' };
+    if (outcome === 'signedOut') live = null;
+    auth.refreshSession = async () => {
+      calls.push('retry');
+      live = { user: state.user, access_token: 'renewed' };
+      return auth.getSession();
+    };
+    client.rpc = name => ({ setHeader(key, value) {
+      calls.push([name, key, value]);
+      if (outcome === 'switchDuringCheck') live = changed;
+      return { data: outcome === 'noGrant' ? 0 : 18000 };
+    } });
+    if (outcome === 'success') await retry();
+    else await assert.rejects(retry);
+    const expected = ['verify-backup-email', 'refresh'];
+    if (['success', 'noGrant', 'switchDuringCheck'].includes(outcome)) {
+      expected.push('retry', ['my_sfu_recovery_remaining', 'Authorization', 'Bearer renewed']);
+    }
+    assert.deepEqual(calls, expected, outcome);
+  }
+});
+
 test('lost sign-in replies need a confirmed grant for the renewed bearer and never replay a code', async () => {
   for (const response of [{ error: { context: { status: 503 } } }, { data: { status: 'unexpected' } },
     { error: new Error('transport') }, null]) {

@@ -306,6 +306,77 @@ test('a sign-in that already uses SFU mail offers separate recovery help', async
   }
 });
 
+test('a lost initial send lets a delivered code work without a resend in setup and sign-in', async () => {
+  for (const setup of [true, false]) {
+    const { state, auth, press, settle, find, contains, shows } = setup ? fixture(true) : loginFixture();
+    const email = 'backup@example.org';
+    const send = setup ? 'Send verification code' : 'Send sign-in code';
+    const verify = setup ? 'Verify backup email' : 'Verify code and sign in';
+    await settle();
+    await press(setup ? 'Add backup email' : 'Use my backup email');
+    find('Code', 'Backup email').onChangeText(email);
+    await settle();
+    state.response = { error: { context: { status: 429 } } };
+    await press(send);
+    assert.ok(contains('Too many requests') && !find('Code', 'Backup email code'));
+    state.response = setup ? new Error('private-diagnostics') : { error: { context: { status: 503 } } };
+    await press(send);
+    assert.ok(contains('couldn’t confirm delivery') && !contains('private-diagnostics'));
+    assert.ok(find('Button', verify).disabled && find('Button', 'Resend code'));
+    assert.equal(find('Code', 'Backup email code').value, '');
+    find('Code', 'Backup email code').onChangeText('abcd-ef01 2345');
+    await settle();
+    if (setup) {
+      state.response = { data: { status: 'configured' } };
+      state.backupStatus = { data: { status: 'configured', revision } };
+    } else {
+      state.response = { data: { status: 'granted' } };
+      state.remaining = 28000;
+      auth.refreshSession = async () => {
+        state.session = { ...state.session, access_token: 'sfu' };
+        return auth.getSession();
+      };
+    }
+    await press(verify);
+    assert.equal(state.recovery.length, 3);
+    assert.deepEqual(state.recovery[2], { action: setup ? 'verify-backup-setup' : 'verify-backup-email', email, code: 'ABCDEF012345' });
+    assert.ok(setup ? find('Button', 'Change backup email') : shows('Temporary email sign-in'));
+  }
+});
+
+test('after failed refresh, retry sign-in only refreshes and never sends or submits a second code', async () => {
+  const { auth, state, settle, press, find, shows } = loginFixture();
+  await settle();
+  await press('Use my backup email');
+  find('Code', 'Backup email').onChangeText('backup@example.org');
+  await settle();
+  await press('Send sign-in code');
+  find('Code', 'Backup email code').onChangeText('ABCDEF012345');
+  await settle();
+  state.response = { data: { status: 'granted' } };
+  await press('Verify code and sign in');
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    assert.equal(state.refreshes, attempt);
+    assert.ok(!find('Frame') && !find('Code'));
+    for (const title of ['Verify code and sign in', 'Send sign-in code', 'Resend code']) {
+      assert.ok(!find('Button', title));
+    }
+    if (attempt === 1) await press('Retry sign-in');
+  }
+  state.remaining = 28795;
+  auth.refreshSession = async () => {
+    state.refreshes++;
+    state.session = { ...state.session, access_token: 'sfu' };
+    return auth.getSession();
+  };
+  const retry = find('Button', 'Retry sign-in');
+  retry.onPress(); retry.onPress();
+  await settle();
+  assert.equal(state.refreshes, 3);
+  assert.deepEqual(state.recovery.map(req => req.action), ['send-backup-email', 'verify-backup-email']);
+  assert.ok(shows('Temporary email sign-in') && !find('Button', 'Remove authenticator'));
+});
+
 test('a lost sign-in response never opens Clu or claims success without a current server grant', async () => {
   for (const remaining of [0, 28795]) {
     const { auth, state, settle, press, find, shows, contains } = loginFixture();

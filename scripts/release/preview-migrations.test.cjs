@@ -36,6 +36,26 @@ function setup(t) {
   return { root, db, migration, calls, result, cli, guard };
 }
 
+test('backup email setup and the shared mail limits must roll out in order together', t => {
+  const { root, migration, calls, result, guard } = setup(t);
+  const first = '20261224070500_verified_backup_email.sql';
+  const second = '20261224075501_unify_recovery_mail_limits.sql';
+  for (const name of [first, second]) fs.writeFileSync(migration(name), 'SELECT 1;\n');
+  for (const names of [[first], [second], [second, first]]) {
+    result.stderr = list(...names);
+    const approval = snapshotPlan(project, root, names).digest;
+    for (const mode of ['check', 'apply']) {
+      assert.throws(() => guard(mode, approval), /Split backup email rollout/);
+    }
+  }
+  result.stderr = list(first, second);
+  guard('check', snapshotPlan(project, root, [first, second]).digest);
+  result.stdout = empty;
+  result.stderr = notice;
+  guard('apply');
+  assert.ok(calls.every(args => !args.includes('--yes')));
+});
+
 test('reads the pinned remote dry-run contract and rejects ambiguous or unknown output', () => {
   assert.deepEqual(parsePlan(empty, notice), []);
   assert.deepEqual(parsePlan(done, 'Using workdir /tmp/preview-db\n' + list(earlier, current)), [earlier, current]);

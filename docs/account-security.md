@@ -49,7 +49,25 @@ Email access uses the existing single-session timer. A refreshed token issued af
 
 Support staff must independently establish identity before any account action. A project owner can check a reference against an independently identified Auth user with `select mfa_private.recovery_receipt_matches(<reference_uuid>, <account_uuid>);` using bound UUID parameters. A match alone never approves a reset. Staff accounts require independent operator review too. Keep references, emails and identifiers out of public reports. If delivery misbehaves, disable the recovery worker and keep the MFA hook, verified factors and existing sign-in flow intact.
 
+### Split upgrades
+
+Apply `20261224070500` and `20261224075501` together in that order before deploying a worker that accepts backup email setup. The earlier version grouped SFU recipients differently. The Preview release guard stops if only one migration is pending or if the order is reversed.
+
+If an upgrade stopped between these versions, keep the new worker offline and pause any other writers to these tables. Confirm the migration history and check for saved addresses or outstanding attempts without reading personal data.
+
+```sql
+select (select count(*) from mfa_private.backup_emails) as saved,
+       (select count(*) from mfa_private.backup_email_attempts) as attempts;
+```
+
+For an interrupted rollout with only the first migration applied, two zero counts mean there are no old keys to reconcile. Review and approve the remaining migration separately under the [database guard](backend-setup.md#installing-the-scope-guard-on-a-hosted-database) before resuming the release. If either count is positive or the history is inconsistent, stop for a project-specific migration review. Preserve existing recovery access and pending requests. The tables contain fingerprints, so a stored value alone cannot identify the original address for conversion.
+
+A person with the first sign-in step can delay new setup emails on that same account by using the shared send allowance. Waiting for the rolling window to clear restores capacity once requests stop. A verified device can still confirm a valid pending setup code or remove the backup. The authenticator remains available.
+
 ### Recovery phone checks
+
+- [ ] **Interrupted delivery.** On a test account, interrupt the connection after requesting a setup or sign-in code. If Clu cannot confirm delivery and a code arrives, enter it after reconnecting. Check that you can verify without waiting for a second email.
+- [ ] **Interrupted sign-in.** If the connection drops while refreshing a verified sign-in, reconnect and tap **Retry sign-in**. The app should check the same session without sending another email or submitting the code again. Signing out or switching accounts must prevent that retry from opening the previous account.
 
 Use disposable accounts you control. Repeat setup and sign-in on Android and web. Keep codes, keys and addresses out of test reports.
 

@@ -149,6 +149,18 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 class BackupCodeRejected extends SetupError {}
 export const canRetryBackupCode = (cause: unknown) => cause instanceof BackupCodeRejected;
 
+class BackupSendUncertain extends SetupError {}
+export const isBackupSendUncertain = (cause: unknown) => cause instanceof BackupSendUncertain;
+
+// A verification may have used up the one-time code. Keep only a way to
+// refresh this login in memory. Never retain the code or send it again.
+class BackupRefreshPending extends SetupError {
+  constructor(readonly retry: () => Promise<void>) {
+    super('Couldn’t refresh this sign-in. Check your connection and retry without entering another code.');
+  }
+}
+export const backupRefreshRetry = (cause: unknown) => cause instanceof BackupRefreshPending ? cause.retry : null;
+
 async function requireCurrentLogin(auth: Auth, accountId: string, token: string) {
   const live = await auth.getSession();
   if (live.error || live.data.session?.user.id !== accountId || live.data.session.access_token !== token) {
@@ -160,11 +172,17 @@ async function refreshBackupSignIn(client: SupabaseClient, accountId: string, to
   // A failed response can arrive after the single-use grant committed. Do
   // not replay the code. Wait for a token issued after the redemption second.
   await new Promise(resolve => setTimeout(resolve, 1200));
-  await requireCurrentLogin(client.auth, accountId, token);
-  const refreshed = await client.auth.refreshSession();
-  const renewed = refreshed.data.session?.access_token;
-  if (refreshed.error || refreshed.data.session?.user.id !== accountId || !renewed || renewed === token) {
-    throw new SetupError('Couldn’t refresh this sign-in. Reopen Clu and try again.');
+  let renewed: string;
+  try {
+    await requireCurrentLogin(client.auth, accountId, token);
+    const refreshed = await client.auth.refreshSession();
+    const session = refreshed.data?.session;
+    if (refreshed.error || !session?.access_token || session.access_token === token) throw new Error();
+    if (session.user.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    renewed = session.access_token;
+  } catch (cause) {
+    if (cause instanceof SetupError) throw cause;
+    throw new BackupRefreshPending(() => refreshBackupSignIn(client, accountId, token, false));
   }
   await requireCurrentLogin(client.auth, accountId, renewed);
   if (!accepted) {
@@ -214,8 +232,11 @@ async function requestBackup(client: SupabaseClient, accountId: string, body: Ba
       await refreshBackupSignIn(client, accountId, token, data?.status === 'granted');
       return { status: 'granted' };
     }
-    if (!data) throw new SetupError(recoveryUnavailable);
     await requireCurrentLogin(client.auth, accountId, token);
+    if ((body.action === 'send-backup-setup' || body.action === 'send-backup-email') && data?.status !== 'sent') {
+      throw new BackupSendUncertain('We couldn’t confirm delivery. If a code arrives, enter it here within 10 minutes.');
+    }
+    if (!data) throw new SetupError(recoveryUnavailable);
     return data;
   } catch (error) {
     throw error instanceof SetupError ? error : new SetupError(recoveryUnavailable);

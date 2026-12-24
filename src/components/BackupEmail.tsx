@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Platform, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { backupEmailError, canRetryBackupCode, getBackupStatus, setupErrorMessage, updateBackup, type BackupStatus } from '../lib/mfa';
+import {
+  backupEmailError, backupRefreshRetry, canRetryBackupCode, getBackupStatus, isBackupSendUncertain,
+  setupErrorMessage, updateBackup, type BackupStatus,
+} from '../lib/mfa';
 import { supabase } from '../lib/supabase';
 import { ModerationButton, moderationStyles as styles } from './ModerationShell';
 
@@ -13,11 +16,12 @@ type EmailForm = { accountId: string; cancel(): void } & (
 export function BackupEmailForm(props: EmailForm) {
   const { session } = useAuth();
   const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
+  const [canVerify, setCanVerify] = useState(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [granted, setGranted] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [retry, setRetry] = useState<(() => Promise<void>) | null>(null);
   const running = useRef(false);
   const emailErrorId = useId();
   const message = backupEmailError(email, session?.user.email);
@@ -27,7 +31,7 @@ export function BackupEmailForm(props: EmailForm) {
   const changing = setup && props.current.status === 'configured';
 
   async function run(verify: boolean) {
-    if (running.current || granted || message || (verify && (!sent || !validCode))) return;
+    if (running.current || checking || message || (verify && (!canVerify || !validCode))) return;
     running.current = true;
     setBusy(true); setError(''); setCode('');
     try {
@@ -40,15 +44,21 @@ export function BackupEmailForm(props: EmailForm) {
         await updateBackup(supabase, props.accountId, verify
           ? { action: 'verify-backup-email', email, code }
           : { action: 'send-backup-email', email });
-        if (verify) setGranted(true);
+        if (verify) setChecking(true);
       }
-      if (!verify) setSent(true);
+      if (!verify) setCanVerify(true);
     } catch (cause) {
       // A lost confirmation can consume both the proof and the revision.
       // Unmount the form and re-read settings before another send.
       if (props.mode === 'setup' && verify && !canRetryBackupCode(cause)) {
         props.finish(false);
       } else {
+        if (!verify && isBackupSendUncertain(cause)) setCanVerify(true);
+        const refresh = backupRefreshRetry(cause);
+        if (refresh) {
+          setChecking(true);
+          setRetry(() => refresh);
+        }
         setError(setupErrorMessage(cause));
       }
     } finally {
@@ -57,9 +67,28 @@ export function BackupEmailForm(props: EmailForm) {
     }
   }
 
-  if (granted) return <View style={{ gap: 12 }}>
-    <Text accessibilityLiveRegion="polite" style={styles.body}>If Clu hasn’t opened, check your sign-in again.</Text>
-    <ModerationButton title="Check sign-in again" primary onPress={props.cancel} />
+  async function retrySignIn() {
+    if (!retry || running.current) return;
+    running.current = true;
+    setBusy(true); setError('');
+    try {
+      await retry();
+      setRetry(null);
+    } catch (cause) {
+      const refresh = backupRefreshRetry(cause);
+      setRetry(() => refresh);
+      setError(setupErrorMessage(cause));
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (checking) return <View style={{ gap: 12 }}>
+    <Text accessibilityLiveRegion="polite" style={styles.body}>{error || (busy
+      ? 'Checking this sign-in…' : 'If Clu hasn’t opened, check your sign-in again.')}</Text>
+    {retry && <ModerationButton title="Retry sign-in" primary disabled={busy} onPress={() => void retrySignIn()} />}
+    <ModerationButton title={retry ? 'Back to sign-in' : 'Check sign-in again'} primary={!retry} disabled={busy} onPress={props.cancel} />
   </View>;
 
   return <View style={{ gap: 12 }}>
@@ -75,13 +104,13 @@ export function BackupEmailForm(props: EmailForm) {
     <TextInput accessibilityLabel="Backup email" value={email} editable={!busy}
       {...(Platform.OS === 'web' && showError && { 'aria-invalid': true, 'aria-describedby': emailErrorId })}
       keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="backup@example.com"
-      autoComplete="off" returnKeyType="done" onSubmitEditing={() => { if (!sent) void run(false); }}
-      onFocus={() => { if (setup && !sent) props.onFocusChange(true); }}
+      autoComplete="off" returnKeyType="done" onSubmitEditing={() => { if (!canVerify) void run(false); }}
+      onFocus={() => { if (setup && !canVerify) props.onFocusChange(true); }}
       onBlur={() => { if (setup) props.onFocusChange(false); }}
       placeholderTextColor="#88797B" style={[styles.input, { minHeight: 56, textAlignVertical: 'center' }]}
-      onChangeText={value => { setEmail(value); setSent(false); setCode(''); setError(''); }} />
+      onChangeText={value => { setEmail(value); setCanVerify(false); setCode(''); setError(''); }} />
     {showError && <Text id={emailErrorId} accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>}
-    {sent && <>
+    {canVerify && <>
       <Text accessibilityLiveRegion="polite" style={styles.small}>{setup
         ? 'Check your backup inbox and Spam for “Verify your Clu backup email”. Enter the latest code within 10 minutes.'
         : 'If this address matches, check your inbox and Spam for “Your one-time Clu sign-in code”. Enter the latest code here within 10 minutes.'}</Text>
@@ -97,7 +126,7 @@ export function BackupEmailForm(props: EmailForm) {
         onPress={() => void run(true)} />
     </>}
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-    <ModerationButton title={sent ? 'Resend code' : setup ? 'Send verification code' : 'Send sign-in code'} primary={!sent}
+    <ModerationButton title={canVerify ? 'Resend code' : setup ? 'Send verification code' : 'Send sign-in code'} primary={!canVerify}
       disabled={busy || !!message} onPress={() => void run(false)} />
     {!setup && <Text style={styles.small}>Access lasts up to 8 hours on this device. Staff accounts require their authenticator.</Text>}
     <ModerationButton title={setup ? 'Cancel' : 'Back to sign-in'} disabled={busy} onPress={props.cancel} />
