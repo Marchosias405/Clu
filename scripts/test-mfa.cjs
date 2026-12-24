@@ -25,13 +25,32 @@ test('temporary student access is bound to a bearer and rejects malformed lifeti
   assert.equal(await api.sfuAccessSeconds({ rpc() { throw Error(); } }, 'current'), 0);
 });
 
-test('reject an unrelated mailbox, malformed code and account switch before requesting SFU access', async () => {
-  const client = { auth: { getSession: async () => ({ data: { session: { user: { id: 'other' } } } }) } };
-  for (const email of ['a@other.test', 't+ag@sfu.ca', 'a..b@sfu.ca', 'a.@sfu.ca']) {
-    await assert.rejects(api.recoverWithSfu(client, accountId, email), /SFU email/);
+test('backup addresses allow independent mailboxes and reject sign-in aliases', () => {
+  for (const email of ['a@other.test', 't+ag@sfu.ca', 'a.b@my-school.ac.uk', ' a_b+test@Foo.ca ']) {
+    assert.equal(api.backupEmailError(email, 'main@example.test'), '');
   }
-  await assert.rejects(api.recoverWithSfu(client, accountId, 'a@sfu.ca', '123456'), /12 characters/);
-  await assert.rejects(api.recoverWithSfu(client, accountId, 'a@sfu.ca'), /sign-in changed/);
+  for (const email of ['a..b@sfu.ca', 'a.@sfu.ca', 'a b@example.com', 'a@-a.com', 'x@a.t', 'x@y', 'naïve@a.bz',
+    'a'.repeat(65) + '@a.ca', 'a@' + 'a'.repeat(64) + '.ca', 'a@' + 'a.'.repeat(126) + 'ca']) {
+    assert.match(api.backupEmailError(email), /valid email/);
+  }
+  for (const [login, email] of [
+    ['USER@example.org', ' user@EXAMPLE.org '], ['user+tag@test.org', 'user+other@test.org'],
+    ['user.name@gmail.com', 'u.ser.name+backup@googlemail.com'], ['a@SFU.CA', 'alias@mail.sfu.ca'],
+  ]) assert.match(api.backupEmailError(email, login), /different inbox/);
+  assert.match(api.backupEmailError('nickname@sfu.ca', 'login@sfu.ca'), /outside SFU/);
+  assert.equal(api.backupEmailError('student@example.org', 'login@sfu.ca'), '');
+});
+
+test('reject sign-in mailbox, malformed code and account switch before requesting access', async () => {
+  const { client, state } = fixture();
+  state.user.email = 'sign-in@example.test';
+  const send = email => api.updateBackup(client, accountId, { action: 'send-backup-email', email });
+  await assert.rejects(send('sign-in+backup@example.test'), /different inbox/);
+  await assert.rejects(api.updateBackup(client, accountId, {
+    action: 'verify-backup-email', email: 'a@sfu.ca', code: '123456',
+  }), /12 characters/);
+  state.user.id = 'other';
+  await assert.rejects(send('a@sfu.ca'), /sign-in changed/);
 });
 const verified = { factor_type: 'totp', status: 'verified', id: 'app' };
 const pending = { ...verified, status: 'unverified', id: 'pending' };
@@ -157,22 +176,27 @@ test('verification only exposes safe guidance for returned and thrown Auth failu
   }
 });
 
-test('backup setup stops on a rotated login, different user, missing factor or malformed proof', async () => {
+test('backup setup stops on a rotated login, different user, missing assurance or malformed proof', async () => {
   const { client, state, calls, auth } = fixture();
+  const verify = (userId, code) => api.updateBackup(client, userId, {
+    action: 'verify-backup-setup', email: 'backup@example.com', code,
+  });
   const code = 'ABC123ABC123';
   let requests = 0;
   client.functions = { invoke: async () => {
     requests++;
+    if (!state.user.factors.length) return { error: { context: { status: 403 } } };
     auth.getSession = async () => ({ data: { session: { user: state.user, access_token: 'another-session' } } });
-    return { data: { status: 'backup' } };
+    return { data: { status: 'configured' } };
   } };
-  await assert.rejects(api.beginSetup(client, accountId, code));
-  state.user.factors = [verified];
-  await assert.rejects(api.beginSetup(client, 'other', code));
-  await assert.rejects(api.beginSetup(client, accountId, '123456'));
+  await assert.rejects(verify('other', code), /sign-in changed/);
+  await assert.rejects(verify(accountId, '123456'), /12 characters/);
   assert.equal(requests, 0);
-  await assert.rejects(api.beginSetup(client, accountId, code));
-  assert.equal(requests, 1);
+  await assert.rejects(verify(accountId, code), /fresh sign-in/);
+  state.user.factors = [verified];
+  await assert.rejects(api.beginSetup(client, accountId), /account changed/);
+  await assert.rejects(verify(accountId, code), /sign-in changed/);
+  assert.equal(requests, 2);
   assert.deepEqual(calls, []);
 });
 

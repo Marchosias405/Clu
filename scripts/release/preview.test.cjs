@@ -129,18 +129,17 @@ test('the isolated workdir excludes deferred versions, credentials and seeds and
   assert.throws(()=>prepare(dir,stage),{code:'EEXIST'});
 });
 
-test('the actual Preview bundle retains pilot migrations missing from the previous main deployment', t => {
+test('the Preview bundle includes every required pilot and backup email migration once', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-history-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   prepare(path.resolve(__dirname, '../..'), dir);
   const versions = fs.readdirSync(path.join(dir, 'supabase/migrations')).map(file => file.slice(0, 14));
-  // All these versions already exist on Preview. Their absence stopped the
-  // linked dry run before any release could be built.
+  // Keep both the historical pilot migrations and the new recovery contract.
   for (const version of [
     '20261207055311', '20261207063017', '20261207063044', '20261207071758',
     '20261207072715', '20261210093000', '20261210094651', '20261211025931',
     '20261214052151', '20261214052152',
-    '20261223064000', '20261223074500', '20261223081000',
+    '20261223064000', '20261223074500', '20261223081000', '20261224070500',
   ]) {
     assert.equal(versions.filter(v => v === version).length, 1, 'Missing or duplicate Preview migration ' + version);
   }
@@ -350,21 +349,54 @@ test('terminal receipts can be replaced and mismatched builds fail closed', asyn
   await assert.rejects(waitForApk(receipt, expoFixture([{ ...built, status:'ERRORED' }]).eas));
 });
 
-const { requireReadiness, backendDigest, verifyDelivery } = require('./preview-sfu.cjs');
+const { checkHosted, requireReadiness, backendDigest, verifyDelivery } = require('./preview-sfu.cjs');
+
+test('the pre-deployment SFU receipt check works before backup email is deployed', async () => {
+  const calls = [];
+  await checkHosted(env, async (url, options) => {
+    calls.push(options.method + ' ' + new URL(url).pathname);
+    if (options.method === 'HEAD') return new Response(null, { status: 204 });
+    return Response.json({ code: '42501' }, { status: 401 });
+  });
+  assert.deepEqual(calls, [
+    'POST /rest/v1/rpc/is_my_sfu_verified', 'POST /rest/v1/rpc/confirm_my_sfu_email', 'HEAD /functions/v1/sfu-verification',
+  ]);
+});
 
 test('Android and web promotion both check the hosted Preview gates', async () => {
+  const { handleMfaRecoveryRequest } = await import('../../supabase/functions/mfa-recovery/worker.mjs');
   const now = Date.now();
   const env = { EXPO_PUBLIC_APP_ENV: 'preview', EXPO_PUBLIC_SUPABASE_URL: 'https://' + project + '.supabase.co',
     EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', CLU_PREVIEW_SFU_CHECK: now + '.' + backendDigest() };
   const send = (bad = '') => async (url, options) => {
     assert.equal(options.redirect, 'error');
     assert.ok(url.startsWith(env.EXPO_PUBLIC_SUPABASE_URL + '/'));
+    assert.equal(options.headers.apikey, env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
+    if (url.endsWith('/functions/v1/mfa-recovery')) {
+      assert.equal(options.method, 'HEAD');
+      assert.equal(options.body, undefined);
+      if (bad === 'old-worker') return new Response(null, { status: 204 });
+      if (bad === 'missing-worker') return new Response(null, { status: 404 });
+      return handleMfaRecoveryRequest(new Request(url, options), {
+        backend: env.EXPO_PUBLIC_SUPABASE_URL, publicKey: 'public', serviceKey: 'private',
+        mailKey: bad === 'no-mail' ? '' : 'configured',
+      }, () => assert.fail('A readiness check cannot issue a code'));
+    }
+    if (url.endsWith('/rest/v1/rpc/process_backup_email')) {
+      assert.equal(options.method, 'POST');
+      assert.deepEqual(JSON.parse(options.body), {
+        p_user_id: null, p_session_id: null, p_aal: null, p_email: null,
+        p_backup_email: null, p_action: 'backup-status', p_digest: null, p_revision: null,
+      });
+      if (bad === 'exposed') return Response.json({ status: 'denied' });
+    }
     if (options.method === 'HEAD') return new Response(null, { status: bad === 'worker' ? 503 : 204 });
     if (url.endsWith('/' + bad)) return Response.json({ code: 'PGRST202' }, { status: 404 });
     return Response.json({ code: '42501' }, { status: 401 });
   };
   await requireReadiness(env, send(), () => now);
-  for (const bad of ['worker', 'is_my_sfu_verified', 'confirm_my_sfu_email']) {
+  for (const bad of ['worker', 'is_my_sfu_verified', 'confirm_my_sfu_email', 'process_backup_email',
+    'exposed', 'old-worker', 'missing-worker', 'no-mail']) {
     await assert.rejects(requireReadiness(env, send(bad), () => now), /worker|RPC/);
   }
   for (const stamp of [undefined, now + '.' + '0'.repeat(64), (now + 1) + '.' + backendDigest(),
@@ -381,9 +413,12 @@ test('promotion rejects an SFU receipt that turns 24 hours old during the hosted
   const issuedAt = Date.now();
   const receipt = issuedAt + '.' + backendDigest();
   let now = issuedAt + 24 * 60 * 60 * 1000 - 1;
-  const send = async (_url, options) => {
+  const send = async (url, options) => {
     if (options.method === 'HEAD') {
-      now += 1;
+      if (url.endsWith('/mfa-recovery')) {
+        now += 1;
+        return new Response(null, { status: 204, headers: { 'X-Clu-Backup-Email': '1' } });
+      }
       return new Response(null, { status: 204 });
     }
     return Response.json({ code: '42501' }, { status: 401 });

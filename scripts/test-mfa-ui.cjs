@@ -90,7 +90,11 @@ function fixture(verified = false, platform = 'android') {
       } : Promise.resolve({ data: true }),
       functions: { invoke: async (name, options) => {
         assert.equal(name, 'mfa-recovery');
-        assert.equal(options.headers.Authorization, 'Bearer first');
+        assert.equal(options.headers.Authorization, 'Bearer ' + state.session.access_token);
+        if (options.body.action === 'backup-status') {
+          assert.deepEqual(Object.keys(options.body), ['action']);
+          return state.backupStatus ?? { data: { status: 'empty', revision: 'none' } };
+        }
         state.recovery.push(JSON.parse(JSON.stringify(options.body)));
         return state.response ?? { data: { status: 'sent' } };
       } },
@@ -110,6 +114,7 @@ function fixture(verified = false, platform = 'android') {
   mocks.mfa = load('lib/mfa.ts');
   mocks.AuthenticatorCode = load('components/AuthenticatorCode.tsx');
   mocks.MfaRecovery = load('components/MfaRecovery.tsx');
+  mocks.BackupEmail = load('components/BackupEmail.tsx');
   mocks.MfaGate = load('components/MfaGate.tsx');
   const Security = load('app/profile/security.tsx').default;
 
@@ -136,7 +141,7 @@ function fixture(verified = false, platform = 'android') {
     effects.forEach(run => run());
   }
   async function settle() {
-    for (let i = 0; i < 4; i++) { render(); await new Promise(setImmediate); }
+    for (let i = 0; i < 5; i++) { render(); await new Promise(setImmediate); }
   }
   const find = (type, title) => nodes.find(n => n.type === type &&
     (!title || n.props.title === title || n.props.accessibilityLabel === title || n.props.children === title))?.props;
@@ -183,51 +188,51 @@ test('SFU recovery needs a refreshed, server-approved session and relocks on exp
     return { data: { session: state.session } };
   };
   await settle();
-  await press('Use my verified SFU email');
-  assert.equal(find('Button', 'Send SFU code').disabled, true);
-  find('Code', 'Verified SFU email').onChangeText(' Test@SFU.ca ');
+  await press('Use my backup email');
+  assert.equal(find('Button', 'Send sign-in code').disabled, true);
+  find('Code', 'Backup email').onChangeText(' Test@SFU.ca ');
   await settle();
-  await press('Send SFU code');
-  assert.deepEqual(state.recovery, [{ action: 'send-sfu', email: 'test@sfu.ca' }]);
+  await press('Send sign-in code');
+  assert.deepEqual(state.recovery, [{ action: 'send-backup-email', email: 'test@sfu.ca' }]);
   assert.ok(contains('If this address matches'));
   assert.ok(!find('Frame'));
-  find('Code', 'SFU recovery code').onChangeText('0123-abcd 4567');
+  find('Code', 'Backup email code').onChangeText('0123-abcd 4567');
   await settle();
   state.response = { error: { context: { status: 400 } } };
-  await press('Verify SFU code and sign in');
+  await press('Verify code and sign in');
   assert.ok(contains('may have expired') && !find('Frame'));
-  assert.equal(find('Code', 'SFU recovery code').value, '');
-  find('Code', 'SFU recovery code').onChangeText('0123-abcd 4567');
+  assert.equal(find('Code', 'Backup email code').value, '');
+  find('Code', 'Backup email code').onChangeText('0123-abcd 4567');
   await settle();
   state.response = { data: { status: 'granted' } };
-  await press('Verify SFU code and sign in');
-  assert.deepEqual(state.recovery[2], { action: 'verify-sfu', email: 'test@sfu.ca', code: '0123ABCD4567' });
-  assert.ok(shows('Temporary SFU sign-in'));
-  assert.ok(contains('SFU email backup code'));
+  await press('Verify code and sign in');
+  assert.deepEqual(state.recovery[2], { action: 'verify-backup-email', email: 'test@sfu.ca', code: '0123ABCD4567' });
+  assert.ok(shows('Temporary email sign-in'));
+  assert.ok(contains('backup email code'));
   assert.ok(!find('Button', 'Remove authenticator'));
-  assert.ok(!find('Button', 'Add a backup authenticator'));
+  assert.ok(!find('Button', 'Add backup email'));
   state.remaining = 0;
   state.expire();
   await settle();
-  assert.ok(!find('Frame') && find('Button', 'Use my verified SFU email'));
+  assert.ok(!find('Frame') && find('Button', 'Use my backup email'));
   assert.equal(state.enrollments + state.removals, 0);
 });
 
-test('SFU email validation announces guidance and clears the web error association', async () => {
-  const guidance = 'Enter your @sfu.ca address without a plus tag.';
+test('backup email validation announces guidance and clears the web error association', async () => {
+  const guidance = 'Enter a valid email address.';
   for (const platform of ['web', 'android']) {
     const { settle, press, find } = loginFixture(platform);
     await settle();
-    await press('Use my verified SFU email');
-    const field = () => find('Code', 'Verified SFU email');
+    await press('Use my backup email');
+    const field = () => find('Code', 'Backup email');
     const checkClear = () => {
       assert.equal(field()['aria-invalid'], undefined);
       assert.equal(field()['aria-describedby'], undefined);
       assert.equal(find('Text', guidance), undefined);
     };
     checkClear();
-    for (const corrected of ['student@sfu.ca', '']) {
-      field().onChangeText('student+tag@sfu.ca');
+    for (const corrected of ['student@sfu.ca', 'student+tag@example.org', '']) {
+      field().onChangeText('student..tag@sfu.ca');
       await settle();
       const hint = find('Text', guidance);
       assert.equal(hint.accessibilityLiveRegion, 'polite');
@@ -243,41 +248,41 @@ test('SFU email validation announces guidance and clears the web error associati
   }
 });
 
-test('switching methods clears codes and never routes SFU requests to the primary mailbox', async () => {
+test('switching methods clears codes and never routes backup sign-in requests to the primary mailbox', async () => {
   const { state, settle, press, find, contains } = loginFixture();
   state.user.email = 'test@example.test';
   await settle();
   find('Code', 'Authenticator code').onChangeText('123456');
   await settle();
-  await press('Use my verified SFU email');
+  await press('Use my backup email');
   assert.equal(state.recovery.length, 0);
   assert.ok(!find('Code', 'Authenticator code') && !find('Button', 'Email a recovery code'));
-  const email = find('Code', 'Verified SFU email');
+  const email = find('Code', 'Backup email');
   email.onChangeText('test@example.test');
   await settle();
-  find('Code', 'Verified SFU email').onSubmitEditing();
+  find('Code', 'Backup email').onSubmitEditing();
   assert.equal(state.recovery.length, 0);
   email.onChangeText('student@sfu.ca');
   await settle();
-  const send = find('Button', 'Send SFU code');
+  const send = find('Button', 'Send sign-in code');
   send.onPress(); send.onPress();
   await settle();
-  assert.deepEqual(state.recovery, [{ action: 'send-sfu', email: 'student@sfu.ca' }]);
-  const code = find('Code', 'SFU recovery code');
+  assert.deepEqual(state.recovery, [{ action: 'send-backup-email', email: 'student@sfu.ca' }]);
+  const code = find('Code', 'Backup email code');
   assert.equal(code.autoComplete, 'one-time-code');
   code.onChangeText('ABCDE');
   await settle();
-  find('Code', 'SFU recovery code').onSubmitEditing();
+  find('Code', 'Backup email code').onSubmitEditing();
   assert.equal(state.recovery.length, 1);
-  find('Code', 'Verified SFU email').onChangeText('different@sfu.ca');
+  find('Code', 'Backup email').onChangeText('different@sfu.ca');
   await settle();
-  assert.ok(!find('Code', 'SFU recovery code') && !contains('ABCDE'));
+  assert.ok(!find('Code', 'Backup email code') && !contains('ABCDE'));
   await press('Other recovery options');
-  assert.ok(find('Button', 'Get help from support') && !find('Code', 'Verified SFU email'));
+  assert.ok(find('Button', 'Get help from support') && !find('Code', 'Backup email'));
   await press('Back to sign-in');
   assert.equal(find('Code', 'Authenticator code').value, '');
-  await press('Use my verified SFU email');
-  assert.equal(find('Code', 'Verified SFU email').value, '');
+  await press('Use my backup email');
+  assert.equal(find('Code', 'Backup email').value, '');
   assert.ok(!find('Frame'));
 });
 
@@ -286,7 +291,14 @@ test('a sign-in that already uses SFU mail offers separate recovery help', async
     const { state, settle, press, find } = loginFixture();
     state.user.email = address;
     await settle();
-    assert.ok(!find('Button', 'Use my verified SFU email') && find('Code', 'Authenticator code'));
+    assert.ok(find('Code', 'Authenticator code'));
+    await press('Use my backup email');
+    find('Code', 'Backup email').onChangeText('alias@sfu.ca');
+    await settle();
+    assert.equal(find('Button', 'Send sign-in code').disabled, true);
+    find('Code', 'Backup email').onChangeText('student@other.test');
+    await settle();
+    assert.equal(find('Button', 'Send sign-in code').disabled, false);
     await press('Other recovery options');
     assert.ok(find('Button', 'Get help from support'));
     assert.equal(state.recovery.length, 0);
@@ -301,15 +313,15 @@ test('accepted code alone never unlocks Clu without a server-confirmed grant', a
     return { data: { session: state.session } };
   };
   await settle();
-  await press('Use my verified SFU email');
-  find('Code', 'Verified SFU email').onChangeText('student@sfu.ca');
+  await press('Use my backup email');
+  find('Code', 'Backup email').onChangeText('different@example.org');
   await settle();
-  find('Code', 'Verified SFU email').onSubmitEditing();
+  find('Code', 'Backup email').onSubmitEditing();
   await settle();
-  find('Code', 'SFU recovery code').onChangeText('ABCDEF012345');
+  find('Code', 'Backup email code').onChangeText('ABCDEF012345');
   await settle();
   state.response = { data: { status: 'granted' } };
-  find('Code', 'SFU recovery code').onSubmitEditing();
+  find('Code', 'Backup email code').onSubmitEditing();
   await settle();
   assert.ok(!find('Frame') && !find('Code'));
   state.remaining = 28794;
@@ -387,65 +399,133 @@ test('email recovery on a locked device never signs in, enrolls, or sends the us
   assert.ok(find('Button', 'Clu-5555abcd') && !shows(reference) && !find('Frame'));
 });
 
-test('only backup proof on a trusted device starts another setup, and cancellation keeps the original factor', async () => {
-  const { state, settle, press, find, shows, contains } = fixture(true);
-  await settle();
-  await press('Add a backup authenticator');
-  assert.equal(state.recovery.length, 0);
-  for (const response of [{ data: { status: 'support' } }, { error: { context: { status: 400 } } }]) {
-    state.response = response;
-    find('Code').onChangeText('123456abcdef');
+const revision = 'e1d56dd1-d8c4-40e8-b3c4-9faca6bb8c31';
+
+test('add a verified backup email without creating a second authenticator', async () => {
+  for (const platform of ['android', 'web']) {
+    const { state, settle, press, find, contains } = fixture(true, platform);
+    state.user.email = 'student12@gmail.com';
     await settle();
-    await press('Verify and add authenticator');
-    assert.equal(state.enrollments, 0);
-    assert.ok(!find('Image') && !shows('fixture-key'));
-    assert.equal(find('Code').value, '');
+    await press('Add backup email');
+    assert.ok(!find('Button', 'Remove authenticator') && !find('Image'));
+    find('Code', 'Backup email').onChangeText('Student.12+alt@googlemail.com');
+    await settle();
+    assert.ok(find('Button', 'Send verification code').disabled && contains('different inbox'));
+    find('Code', 'Backup email').onSubmitEditing();
+    assert.equal(state.recovery.length, 0);
+    find('Code', 'Backup email').onChangeText('  Second+Tag@Example.org ');
+    await settle();
+    const send = find('Button', 'Send verification code');
+    send.onPress(); send.onPress();
+    await settle();
+    const email = 'second+tag@example.org';
+    assert.deepEqual(state.recovery, [{ action: 'send-backup-setup', email, revision: 'none' }]);
+    assert.ok(find('Button', 'Verify backup email').disabled);
+    assert.ok(contains('Verify your Clu backup email'));
+    if (platform === 'android') {
+      let scrolls = 0;
+      find('Scroll').ref.current = { scrollToEnd() { scrolls++; } };
+      find('Code', 'Backup email code').onFocus();
+      find('Scroll').onLayout();
+      find('Code', 'Backup email code').onBlur();
+      find('Scroll').onLayout();
+      assert.equal(scrolls, 2);
+    }
+    for (const response of [{ data: { status: 'support' } }, { error: { context: { status: 400 } } }]) {
+      state.response = response;
+      find('Code', 'Backup email code').onChangeText('123456abcdef');
+      await settle();
+      await press('Verify backup email');
+      assert.equal(find('Code', 'Backup email code').value, '');
+      assert.ok(!find('Button', 'Remove backup email'));
+    }
+    assert.ok(contains('may have expired'));
+    state.response = { data: { status: 'configured' } };
+    state.backupStatus = { data: { status: 'configured', revision } };
+    find('Code', 'Backup email code').onChangeText('0123-abcd 5678');
+    await settle();
+    await press('Verify backup email');
+    assert.deepEqual(state.recovery.at(-1), { action: 'verify-backup-setup', email, code: '0123ABCD5678' });
+    assert.ok(find('Button', 'Change backup email') && find('Button', 'Remove backup email'));
+    assert.ok(contains('Only this address') && !contains(email) && !find('Code'));
+    assert.equal(state.enrollments + state.removals, 0);
   }
-  assert.ok(contains('invalid or expired'));
-  state.response = { data: { status: 'backup' } };
-  find('Code').onChangeText('112233AABBCC');
+});
+
+test('replace and remove backup email only with the displayed revision, rechecking unknown outcomes', async () => {
+  const { state, settle, press, find, contains } = fixture(true);
+  state.backupStatus = { data: { status: 'configured', revision } };
   await settle();
-  await press('Verify and add authenticator');
-  assert.deepEqual(state.recovery[2], { action: 'verify', purpose: 'backup', code: '112233AABBCC' });
-  assert.ok(find('Image') && shows(state.issuer));
-  assert.equal(state.enrollments, 1);
-  assert.equal(state.factors.length, 2);
-  await press('Cancel setup');
-  assert.ok(shows('Two-step verification is on'));
+  await press('Change backup email');
+  assert.ok(contains('stays active'));
+  find('Code', 'Backup email').onChangeText('new@example.net');
+  await settle();
+  state.response = { error: { context: { status: 422 } } };
+  await press('Send verification code');
+  assert.ok(contains('different inbox') && !find('Code', 'Backup email code'));
+  state.response = null;
+  await press('Send verification code');
+  assert.deepEqual(state.recovery.at(-1), { action: 'send-backup-setup', email: 'new@example.net', revision });
+  find('Code', 'Backup email code').onChangeText('abcdefffffff');
+  find('Code', 'Backup email').onChangeText('other@example.net');
+  await settle();
+  assert.ok(!find('Code', 'Backup email code'));
+  await press('Cancel');
+  await press('Remove backup email');
+  assert.ok(contains('separate verified SFU email') && contains('authenticator stays on'));
+  await press('Cancel');
+  assert.equal(state.recovery.length, 2);
+  await press('Remove backup email');
+  state.response = { error: { context: { status: 409 } } };
+  await press('Confirm email removal');
+  assert.ok(contains('backup email changed') && !find('Button', 'Remove backup email'));
+  assert.deepEqual(state.recovery.at(-1), { action: 'remove-backup-email', revision });
+  const updated = crypto.randomUUID();
+  state.backupStatus = { data: { status: 'configured', revision: updated } };
+  await press('Check backup email again');
+  await press('Remove backup email');
+  state.response = { data: { status: 'removed' } };
+  state.backupStatus = { data: { status: 'empty', revision: 'none' } };
+  await press('Confirm email removal');
+  assert.deepEqual(state.recovery.at(-1), { action: 'remove-backup-email', revision: updated });
+  assert.ok(find('Button', 'Add backup email') && find('Button', 'Remove authenticator'));
+  assert.equal(state.enrollments + state.removals, 0);
+});
+
+test('disabled or missing email recovery never hides existing authenticator removal', async () => {
+  const { state, settle, press, find, contains } = fixture(true);
+  state.factors.push({ ...state.factors[0], id: 'backup', friendly_name: 'Clu-5555abcd' });
+  state.backupStatus = { data: { status: 'configured', revision: 'none' } };
+  await settle();
+  assert.ok(!find('Button', 'Remove backup email') && find('Button', 'Remove Clu-5555abcd'));
+  state.backupStatus = { data: { status: 'ineligible', revision: 'none' } };
+  await press('Check backup email again');
+  assert.ok(!find('Button', 'Add backup email') && !find('Button', 'Check backup email again'));
+  await press('Remove Clu-5555abcd');
+  assert.ok(contains('other authenticators will still work'));
+  find('Code').onChangeText('012345');
+  await settle();
+  await press('Confirm removal');
   assert.deepEqual(state.factors.map(f => f.id), ['one']);
 });
 
-test('a backup becomes available only after confirming the new authenticator, even after an interruption', async () => {
-  const { auth, state, settle, press, find, shows } = fixture(true);
-  state.user.email = 'student12@example.test';
+test('an interruption clears pending email entry and rechecks server state', async () => {
+  const { state, settle, press, find, contains } = fixture(true);
   await settle();
-  await press('Add a backup authenticator');
-  assert.ok(shows('s•••12@example.test') && !shows('student12@example.test'));
-  await press('Email a recovery code');
-  state.response = { data: { status: 'backup' } };
-  find('Code').onChangeText('123456abcdef');
+  await press('Add backup email');
+  find('Code', 'Backup email').onChangeText('test@example.net');
   await settle();
-  await press('Verify and add authenticator');
+  await press('Send verification code');
+  find('Code', 'Backup email code').onChangeText('012345abcdef');
   state.session.access_token = 'rotated';
   state.failCheck = true;
   await settle();
-  assert.ok(!find('Image') && !find('Frame'));
+  assert.ok(!find('Code') && !find('Frame'));
   state.failCheck = false;
   await press('Retry');
-  assert.ok(find('Button', 'Show QR code') && !find('Image') && shows(state.issuer));
-  assert.equal(state.factors[1].status, 'unverified');
-  auth.mfa.challengeAndVerify = async ({ factorId, code }) => {
-    assert.equal(factorId, 'backup');
-    assert.equal(code, '012345');
-    state.factors[1].status = 'verified';
-    return { data: { access_token: 'confirmed', user: state.user } };
-  };
-  find('Code').onChangeText('012345');
-  await settle();
-  await press('Verify and turn on');
-  assert.ok(find('Button', 'Remove ' + state.issuer) && shows('Two-step verification is on'));
-  assert.equal(state.factors.filter(f => f.status === 'verified').length, 2);
-  assert.equal(state.removals, 0);
+  assert.ok(find('Button', 'Add backup email') && !contains('test@example.net'));
+  assert.equal(state.recovery.length, 1);
+  assert.equal(state.enrollments + state.removals, 0);
 });
 
 test('rate-limited login stays locked and gives safe guidance without retrying automatically', async () => {
@@ -563,12 +643,12 @@ test('temporary assurance failure locks the app, then restores only the same log
   assert.ok(!shows('fixture-key') && find('Button', 'Set up authenticator'));
 });
 
-test('settings show verified authenticators and explain where to request an SFU backup code', async () => {
+test('settings show verified authenticators and explain where to request a backup email code', async () => {
   const { state, settle, find, shows, contains, press, auth } = fixture(true);
   await settle();
   assert.ok(shows('Your authenticator is already set up.') && !find('Button', 'Set up authenticator'));
-  assert.ok(shows('SFU email backup code') && shows('Use my verified SFU email'));
-  assert.ok(contains('Staff and anyone with an SFU sign-in') && !find('Button', 'Send SFU code'));
+  assert.ok(shows('Backup email') && shows('Use my backup email'));
+  assert.ok(contains('separate verified SFU email') && !find('Button', 'Send sign-in code'));
   await press('Remove authenticator');
   assert.ok(contains('Removing your last authenticator turns off two-step verification'));
   auth.mfa.challengeAndVerify = async () => ({ error: { code: 'mfa_verification_failed' } });

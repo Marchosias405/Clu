@@ -5,7 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import { sfuAccessSeconds, signInChallenge, verificationMessage, verifyTotp, type Authenticator, type Setup } from '../lib/mfa';
 import { supabase } from '../lib/supabase';
 import AuthenticatorCode from './AuthenticatorCode';
-import MfaRecovery, { SfuRecovery, signInHint } from './MfaRecovery';
+import { BackupEmailForm } from './BackupEmail';
+import MfaRecovery, { signInHint } from './MfaRecovery';
 import { LoadingState } from './LoadingState';
 import { ModerationButton, moderationStyles as styles } from './ModerationShell';
 
@@ -39,7 +40,7 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
   const draft = useState<Setup | null>(null);
   const [attempt, retry] = useState(0);
   const [selected, select] = useState('');
-  const [recovery, setRecovery] = useState<'sfu' | 'help' | null>(null);
+  const [recovery, setRecovery] = useState<'email' | 'help' | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -114,9 +115,6 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
     }
   }
 
-  // The server checks the verified mailbox, linked identities and staff roles.
-  // Don't suggest a second step we already know uses the sign-in mailbox.
-  const usesSfuLogin = /[@.]sfu\.ca$/i.test(session?.user.email?.trim() ?? '');
   const hint = signInHint(session?.user.email);
   const label = Array.isArray(state) && state.length === 1 ? state[0].friendly_name : undefined;
   return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -130,8 +128,8 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
             <Text accessibilityRole="header" style={styles.heading}>Can’t check your sign-in</Text>
             <Text style={styles.body}>Check your connection and try again. If this continues, contact support@joinclu.app.</Text>
             <ModerationButton title="Retry" primary disabled={busy} onPress={() => { setState('checking'); retry(value => value + 1); }} />
-          </> : recovery === 'sfu' && !usesSfuLogin ? <>
-            <SfuRecovery accountId={accountId} back={() => changeMethod(null)} help={() => changeMethod('help')} />
+          </> : recovery === 'email' ? <>
+            <BackupEmailForm mode="signin" accountId={accountId} cancel={() => changeMethod(null)} help={() => changeMethod('help')} />
           </> : recovery ? <>
             <MfaRecovery accountId={accountId} cancel={() => changeMethod(null)} />
           </> : <>
@@ -144,10 +142,8 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
               busy={busy} submit={() => void submit()} label="Verify and sign in" />
             {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
             <Text style={styles.subheading}>Can’t use your authenticator?</Text>
-            {usesSfuLogin ? <Text style={styles.small}>You already use SFU email to sign in. Use a backup authenticator or ask support for help.</Text> : <>
-              <ModerationButton title="Use my verified SFU email" disabled={busy} onPress={() => changeMethod('sfu')} />
-              <Text style={styles.small}>Get a one-time code even if you’re signed out on every device.</Text>
-            </>}
+            <ModerationButton title="Use my backup email" disabled={busy} onPress={() => changeMethod('email')} />
+            <Text style={styles.small}>Use a one-time code even if you’re signed out on every device.</Text>
             <ModerationButton title="Other recovery options" disabled={busy} onPress={() => changeMethod('help')} />
           </>}
           {state === 'failed' && !!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
