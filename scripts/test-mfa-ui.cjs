@@ -96,6 +96,7 @@ function fixture(verified = false, platform = 'android') {
           return state.backupStatus ?? { data: { status: 'empty', revision: 'none' } };
         }
         state.recovery.push(JSON.parse(JSON.stringify(options.body)));
+        if (state.response instanceof Error) throw state.response;
         return state.response ?? { data: { status: 'sent' } };
       } },
     } },
@@ -305,6 +306,37 @@ test('a sign-in that already uses SFU mail offers separate recovery help', async
   }
 });
 
+test('a lost sign-in response never opens Clu or claims success without a current server grant', async () => {
+  for (const remaining of [0, 28795]) {
+    const { auth, state, settle, press, find, shows, contains } = loginFixture();
+    state.remaining = remaining;
+    auth.refreshSession = async () => {
+      state.refreshes++;
+      state.session = { ...state.session, access_token: 'sfu' };
+      return { data: { session: state.session } };
+    };
+    await settle();
+    await press('Use my backup email');
+    find('Code', 'Backup email').onChangeText('different@example.org');
+    await settle();
+    await press('Send sign-in code');
+    find('Code', 'Backup email code').onChangeText('ABCDEF012345');
+    await settle();
+    state.response = new Error('private-diagnostics');
+    await press('Verify code and sign in');
+    assert.equal(state.refreshes, 1);
+    assert.equal(state.recovery.length, 2);
+    assert.ok(!contains('Code accepted') && !contains('private-diagnostics'));
+    if (remaining) {
+      assert.ok(shows('Temporary email sign-in') && !find('Code'));
+      assert.ok(!find('Button', 'Remove authenticator'));
+    } else {
+      assert.ok(!find('Frame') && contains('Couldn’t confirm this sign-in'));
+      assert.equal(find('Code', 'Backup email code').value, '');
+    }
+  }
+});
+
 test('accepted code alone never unlocks Clu without a server-confirmed grant', async () => {
   const { auth, state, settle, press, find } = loginFixture();
   state.remaining = 0;
@@ -408,6 +440,7 @@ test('add a verified backup email without creating a second authenticator', asyn
     await settle();
     await press('Add backup email');
     assert.ok(!find('Button', 'Remove authenticator') && !find('Image'));
+    assert.ok(contains('update Clu on your devices or sign in on the web'));
     find('Code', 'Backup email').onChangeText('Student.12+alt@googlemail.com');
     await settle();
     assert.ok(find('Button', 'Send verification code').disabled && contains('different inbox'));
@@ -431,7 +464,7 @@ test('add a verified backup email without creating a second authenticator', asyn
       find('Scroll').onLayout();
       assert.equal(scrolls, 2);
     }
-    for (const response of [{ data: { status: 'support' } }, { error: { context: { status: 400 } } }]) {
+    for (const response of [{ error: { context: { status: 429 } } }, { error: { context: { status: 400 } } }]) {
       state.response = response;
       find('Code', 'Backup email code').onChangeText('123456abcdef');
       await settle();
@@ -449,6 +482,37 @@ test('add a verified backup email without creating a second authenticator', asyn
     assert.ok(find('Button', 'Change backup email') && find('Button', 'Remove backup email'));
     assert.ok(contains('Only this address') && !contains(email) && !find('Code'));
     assert.equal(state.enrollments + state.removals, 0);
+  }
+});
+
+test('a lost setup response discards the old proof and fetches a new revision before another send', async () => {
+  for (const response of [new Error('private-diagnostics'), { error: { context: { status: 503 } } },
+    { error: new Error('fetch failed') }, { data: { status: 'support' } }]) {
+    const { state, settle, press, find, contains } = fixture(true);
+    await settle();
+    await press('Add backup email');
+    find('Code', 'Backup email').onChangeText('new@example.org');
+    await settle();
+    await press('Send verification code');
+    find('Code', 'Backup email code').onChangeText('012345abcdef');
+    await settle();
+    state.response = response;
+    // Status can fail too. While offline, no code or edit actions should remain.
+    state.backupStatus = { error: { context: { status: 503 } } };
+    await press('Verify backup email');
+    assert.ok(!find('Code') && !find('Button', 'Resend code') && !contains('private-diagnostics'));
+    assert.ok(!find('Button', 'Add backup email') && !find('Button', 'Change backup email'));
+    state.backupStatus = { data: { status: 'configured', revision } };
+    await press('Check backup email again');
+    assert.ok(contains('couldn’t confirm your change') && !find('Button', 'Add backup email'));
+    await press('Change backup email');
+    assert.equal(find('Code', 'Backup email').value, '');
+    find('Code', 'Backup email').onChangeText('other@example.org');
+    await settle();
+    state.response = null;
+    await press('Send verification code');
+    assert.equal(state.recovery.length, 3);
+    assert.deepEqual(state.recovery.at(-1), { action: 'send-backup-setup', email: 'other@example.org', revision });
   }
 });
 

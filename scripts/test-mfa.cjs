@@ -11,7 +11,7 @@ const api = {};
 const source = fs.readFileSync(path.resolve(__dirname, '../src/lib/mfa.ts'), 'utf8');
 vm.runInNewContext(ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText, { exports: api, crypto, Error });
+}).outputText, { exports: api, crypto, Error, setTimeout(fn, delay) { assert.equal(delay, 1200); fn(); } });
 
 const accountId = 'student';
 test('temporary student access is bound to a bearer and rejects malformed lifetimes', async () => {
@@ -198,6 +198,66 @@ test('backup setup stops on a rotated login, different user, missing assurance o
   await assert.rejects(verify(accountId, code), /sign-in changed/);
   assert.equal(requests, 2);
   assert.deepEqual(calls, []);
+});
+
+test('lost sign-in replies need a confirmed grant for the renewed bearer and never replay a code', async () => {
+  for (const response of [{ error: { context: { status: 503 } } }, { data: { status: 'unexpected' } },
+    { error: new Error('transport') }, null]) {
+    const { client, state, auth, calls } = fixture();
+    client.functions = { invoke: async () => {
+      calls.push('verify');
+      if (!response) throw new Error('private diagnostics');
+      return response;
+    } };
+    auth.refreshSession = async () => {
+      calls.push('refresh');
+      auth.getSession = async () => ({ data: { session: { access_token: 'renewed', user: state.user } } });
+      return auth.getSession();
+    };
+    client.rpc = name => ({ setHeader(key, value) {
+      calls.push([name, key, value]);
+      return { data: 18000 };
+    } });
+    await api.updateBackup(client, accountId, {
+      action: 'verify-backup-email', email: 'other@example.test', code: 'ABCDEF012345',
+    });
+    assert.deepEqual(calls, ['verify', 'refresh', ['my_sfu_recovery_remaining', 'Authorization', 'Bearer renewed']]);
+  }
+});
+
+test('a lost reply cannot refresh a replaced sign-in, trust another bearer or claim an unavailable grant', async () => {
+  for (const outcome of ['signout', 'switched', 'rotated', 'inPlace', 'stale', 'switchOnRefresh', 'switchDuringCheck', 'unavailable', 'rejected']) {
+    const { client, auth, state, calls } = fixture();
+    const next = { user: state.user, access_token: 'new' };
+    const other = { user: { id: 'other' }, access_token: 'other' };
+    const live = session => { auth.getSession = async () => ({ data: { session } }); };
+    client.functions = { invoke: async () => {
+      if (outcome === 'signout') live(null);
+      if (outcome === 'switched') live(other);
+      if (outcome === 'rotated') live(next);
+      if (outcome === 'inPlace') (await auth.getSession()).data.session.access_token = 'replaced';
+      if (outcome === 'rejected') return { error: { context: { status: 400 } } };
+      throw new Error('response lost');
+    } };
+    auth.refreshSession = async () => {
+      calls.push('refresh');
+      if (outcome === 'stale') return auth.getSession();
+      live(outcome === 'switchOnRefresh' ? other : next);
+      return { data: { session: next } };
+    };
+    client.rpc = () => ({ setHeader() {
+      calls.push('grant');
+      if (outcome === 'switchDuringCheck') live(other);
+      if (outcome === 'unavailable') throw new Error('offline');
+      return { data: 28800 };
+    } });
+    await assert.rejects(api.updateBackup(client, accountId, {
+      action: 'verify-backup-email', email: 'other@example.test', code: 'ABCDEF012345',
+    }), /sign-in changed|refresh this sign-in|confirm this sign-in|expired/);
+    if (['stale', 'switchOnRefresh'].includes(outcome)) assert.deepEqual(calls, ['refresh']);
+    else if (['switchDuringCheck', 'unavailable'].includes(outcome)) assert.deepEqual(calls, ['refresh', 'grant']);
+    else assert.deepEqual(calls, []);
+  }
 });
 
 test('removal requires a fresh same-account challenge, then refreshes assurance', async () => {

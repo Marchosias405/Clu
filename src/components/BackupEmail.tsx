@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Platform, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { backupEmailError, getBackupStatus, setupErrorMessage, updateBackup, type BackupStatus } from '../lib/mfa';
+import { backupEmailError, canRetryBackupCode, getBackupStatus, setupErrorMessage, updateBackup, type BackupStatus } from '../lib/mfa';
 import { supabase } from '../lib/supabase';
 import { ModerationButton, moderationStyles as styles } from './ModerationShell';
 
 type EmailForm = { accountId: string; cancel(): void } & (
   | { mode: 'signin'; help(): void }
-  | { mode: 'setup'; current: BackupStatus; saved(): void; onFocusChange(focused: boolean): void }
+  | { mode: 'setup'; current: BackupStatus; finish(confirmed: boolean): void; onFocusChange(focused: boolean): void }
 );
 
 export function BackupEmailForm(props: EmailForm) {
@@ -35,7 +35,7 @@ export function BackupEmailForm(props: EmailForm) {
         await updateBackup(supabase, props.accountId, verify
           ? { action: 'verify-backup-setup', email, code }
           : { action: 'send-backup-setup', email, revision: props.current.revision });
-        if (verify) props.saved();
+        if (verify) props.finish(true);
       } else {
         await updateBackup(supabase, props.accountId, verify
           ? { action: 'verify-backup-email', email, code }
@@ -44,7 +44,13 @@ export function BackupEmailForm(props: EmailForm) {
       }
       if (!verify) setSent(true);
     } catch (cause) {
-      setError(setupErrorMessage(cause));
+      // A lost confirmation can consume both the proof and the revision.
+      // Unmount the form and re-read settings before another send.
+      if (props.mode === 'setup' && verify && !canRetryBackupCode(cause)) {
+        props.finish(false);
+      } else {
+        setError(setupErrorMessage(cause));
+      }
     } finally {
       running.current = false;
       setBusy(false);
@@ -52,7 +58,7 @@ export function BackupEmailForm(props: EmailForm) {
   }
 
   if (granted) return <View style={{ gap: 12 }}>
-    <Text accessibilityLiveRegion="polite" style={styles.body}>Code accepted. If Clu hasn’t opened, check your sign-in again.</Text>
+    <Text accessibilityLiveRegion="polite" style={styles.body}>If Clu hasn’t opened, check your sign-in again.</Text>
     <ModerationButton title="Check sign-in again" primary onPress={props.cancel} />
   </View>;
 
@@ -63,6 +69,7 @@ export function BackupEmailForm(props: EmailForm) {
     <Text style={styles.body}>{setup
       ? 'Use any other inbox you control. Choose one you can reach even if you lose access to your sign-in account.'
       : 'Enter your verified backup email. If you haven’t added one, eligible accounts can use a separate SFU email already verified with Clu.'}</Text>
+    {setup && <Text style={styles.small}>To use this backup email, update Clu on your devices or sign in on the web.</Text>}
     {changing && <Text style={styles.small}>Your current backup email stays active until you verify its replacement.</Text>}
     <Text style={styles.value}>Backup email</Text>
     <TextInput accessibilityLabel="Backup email" value={email} editable={!busy}
@@ -104,6 +111,7 @@ export function BackupEmailSettings({ accountId, onFocusChange, children }: Sett
   const [current, setCurrent] = useState<BackupStatus | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -140,7 +148,8 @@ export function BackupEmailSettings({ accountId, onFocusChange, children }: Sett
   }
 
   if (current && editing) return <BackupEmailForm mode="setup" accountId={accountId}
-    current={current} cancel={reload} saved={reload} onFocusChange={onFocusChange} />;
+    current={current} cancel={reload} onFocusChange={onFocusChange}
+    finish={confirmed => { setUnconfirmed(!confirmed); reload(); }} />;
   if (removing) return <View style={styles.notice}>
     <Text accessibilityRole="header" style={styles.subheading}>Remove your backup email?</Text>
     <Text style={styles.body}>Your authenticator stays on. A separate verified SFU email can receive sign-in codes again if your account qualifies.</Text>
@@ -156,12 +165,13 @@ export function BackupEmailSettings({ accountId, onFocusChange, children }: Sett
         <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>
         <ModerationButton title="Check backup email again" onPress={reload} />
       </> : <Text style={styles.small}>Checking backup email…</Text> : <>
+        {unconfirmed && <Text accessibilityLiveRegion="polite" style={styles.small}>We couldn’t confirm your change. Here’s your current backup status.</Text>}
         <Text accessibilityLiveRegion="polite" style={styles.body}>{configured
           ? 'Your backup email is verified. Only this address can receive backup sign-in codes.'
           : 'Add a different email to receive sign-in codes if you lose your authenticator. Until then, eligible accounts can use a separate verified SFU email.'}</Text>
         <Text style={styles.small}>At sign-in, choose <Text style={{ fontWeight: '700' }}>Use my backup email</Text> for up to eight hours of access. Security changes still require your authenticator.</Text>
-        <ModerationButton title={configured ? 'Change backup email' : 'Add backup email'} primary onPress={() => setEditing(true)} />
-        {configured && <ModerationButton title="Remove backup email" onPress={() => setRemoving(true)} />}
+        <ModerationButton title={configured ? 'Change backup email' : 'Add backup email'} primary onPress={() => { setUnconfirmed(false); setEditing(true); }} />
+        {configured && <ModerationButton title="Remove backup email" onPress={() => { setUnconfirmed(false); setRemoving(true); }} />}
       </>}
     </View>}
     {children}

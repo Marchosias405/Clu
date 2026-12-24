@@ -19,6 +19,15 @@ create function pg_temp.act(n integer, sid integer, action_name text, address te
     case when sid/100 in (2,4) then 'aal2' else 'aal1' end,
     pg_temp.primary_address(n),address,action_name,repeat(proof,64),revision);
 $$;
+create function pg_temp.legacy_send(n integer, address text) returns text language sql as $$
+  select public.process_sfu_recovery(pg_temp.uid(n),pg_temp.uid(300+n),'aal1',pg_temp.primary_address(n),
+    address,'send',repeat('d',64))->>'status';
+$$;
+-- Clear only the minute cooldown. Keep both sets of sends in the rolling hour.
+create function pg_temp.age_sends(n integer) returns void language sql as $$
+  update mfa_private.sfu_recovery_attempts set requested_at=requested_at-interval '2 minutes' where user_id=pg_temp.uid(n);
+  update mfa_private.backup_email_attempts set requested_at=requested_at-interval '2 minutes' where user_id=pg_temp.uid(n);
+$$;
 create function pg_temp.login(n integer, sid integer, age_seconds integer default 0)
 returns void language plpgsql as $$
 begin
@@ -36,7 +45,7 @@ from unnest(array['anon','authenticated']) r cross join unnest(array[
 select ok(not has_function_privilege(r,f,'execute'),r || ' cannot invoke ' || f)
 from unnest(array['anon','authenticated','service_role']) r cross join unnest(array[
   'mfa_private.current_backup(uuid)','mfa_private.invalidate_backup_access(uuid)',
-  'mfa_private.backup_login_key(uuid)']) f;
+  'mfa_private.backup_login_key(uuid)','mfa_private.recovery_send_limited(uuid,bytea,text,timestamptz)']) f;
 select ok(not has_any_column_privilege(r,t,'select,insert,update')
   and not has_table_privilege(r,t,'delete,truncate')
   and (select relrowsecurity from pg_class where oid=t::regclass),
@@ -46,31 +55,32 @@ from unnest(array['anon','authenticated','service_role']) r cross join unnest(ar
 
 insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data)
 select pg_temp.uid(i),pg_temp.primary_address(i),now(),'{"provider":"google"}'::jsonb
-from generate_series(1,6) i;
+from generate_series(1,9) i;
 update public.profiles set display_name='Backup tester',onboarding_completed_at=now()
-  where id in (select pg_temp.uid(i) from generate_series(1,6) i);
+  where id in (select pg_temp.uid(i) from generate_series(1,9) i);
 insert into auth.identities(id,user_id,provider,provider_id,identity_data,created_at,updated_at)
 select pg_temp.uid(600+i),pg_temp.uid(i),'google','backup-test-'||i,
   jsonb_build_object('sub','backup-test-'||i,'email',pg_temp.primary_address(i)),now(),now()
-from generate_series(1,6) i;
+from generate_series(1,9) i;
 insert into auth.identities(id,user_id,provider,provider_id,identity_data,created_at,updated_at)
 values(pg_temp.uid(610),pg_temp.uid(1),'discord','backup-test-linked',
   '{"sub":"backup-test-linked","email":"linked@example.test"}',now(),now());
 insert into account_private.sfu_memberships(profile_id,mailbox,via_login)
-values(pg_temp.uid(2),account_private.sfu_mailbox_key('tester2@sfu.ca'),false);
+values(pg_temp.uid(2),account_private.sfu_mailbox_key('tester2@sfu.ca'),false),
+      (pg_temp.uid(9),account_private.sfu_mailbox_key('ninth@sfu.ca'),false);
 insert into safety_private.staff_roles(profile_id,role,enabled) values(pg_temp.uid(3),'admin',true);
 insert into auth.mfa_factors(id,user_id,friendly_name,factor_type,status,created_at,updated_at)
 select pg_temp.uid(500+i),pg_temp.uid(i),'Main','totp','verified',now(),now()
-from generate_series(1,6) i;
+from generate_series(1,9) i;
 insert into auth.sessions(id,user_id,created_at,aal)
 select pg_temp.uid(base+i),pg_temp.uid(i),now()-interval '1 minute','aal1'
-from generate_series(1,6) i cross join unnest(array[100,300]) base;
+from generate_series(1,9) i cross join unnest(array[100,300]) base;
 insert into auth.sessions(id,user_id,created_at,aal,factor_id)
 select pg_temp.uid(base+i),pg_temp.uid(i),now()-interval '1 minute','aal2',pg_temp.uid(500+i)
-from generate_series(1,6) i cross join unnest(array[200,400]) base;
+from generate_series(1,9) i cross join unnest(array[200,400]) base;
 insert into auth.mfa_amr_claims(id,session_id,authentication_method,created_at,updated_at)
 select pg_temp.uid(1000+base+i),pg_temp.uid(base+i),'oauth',now(),now()
-from generate_series(1,6) i cross join unnest(array[100,200,300,400]) base;
+from generate_series(1,9) i cross join unnest(array[100,200,300,400]) base;
 
 set local role service_role;
 select is(pg_temp.act(1,201,'backup-status'),'{"status":"empty","revision":"none"}'::jsonb,
@@ -202,14 +212,13 @@ select is(pg_temp.act(2,202,'send-backup-setup','other@example.test','e','none')
 select is(pg_temp.act(2,202,'verify-backup-setup','other@example.test','e')->>'status','configured',
   'The new address takes precedence');
 select is(mfa_private.session_allowed(),false,'Configuring a new destination ends the prior SFU grant');
-select isnt(public.process_sfu_recovery(pg_temp.uid(2),pg_temp.uid(302),'aal1',pg_temp.primary_address(2),
-  'tester2@sfu.ca','send',repeat('d',64))->>'status','sent','An older client cannot use the superseded SFU method');
+select pg_temp.age_sends(2);
+select isnt(pg_temp.legacy_send(2,'tester2@sfu.ca'),'sent','An older client cannot use the superseded SFU method');
 select is(pg_temp.act(2,202,'remove-backup-email',null,null,pg_temp.act(2,202,'backup-status')->>'revision')->>'status',
   'removed','The current revision authorizes removal');
 select is(mfa_private.session_allowed(),false,'Removing a custom backup cannot resurrect an old SFU session');
 select is(pg_temp.act(2,202,'backup-status')->>'status','empty','The custom backup is gone');
-update mfa_private.sfu_recovery_attempts set requested_at=now()-interval '2 minutes' where user_id=pg_temp.uid(2);
-update mfa_private.backup_email_attempts set requested_at=now()-interval '2 minutes' where user_id=pg_temp.uid(2);
+select pg_temp.age_sends(2);
 select is(pg_temp.act(2,302,'send-backup-email','tester2@sfu.ca','f')->>'status','sent',
   'The verified SFU fallback is available to a new login after removal');
 select set_config('request.jwt.claim.sub','',true);
@@ -231,11 +240,28 @@ select is(pg_temp.act(6,206,'send-backup-setup','sixth@example.test','a','none')
   'Reserve a backup to check factor removal');
 select is(pg_temp.act(6,206,'verify-backup-setup','sixth@example.test','a')->>'status','configured',
   'Backup activated before factor removal');
-update mfa_private.backup_email_attempts set requested_at=now()-interval '2 minutes' where user_id=pg_temp.uid(6);
+-- Account 7 should get the same setup result after account 6's wrong and right
+-- guesses. Account 8 controls a verified alias of the same recipient.
+select pg_temp.age_sends(6);
+select is(pg_temp.act(6,106,'send-backup-email','sixth+another@example.test','b')->>'status','ignored',
+  'An alias is not the exact verified sign-in address');
+select is(pg_temp.act(7,207,'send-backup-setup','sixth+another@example.test','b','none'),
+  '{"status":"sent"}'::jsonb,'An independent setup request succeeds after a mismatched guess');
+select pg_temp.age_sends(6);
+select pg_temp.age_sends(7);
+select is(pg_temp.act(8,208,'send-backup-setup','sixth+shared@example.test','a','none')->>'status','sent',
+  'Another account can start enrollment at the same inbox after the setup cooldown');
+select is(pg_temp.act(7,207,'send-backup-setup','sixth+another@example.test','b','none')->>'status','limited',
+  'Setup attempts share a recipient cooldown across aliases and accounts');
 select is(pg_temp.act(6,106,'send-backup-email','sixth@example.test','c')->>'status','sent',
-  'Request a sign-in code before removing the factor');
-select is(pg_temp.act(2,202,'send-backup-setup','sixth+another@example.test','b','none')->>'status','limited',
-  'Recipient cooldown covers aliases across setup, sign-in and distinct accounts');
+  'An unverified setup request cannot consume an established inbox’s sign-in capacity');
+select is(pg_temp.act(8,208,'verify-backup-setup','sixth+shared@example.test','a')->>'status','configured',
+  'The second student proves control of the alias');
+select pg_temp.age_sends(8);
+select is(pg_temp.act(8,108,'send-backup-email','sixth+shared@example.test','b')->>'status','limited',
+  'Verified sign-ins still share a recipient cooldown across accounts and aliases');
+select is(pg_temp.act(7,207,'send-backup-setup','sixth+another@example.test','b','none'),
+  '{"status":"sent"}'::jsonb,'An independent setup request succeeds after a matching guess too');
 update auth.mfa_factors set status='unverified' where user_id=pg_temp.uid(6);
 select is(pg_temp.act(6,106,'verify-backup-email','sixth@example.test','c')->>'status','denied',
   'The code cannot be used after removal of the last authenticator');
@@ -252,5 +278,61 @@ select ok(exists(select from auth.users where id=pg_temp.uid(6))
 select ok(exists(select from mfa_private.backup_emails where user_id=pg_temp.uid(1))
   and exists(select from mfa_private.backup_email_attempts where user_id=pg_temp.uid(5)),
   'Deletion leaves other accounts and mail reservations alone');
+
+-- Account 9 has an independent SFU fallback. Account 8 enrolls a custom
+-- address pointing to the same inbox. Only verified sign-ins share this limit.
+select is(pg_temp.act(8,208,'send-backup-setup','ninth+shared@sfu.ca','c',
+  pg_temp.act(8,208,'backup-status')->>'revision')->>'status','sent','Start a custom SFU backup');
+select is(pg_temp.act(8,208,'verify-backup-setup','ninth+shared@sfu.ca','c')->>'status','configured',
+  'Verify the SFU alias on the other account');
+select is(pg_temp.act(9,109,'send-backup-email','ninth@sfu.ca','a')->>'status','sent',
+  'Send 1 of 5 via the SFU fallback despite the unrelated setup attempt');
+select is(pg_temp.act(9,209,'send-backup-setup','external@example.test','b','none')->>'status','limited',
+  'An SFU fallback send blocks setup on the same account for one minute');
+select pg_temp.age_sends(8);
+select is(pg_temp.act(8,108,'send-backup-email','ninth+shared@sfu.ca','a')->>'status','limited',
+  'SFU fallback delivery counts against custom sign-ins to the same SFU inbox');
+select pg_temp.age_sends(9);
+select is(pg_temp.act(8,108,'send-backup-email','ninth+shared@sfu.ca','a')->>'status','sent',
+  'The custom recipient cooldown ends');
+select is(pg_temp.legacy_send(9,'ninth@sfu.ca'),'limited','The legacy SFU route respects a custom sign-in send');
+select pg_temp.age_sends(8);
+
+select is(pg_temp.act(9,209,'send-backup-setup','external@example.test','b','none')->>'status','sent',
+  'Send 2 of 5 via backup setup');
+select is(pg_temp.act(9,109,'send-backup-email','ninth@sfu.ca','c')->>'status','limited',
+  'Pending setup blocks SFU fallback for the same account');
+select is(pg_temp.legacy_send(9,'ninth@sfu.ca'),'limited','Pending setup also blocks legacy SFU sends');
+select is(pg_temp.act(9,209,'verify-backup-setup','external@example.test','b')->>'status','configured',
+  'The student confirms a custom backup');
+select pg_temp.age_sends(9);
+select is(pg_temp.act(9,109,'send-backup-email','external@example.test','c')->>'status','sent',
+  'Send 3 of 5 via custom sign-in');
+select is(pg_temp.act(9,209,'remove-backup-email',null,null,pg_temp.act(9,209,'backup-status')->>'revision')->>'status',
+  'removed','Remove the custom destination without clearing the account budget');
+select is(pg_temp.legacy_send(9,'ninth@sfu.ca'),'limited','Switching back to SFU does not clear the cooldown');
+select pg_temp.age_sends(9);
+select is(pg_temp.legacy_send(9,'ninth@sfu.ca'),'sent','Send 4 of 5 via the legacy SFU route');
+select is(pg_temp.act(9,209,'send-backup-setup','next@example.test','e','none')->>'status','limited',
+  'The legacy SFU route also starts the setup cooldown');
+select pg_temp.age_sends(9);
+select is(pg_temp.act(9,209,'send-backup-setup','next@example.test','e','none')->>'status','sent',
+  'Send 5 of 5 to a new setup address');
+select pg_temp.age_sends(9);
+select is(pg_temp.act(9,209,'send-backup-setup','another@example.test','f','none')->>'status','limited',
+  'Five combined sends prevent setup even at an unused destination');
+select is(pg_temp.legacy_send(9,'ninth@sfu.ca'),'limited','The same hourly limit covers the legacy route');
+select is(pg_temp.act(9,109,'send-backup-email','ninth@sfu.ca','f')->>'status','limited',
+  'The same hourly limit covers SFU fallback');
+select is(pg_temp.act(9,209,'verify-backup-setup','next@example.test','e')->>'status','configured',
+  'The send limit does not stop a valid setup verification');
+select is(pg_temp.act(9,109,'send-backup-email','next@example.test','f')->>'status','limited',
+  'A newly confirmed custom address cannot reset the hourly limit');
+select is(pg_temp.act(9,209,'remove-backup-email',null,null,pg_temp.act(9,209,'backup-status')->>'revision')->>'status',
+  'removed','Restore the SFU fallback for the rolling window boundary');
+update mfa_private.sfu_recovery_attempts set requested_at=now()-interval '61 minutes'
+  where session_id=pg_temp.uid(109);
+select is(pg_temp.act(9,109,'send-backup-email','ninth@sfu.ca','f')->>'status','sent',
+  'A single expired SFU send restores capacity after five mixed sends');
 select * from finish();
 rollback;

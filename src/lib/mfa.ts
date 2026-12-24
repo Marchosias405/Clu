@@ -145,11 +145,45 @@ type BackupAction =
 export type BackupStatus = { status: 'configured' | 'empty' | 'ineligible'; revision: string };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+// Only a definite rejection leaves an email setup proof safe to retry.
+class BackupCodeRejected extends SetupError {}
+export const canRetryBackupCode = (cause: unknown) => cause instanceof BackupCodeRejected;
+
+async function requireCurrentLogin(auth: Auth, accountId: string, token: string) {
+  const live = await auth.getSession();
+  if (live.error || live.data.session?.user.id !== accountId || live.data.session.access_token !== token) {
+    throw new SetupError('Your sign-in changed. Reopen Clu.');
+  }
+}
+
+async function refreshBackupSignIn(client: SupabaseClient, accountId: string, token: string, accepted: boolean) {
+  // A failed response can arrive after the single-use grant committed. Do
+  // not replay the code. Wait for a token issued after the redemption second.
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  await requireCurrentLogin(client.auth, accountId, token);
+  const refreshed = await client.auth.refreshSession();
+  const renewed = refreshed.data.session?.access_token;
+  if (refreshed.error || refreshed.data.session?.user.id !== accountId || !renewed || renewed === token) {
+    throw new SetupError('Couldn’t refresh this sign-in. Reopen Clu and try again.');
+  }
+  await requireCurrentLogin(client.auth, accountId, renewed);
+  if (!accepted) {
+    // Never treat a token refresh as proof. The gate independently checks
+    // this same bearer before showing private screens, including on retry.
+    const seconds = await sfuAccessSeconds(client, renewed);
+    await requireCurrentLogin(client.auth, accountId, renewed);
+    if (!seconds) {
+      throw new SetupError('Couldn’t confirm this sign-in. Go back to sign-in to check again before requesting another code.');
+    }
+  }
+}
+
 async function requestBackup(client: SupabaseClient, accountId: string, body: BackupAction) {
   try {
     const current = await client.auth.getSession();
     const login = current.data.session;
-    if (current.error || !login || login.user.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    if (current.error || !login?.access_token || login.user.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    const token = login.access_token;
     if ('email' in body) {
       const message = backupEmailError(body.email, login.user.email);
       if (message) throw new SetupError(message);
@@ -158,34 +192,30 @@ async function requestBackup(client: SupabaseClient, accountId: string, body: Ba
     if ('code' in body && !/^[A-F0-9]{12}$/.test(body.code)) {
       throw new SetupError('Enter the 12 characters from the email.');
     }
-    const { data, error } = await client.functions.invoke('mfa-recovery', {
-      body, headers: { Authorization: 'Bearer ' + login.access_token },
-    });
-    if (error) {
-      switch (error.context?.status) {
-        case 400: throw new SetupError('Check the address and newest code. It may have expired.');
-        case 401: throw new SetupError('Your sign-in changed. Reopen Clu.');
-        case 403: throw new SetupError('Try a fresh sign-in or choose another recovery option.');
-        case 409: throw new SetupError('Your backup email changed. Reopen settings to check it.');
-        case 422: throw new SetupError('Choose a different inbox from any account you use to sign in.');
-        case 429: throw new SetupError('Too many requests. Wait at least a minute between codes. You can request up to five per hour.');
-        default: throw new SetupError(recoveryUnavailable);
-      }
+    let response;
+    try {
+      response = await client.functions.invoke('mfa-recovery', {
+        body, headers: { Authorization: 'Bearer ' + token },
+      });
+    } catch {
+      // A transport or response parsing error leaves the outcome unknown.
+      response = null;
     }
-    // Access is session-specific. Only the gate can open Clu after the
-    // server confirms the refreshed token was issued after redemption.
-    const granted = body.action === 'verify-backup-email' && data?.status === 'granted';
-    if (granted) await new Promise(resolve => setTimeout(resolve, 1200));
-    const live = await client.auth.getSession();
-    if (live.error || live.data.session?.user.id !== accountId ||
-        live.data.session.access_token !== login.access_token) throw new SetupError('Your sign-in changed. Reopen Clu.');
-    if (granted) {
-      const refreshed = await client.auth.refreshSession();
-      if (refreshed.error || refreshed.data.session?.user.id !== accountId ||
-          refreshed.data.session.access_token === login.access_token) {
-        throw new SetupError('Couldn’t refresh this sign-in. Reopen Clu and try again.');
-      }
+    switch (response?.error?.context?.status) {
+      case 400: throw new BackupCodeRejected('Check the address and newest code. It may have expired.');
+      case 401: throw new SetupError('Your sign-in changed. Reopen Clu.');
+      case 403: throw new SetupError('Try a fresh sign-in or choose another recovery option.');
+      case 409: throw new SetupError('Your backup email changed. Reopen settings to check it.');
+      case 422: throw new BackupCodeRejected('Choose a different inbox from any account you use to sign in.');
+      case 429: throw new BackupCodeRejected('Too many requests. Wait at least a minute between codes. You can request up to five per hour.');
     }
+    const data = response?.error ? null : response?.data;
+    if (body.action === 'verify-backup-email') {
+      await refreshBackupSignIn(client, accountId, token, data?.status === 'granted');
+      return { status: 'granted' };
+    }
+    if (!data) throw new SetupError(recoveryUnavailable);
+    await requireCurrentLogin(client.auth, accountId, token);
     return data;
   } catch (error) {
     throw error instanceof SetupError ? error : new SetupError(recoveryUnavailable);
