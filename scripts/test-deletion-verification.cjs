@@ -14,7 +14,7 @@ const code = ts.transpileModule(source, {
 const mfa = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.resolve(__dirname, '../src/lib/mfa.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText, {exports:mfa, Error});
+}).outputText, { exports: mfa, Error, require(id) { assert.equal(id, './sessionIdentity'); return {}; } });
 
 const account = { id: 'clu-student', app_metadata: { providers: ['google', 'discord', 'email'] } };
 function fixture(platform, scenario = 'success') {

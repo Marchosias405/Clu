@@ -1,5 +1,6 @@
 /* global __dirname */
 const assert = require('node:assert/strict');
+const { Buffer } = require('node:buffer');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -7,13 +8,21 @@ const { test } = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-const api = {};
-const source = fs.readFileSync(path.resolve(__dirname, '../src/lib/mfa.ts'), 'utf8');
-vm.runInNewContext(ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText, { exports: api, crypto, Error, setTimeout(fn, delay) { assert.equal(delay, 1200); fn(); } });
+function load(name, modules) {
+  const exports = {};
+  const source = fs.readFileSync(path.resolve(__dirname, '../src/lib', name + '.ts'), 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports, require: id => modules[id], crypto, Error, setTimeout(fn, delay) { assert.equal(delay, 1200); fn(); } });
+  return exports;
+}
+const api = load('mfa', { './sessionIdentity': load('sessionIdentity', { 'base64-js': require('base64-js') }) });
 
 const accountId = 'student';
+const loginId = crypto.randomUUID();
+function bearer(sequence, sessionId = loginId, sub = accountId) {
+  return 'header.' + Buffer.from(JSON.stringify({ sub, session_id: sessionId, sequence })).toString('base64url') + '.signature';
+}
 test('temporary student access is bound to a bearer and rejects malformed lifetimes', async () => {
   for (const [data, expected] of [[1, 1], [28800, 28800], [28801, 0], [-1, 0], [1.1, 0], ['42', 0], [null, 0]]) {
     const rpc = name => ({ setHeader: (key, value) => {
@@ -203,6 +212,7 @@ test('backup setup stops on a rotated login, different user, missing assurance o
 test('uncertain delivery is distinct from a rejected send in both backup email flows', async () => {
   for (const action of ['send-backup-email', 'send-backup-setup']) {
     const { client, calls } = fixture();
+    (await client.auth.getSession()).data.session.access_token = bearer(1);
     const request = { action, email: 'backup@example.org', ...(action === 'send-backup-setup' && { revision: 'none' }) };
     for (const status of [400, 401, 403, 409, 422, 429, 503, null]) {
       client.functions = { invoke: async () => {
@@ -217,6 +227,54 @@ test('uncertain delivery is distinct from a rejected send in both backup email f
       });
     }
     assert.deepEqual(calls, []);
+  }
+});
+
+test('only the same live login keeps backup code entry open after token rotation', async () => {
+  for (const action of ['send-backup-email', 'send-backup-setup']) {
+    const request = { action, email: 'backup@example.org', ...(action === 'send-backup-setup' && { revision: 'none' }) };
+    for (const lost of [true, false]) {
+      for (const [token, userId] of [
+        [bearer(2), accountId], [bearer(2, crypto.randomUUID()), accountId],
+        [bearer(2, null), accountId], [bearer(2, loginId, 'other'), accountId],
+        [bearer(2), 'other'], ['invalid', accountId], [null, null],
+      ]) {
+        const { client, auth } = fixture();
+        let live = { access_token: bearer(1), user: { id: accountId } };
+        auth.getSession = async () => ({ data: { session: live } });
+        client.functions = { invoke: async () => {
+          live = token && { access_token: token, user: { id: userId } };
+          if (lost) throw new Error('lost response');
+          return { data: { status: 'sent' } };
+        } };
+        const result = api.updateBackup(client, accountId, request);
+        if (token !== bearer(2) || userId !== accountId) {
+          await assert.rejects(result, /sign-in changed/);
+        } else if (lost) {
+          await assert.rejects(result, api.isBackupSendUncertain);
+        } else await result;
+      }
+    }
+    const { client } = fixture();
+    await assert.rejects(api.updateBackup(client, accountId, request), /sign-in changed/);
+  }
+});
+
+test('same-session token rotation still blocks verification, removal and status responses', async () => {
+  for (const [action, status] of [
+    ['verify-backup-setup', 'configured'], ['verify-backup-email', 'granted'],
+    ['remove-backup-email', 'removed'], ['backup-status', 'empty'],
+  ]) {
+    const { auth, client } = fixture();
+    const session = (await auth.getSession()).data.session;
+    session.access_token = bearer(1);
+    client.functions = { invoke: async () => {
+      session.access_token = bearer(2);
+      return { data: { status, revision: 'none' } };
+    } };
+    const request = action === 'backup-status' ? api.getBackupStatus(client, accountId)
+      : api.updateBackup(client, accountId, { action, email: 'backup@example.org', code: 'ABCDEF012345' });
+    await assert.rejects(request, /sign-in changed/);
   }
 });
 

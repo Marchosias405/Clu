@@ -39,11 +39,31 @@ Keep any working device signed in. If a device has already passed the authentica
 
 ### Recovery operations
 
-After the [original recovery](../supabase/migrations/20261223074500_mfa_recovery.sql), [SFU recovery](../supabase/migrations/20261223081000_sfu_recovery.sql) and [session checks](../supabase/migrations/20261223083000_sfu_recovery_standing.sql) migrations, rehearse and obtain approval for the [backup email migration](../supabase/migrations/20261224070500_verified_backup_email.sql). Apply the [shared send limits](../supabase/migrations/20261224075501_unify_recovery_mail_limits.sql) after that migration and before promoting clients. Deploy the [recovery worker](../supabase/functions/mfa-recovery/worker.mjs) with the existing Resend configuration before publishing the clients and password recovery page. Test delivery with disposable accounts. Existing authenticators remain usable. Older clients cannot configure the new backup.
+After the [original recovery](../supabase/migrations/20261223074500_mfa_recovery.sql), [SFU recovery](../supabase/migrations/20261223081000_sfu_recovery.sql) and [session checks](../supabase/migrations/20261223083000_sfu_recovery_standing.sql) migrations, rehearse and obtain approval for the [backup email migration](../supabase/migrations/20261224070500_verified_backup_email.sql). Apply the [shared send limits](../supabase/migrations/20261224075501_unify_recovery_mail_limits.sql) after that migration, then the [setup capacity controls](../supabase/migrations/20261224094539_protect_backup_mail_capacity.sql) before promoting clients. Each hosted change needs its own approval. Deploy the [recovery worker](../supabase/functions/mfa-recovery/worker.mjs) with the existing Resend configuration before publishing the clients and password recovery page. Test delivery with disposable accounts. Existing authenticators remain usable. Older clients cannot configure the new backup.
 
 **Older versions.** The updated worker retires the old second-authenticator setup flow, including unredeemed approvals for adding one. Keep all working authenticators. Before configuring a custom email, update the app on each device or use the [web pilot](https://clu--pilot.expo.app/). Once a backup is configured, the old SFU-only button can still show a send confirmation but cannot use the custom address. Use the current app or web for recovery. Restoring an older worker alone cannot restore the SFU route. For accounts without a working authenticator or a usable backup, use the independent support review.
 
-The worker validates the bearer with Auth. The service-only RPC checks live sessions, account status, identities and verified factors. Only a fully verified student session can configure a backup. The private tables keep keyed fingerprints, identifiers, timestamps and counters. They store no plaintext codes or addresses. Setup and sign-in codes are purpose-specific, single use and limited to five guesses. Allow a minute between sends, including between setup and sign-in. The account limit is five sends per rolling hour across setup, custom sign-in and the SFU fallback. Separate per-inbox limits for setup and verified sign-in protect delivery. Someone else’s setup requests cannot consume your sign-in allowance or reveal whether your backup matched.
+The worker validates the bearer with Auth. The service-only RPC checks live sessions, account status, identities and verified factors. Only a fully verified student session can configure a backup. The private tables keep keyed fingerprints, identifiers, timestamps and counters. They store no plaintext codes or addresses. Setup and sign-in codes are purpose-specific, single use and limited to five guesses. Clu preserves the code entry screen if the same sign-in refreshes during delivery. A sign-out or a different session invalidates the pending screen. Confirmation, removal and redemption still check the original token.
+
+#### Mail limits and monitoring
+
+- Each account must wait a minute between requests and can make five per rolling hour across setup, custom sign-in and the SFU fallback.
+- One student can request up to two setup emails to the same normalized inbox per rolling hour. The inbox allows five setup deliveries per hour across students. Another student's request does not start your one-minute timer. Several accounts together can still fill the inbox limit.
+- New setup deliveries across the pilot stop at 30 per rolling hour or 60 per rolling day. The project counts reservations even if the provider later fails to deliver. Previously issued codes remain usable until they expire. Sign-in mail uses a separate recipient budget of one per minute and five per rolling hour. A sign-in request blocked only by that inbox budget gets the same reply as a mismatched address.
+- For SFU aliases and subdomains, count both the original and current recipient keys. The exact verified address is still required for custom delivery.
+
+To check capacity during the pilot, an authorized database operator can read anonymous counts. The ledger keeps only a random ID and the reservation time. It starts with setup reservations still available at cutover. Older reservations already expired from the original attempts table cannot be reconstructed.
+
+```sql
+select count(*) filter (where requested_at > now() - interval '1 hour') as last_hour,
+       count(*) as last_day
+from mfa_private.backup_setup_sends
+where requested_at > now() - interval '24 hours';
+```
+
+At 25 in an hour or 50 in a day, compare the trend with provider delivery and complaint counts. If mail looks unsolicited, investigate before increasing capacity. Leave existing sign-in routes available. Never include addresses, proofs or codes in a report.
+
+#### Recovery access and support
 
 Email access uses the existing single-session timer. A refreshed token issued after redemption is required. Supabase assurance stays at the first level. Disabling the worker prevents new codes but leaves existing grants until expiry or revocation. Preserve the MFA hook and verified factors during rollback. Deploy a compatible worker fix before resuming email delivery. Review any corrective SQL through the hosted guard.
 

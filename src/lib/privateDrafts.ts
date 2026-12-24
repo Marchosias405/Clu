@@ -1,28 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { toByteArray } from 'base64-js';
 import { Platform } from 'react-native';
 import { credentialStorage, webOperationStorage } from './credentialStorage';
 import type { CredentialStore } from './credentialMigration';
 import { env } from './env';
+import { sessionIdFor } from './sessionIdentity';
 
 type Session = { user: { id: string }; access_token: string };
 type Lease = { owner: string; sessionId: string };
 type LocalStore = CredentialStore & { getAllKeys(): Promise<readonly string[]> };
 const sealed = 'campusclutch:sealed:v1:';
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// This claim only namespaces local storage. Auth establishes the session.
 function leaseFor(session: Session | null): Lease | null {
-  if (!session) return null;
-  try {
-    const part = session.access_token.split('.')[1];
-    const bytes = toByteArray(part.padEnd(Math.ceil(part.length / 4) * 4, '='));
-    const { session_id, sub } = JSON.parse(Array.from(bytes, b => String.fromCharCode(b)).join(''));
-    if (sub === session.user.id && typeof session_id === 'string' && uuid.test(session_id)) {
-      return { owner: session.user.id.toLowerCase(), sessionId: session_id.toLowerCase() };
-    }
-  } catch { /* An unrecognized session cannot access saved drafts. */ }
-  return null;
+  if (!session?.user?.id) return null;
+  const sessionId = sessionIdFor(session.access_token, session.user.id);
+  return sessionId ? { owner: session.user.id.toLowerCase(), sessionId } : null;
 }
 
 export function createPrivateDrafts(namespace: string, local: LocalStore, protectedStore: CredentialStore | null, browserOperations?: LocalStore) {

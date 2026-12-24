@@ -9,6 +9,10 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 const jsx = (type, props, key) => ({ type, props, key });
+const loginId = crypto.randomUUID();
+const bearer = sequence => 'header.' + Buffer.from(JSON.stringify({
+  sub: 'student', session_id: loginId, sequence,
+})).toString('base64url') + '.signature';
 
 // Give each keyed component its own hook state. When the gate blocks, the
 // settings screen must actually unmount, including its input and reveal state.
@@ -38,7 +42,7 @@ function fixture(verified = false, platform = 'android') {
   const user = { id: 'student' };
   const factor = { id: 'one', factor_type: 'totp', status: verified ? 'verified' : 'unverified' };
   const state = {
-    user, session: { user, access_token: 'first' }, draftSessionId: 'login',
+    user, session: { user, access_token: bearer(1) }, draftSessionId: loginId,
     qr: 'data:image/svg+xml;utf-8,<svg><title>Clu · fixture</title></svg>',
     factors: verified ? [factor] : [], enrollments: 0, removals: 0, refreshes: 0, recovery: [],
   };
@@ -96,6 +100,7 @@ function fixture(verified = false, platform = 'android') {
           return state.backupStatus ?? { data: { status: 'empty', revision: 'none' } };
         }
         state.recovery.push(JSON.parse(JSON.stringify(options.body)));
+        state.onRequest?.();
         if (state.response instanceof Error) throw state.response;
         return state.response ?? { data: { status: 'sent' } };
       } },
@@ -112,6 +117,7 @@ function fixture(verified = false, platform = 'android') {
       require: id => mocks[id] ?? mocks[path.basename(id)] });
     return exports;
   }
+  mocks.sessionIdentity = load('lib/sessionIdentity.ts');
   mocks.mfa = load('lib/mfa.ts');
   mocks.AuthenticatorCode = load('components/AuthenticatorCode.tsx');
   mocks.MfaRecovery = load('components/MfaRecovery.tsx');
@@ -306,7 +312,7 @@ test('a sign-in that already uses SFU mail offers separate recovery help', async
   }
 });
 
-test('a lost initial send lets a delivered code work without a resend in setup and sign-in', async () => {
+test('a lost initial send across token refresh lets a delivered code work without a resend in setup and sign-in', async () => {
   for (const setup of [true, false]) {
     const { state, auth, press, settle, find, contains, shows } = setup ? fixture(true) : loginFixture();
     const email = 'backup@example.org';
@@ -320,7 +326,9 @@ test('a lost initial send lets a delivered code work without a resend in setup a
     await press(send);
     assert.ok(contains('Too many requests') && !find('Code', 'Backup email code'));
     state.response = setup ? new Error('private-diagnostics') : { error: { context: { status: 503 } } };
+    state.onRequest = () => { state.session = { ...state.session, access_token: bearer(2) }; };
     await press(send);
+    state.onRequest = null;
     assert.ok(contains('couldn’t confirm delivery') && !contains('private-diagnostics'));
     assert.ok(find('Button', verify).disabled && find('Button', 'Resend code'));
     assert.equal(find('Code', 'Backup email code').value, '');
@@ -466,7 +474,7 @@ test('login identifies one authenticator, clears a rejected code and waits for f
   await settle();
   await press('Verify and sign in');
   assert.deepEqual(attempts, [['one', '012345'], ['one', '098765']]);
-  assert.deepEqual(checks, ['first', 'verified']);
+  assert.deepEqual(checks, [bearer(1), 'verified']);
   assert.ok(!find('Frame') && !contains('automatic date and time'));
   confirm({ data: { currentLevel: 'aal2', nextLevel: 'aal2' } });
   await settle();

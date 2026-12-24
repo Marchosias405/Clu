@@ -261,7 +261,7 @@ function transportHarness(url = 'https://campus.example') {
     const login = { user: { id: A }, access_token: token };
     const close = h.connectAccountMessages(A, token)({ changed: id => hints.push(id), ready() {}, unavailable() {} });
     h.clients[0].authenticate(); await new Promise(setImmediate);
-    const { removeAuthenticator } = production('src/lib/mfa.ts');
+    const { removeAuthenticator } = production('src/lib/mfa.ts', { './sessionIdentity': {} });
     let removed = false;
     const auth = {
       getSession: async () => ({ data: { session: login } }),

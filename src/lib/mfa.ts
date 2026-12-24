@@ -1,4 +1,5 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { sessionIdFor } from './sessionIdentity';
 
 type Auth = SupabaseClient['auth'];
 export const verifiedTotpFactors = (user: User | null | undefined) =>
@@ -161,9 +162,11 @@ class BackupRefreshPending extends SetupError {
 }
 export const backupRefreshRetry = (cause: unknown) => cause instanceof BackupRefreshPending ? cause.retry : null;
 
-async function requireCurrentLogin(auth: Auth, accountId: string, token: string) {
+async function requireCurrentLogin(auth: Auth, accountId: string, token: string, deliverySession?: string) {
   const live = await auth.getSession();
-  if (live.error || live.data.session?.user.id !== accountId || live.data.session.access_token !== token) {
+  const session = live.data.session;
+  if (live.error || !session?.access_token || session.user?.id !== accountId ||
+      (deliverySession ? sessionIdFor(session.access_token, accountId) !== deliverySession : session.access_token !== token)) {
     throw new SetupError('Your sign-in changed. Reopen Clu.');
   }
 }
@@ -200,7 +203,7 @@ async function requestBackup(client: SupabaseClient, accountId: string, body: Ba
   try {
     const current = await client.auth.getSession();
     const login = current.data.session;
-    if (current.error || !login?.access_token || login.user.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    if (current.error || !login?.access_token || login.user?.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
     const token = login.access_token;
     if ('email' in body) {
       const message = backupEmailError(body.email, login.user.email);
@@ -210,6 +213,11 @@ async function requestBackup(client: SupabaseClient, accountId: string, body: Ba
     if ('code' in body && !/^[A-F0-9]{12}$/.test(body.code)) {
       throw new SetupError('Enter the 12 characters from the email.');
     }
+    // Only delivery may keep the code entry open across a bearer refresh.
+    // Checking, changing or redeeming a backup still requires the exact token.
+    const sending = body.action === 'send-backup-setup' || body.action === 'send-backup-email';
+    const deliverySession = sending ? sessionIdFor(token, accountId) : undefined;
+    if (deliverySession === null) throw new SetupError('Your sign-in changed. Reopen Clu.');
     let response;
     try {
       response = await client.functions.invoke('mfa-recovery', {
@@ -225,15 +233,17 @@ async function requestBackup(client: SupabaseClient, accountId: string, body: Ba
       case 403: throw new SetupError('Try a fresh sign-in or choose another recovery option.');
       case 409: throw new SetupError('Your backup email changed. Reopen settings to check it.');
       case 422: throw new BackupCodeRejected('Choose a different inbox from any account you use to sign in.');
-      case 429: throw new BackupCodeRejected('Too many requests. Wait at least a minute between codes. You can request up to five per hour.');
+      case 429: throw new BackupCodeRejected(body.action === 'send-backup-setup'
+        ? 'Too many requests. Wait at least a minute. If setup is still limited, try later or use another inbox you control.'
+        : 'Too many requests. Wait at least a minute between codes. You can request up to five per hour.');
     }
     const data = response?.error ? null : response?.data;
     if (body.action === 'verify-backup-email') {
       await refreshBackupSignIn(client, accountId, token, data?.status === 'granted');
       return { status: 'granted' };
     }
-    await requireCurrentLogin(client.auth, accountId, token);
-    if ((body.action === 'send-backup-setup' || body.action === 'send-backup-email') && data?.status !== 'sent') {
+    await requireCurrentLogin(client.auth, accountId, token, deliverySession);
+    if (sending && data?.status !== 'sent') {
       throw new BackupSendUncertain('We couldn’t confirm delivery. If a code arrives, enter it here within 10 minutes.');
     }
     if (!data) throw new SetupError(recoveryUnavailable);
