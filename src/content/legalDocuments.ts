@@ -100,7 +100,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
       ] },
       { title: 'Moderation and appeals', paragraphs: [
         'Assigned admins can remove requests, hide reviews, issue warnings or suspend accounts with a recorded reason. The affected student receives the reason in the bell inbox and Account decisions & appeals.',
-        'Every three effective warnings trigger a seven-day suspension and a new warning cycle. Admins can also issue a seven-day suspension directly. While suspended, your profile is hidden from class lists. Your sharing preferences stay the same. Overturned warnings do not count.',
+        'Every three effective warnings trigger a seven-day suspension and a new warning cycle. Admins can also issue a seven-day suspension directly. While suspended, your profile is hidden from class lists. Your sharing preferences stay the same. Removed warnings do not count.',
         'You can appeal through Account decisions & appeals, including while suspended. Any assigned admin, including the original decision-maker, may review the appeal. The decision is recorded and you are notified.',
         'Removing content does not erase every copy. Captured evidence can remain for moderation and appeals. The Privacy Policy explains retained information.',
       ] },

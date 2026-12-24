@@ -99,7 +99,8 @@ async function main() {
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 20);
     assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);
     assert.equal(await page.getByText('Conflicted report must be excluded.', { exact: true }).count(), 0);
-    const controls = ['New', 'Reviewing', 'Escalated', 'Dismissed', 'Refresh reports', 'Load more reports'];
+    const controls = ['Unresolved', 'Resolved', 'Refresh reports', 'Load more reports'];
+    assert.equal(await page.getByRole('button', { name: /^(New|Reviewing|Escalated|Dismissed)$/ }).count(), 0);
     for (const label of controls) await fits(page, page.getByRole('button', { name: label, exact: true }));
     const firstReport = page.getByTestId('moderation-report-row').first();
     for (const width of [320, 895, 896, 1280, 1920]) {
@@ -121,8 +122,8 @@ async function main() {
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 22);
     await page.getByRole('button', { name: 'Review message report ' + report.report_id.slice(0, 8), exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: '.expo/moderation-queue-check.png' });
-    await page.getByRole('button', { name: 'Reviewing', exact: true }).click();
-    await page.getByText('No reviewing reports available to your account.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Resolved', exact: true }).click();
+    await page.getByText('No resolved reports.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
     const queueEndpoint = '**/rest/v1/rpc/list_moderation_reports';
     // Exercise recovery from a service error without disconnecting the browser.
@@ -143,7 +144,7 @@ async function main() {
     };
     await page.route(queueEndpoint, simulateQueue);
     try {
-      await page.getByRole('button', { name: 'New', exact: true }).click();
+      await page.getByRole('button', { name: 'Unresolved', exact: true }).click();
       const retryQueue = page.getByRole('button', { name: 'Retry reports', exact: true });
       await retryQueue.waitFor();
       assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
@@ -156,28 +157,23 @@ async function main() {
     await page.getByRole('button', { name: 'Review message report ' + report.report_id.slice(0, 8), exact: true }).click();
     await page.getByText(evidence, { exact: true }).waitFor();
     const evidenceBox = await page.getByText('Submitted evidence', { exact: true }).boundingBox();
-    const decisionBox = await page.getByRole('textbox', { name: 'Reason for decision' }).boundingBox();
+    const decisionBox = await page.getByRole('textbox', { name: 'Staff note' }).boundingBox();
     assert.ok(decisionBox.x >= evidenceBox.x + evidenceBox.width);
     await page.setViewportSize({ width: 320, height: 760 });
     await fits(page, page.getByRole('button', { name: 'Back', exact: true }));
-    await fits(page, page.getByRole('button', { name: 'Record decision', exact: true }));
-    assert.equal(await page.getByRole('button', { name: 'Record decision', exact: true }).isDisabled(), true);
-    await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).fill('short');
-    assert.equal(await page.getByRole('button', { name: 'Record decision', exact: true }).isDisabled(), true);
-    const note = 'Reviewed the selected message and started investigation.';
-    await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).fill(note);
-    await page.getByRole('button', { name: 'Record decision', exact: true }).click();
-    await fits(page, page.getByRole('button', { name: 'Confirm decision', exact: true }));
-    await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await fits(page, page.getByRole('button', { name: 'Mark as resolved', exact: true }));
+    assert.equal(await page.getByRole('button', { name: /^(New|Reviewing|Escalated|Dismissed|Warn student|Suspend for 7 days)$/ }).count(), 0);
+    const note = 'Checked the report privately.';
+    await page.getByRole('textbox', { name: 'Staff note', exact: true }).fill(note);
     assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '0');
     await page.getByText('Submitted evidence', { exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: '.expo/moderation-detail-check.png' });
-    pass('private snapshot renders, required explanation validates and cancelled confirmation writes nothing');
+    pass('moderator sees private snapshot, one status control and no student actions');
 
     const endpoint = '**/rest/v1/rpc/record_moderation_decision'; let committed;
     const lost = async route => { committed = route.request().postDataJSON(); const response = await route.fetch(); assert.equal(response.status(), 200); await route.abort('connectionfailed'); };
     await page.route(endpoint, lost);
-    await page.getByRole('button', { name: 'Record decision', exact: true }).click(); await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Mark as resolved', exact: true }).click();
     await page.getByRole('button', { name: 'Retry saved decision', exact: true }).waitFor(); await page.unroute(endpoint, lost);
     assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '1');
     await reloadSignedIn(page, mod.credentials); await page.getByRole('button', { name: 'Retry saved decision', exact: true }).waitFor();
@@ -185,45 +181,51 @@ async function main() {
       [localStorage, sessionStorage].some(storage => Object.values(storage).some(value =>
         value.includes(note) || value.includes(evidence))), { note, evidence });
     assert.equal(leakedDraft, false, 'The decision and report evidence stay out of plaintext browser storage');
-    assert.equal(committed.p_note, note);
-    assert.equal(await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).count(), 0);
+    assert.equal(committed.p_note, 'Marked resolved. ' + note);
+    assert.equal(await page.getByRole('textbox', { name: 'Staff note', exact: true }).count(), 0);
     const exactRetry = async route => { assert.deepEqual(route.request().postDataJSON(), committed); await route.continue(); };
     await page.route(endpoint, exactRetry); await page.getByRole('button', { name: 'Retry saved decision', exact: true }).click();
-    await page.getByText('Decision recorded', { exact: true }).waitFor(); await page.unroute(endpoint, exactRetry);
+    await page.getByText('Report updated.', { exact: true }).waitFor(); await page.unroute(endpoint, exactRetry);
     assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '1');
-    await page.getByRole('button', { name: 'Reload report', exact: true }).click(); await page.getByText(note, { exact: true }).waitFor();
+    await page.getByText('Marked resolved. ' + note, { exact: true }).waitFor();
+    await page.getByRole('textbox', { name: 'Staff note', exact: true }).fill('Stale decision must not overwrite a colleague.');
     pass('committed response loss survives reload and exact retry records one decision with visible history');
 
     await rpc(colleague, 'record_moderation_decision', { p_report_id: report.report_id, p_operation_id: randomUUID(), p_expected_version: 1,
       p_status: 'escalated', p_note: 'A colleague escalated this report while it was open.' });
-    await page.getByRole('button', { name: 'Dismissed', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).fill('Stale decision must not overwrite a colleague.');
-    await page.getByRole('button', { name: 'Record decision', exact: true }).click(); await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Mark as unresolved', exact: true }).click();
     await page.getByRole('button', { name: 'Review latest version', exact: true }).waitFor();
     assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '2');
     await page.getByRole('button', { name: 'Review latest version', exact: true }).click();
-    await page.getByText('Escalated', { exact: true }).waitFor();
-    await page.getByText('Version 2', { exact: true }).waitFor();
-    assert.equal(await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).inputValue(), '');
+    await page.getByText('Unresolved', { exact: true }).waitFor();
+    await page.getByText('A colleague escalated this report while it was open.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('textbox', { name: 'Staff note', exact: true }).inputValue(), '');
     pass('a competing decision produces a conflict and forces review of the latest version');
 
     const offline = route => route.abort('connectionfailed'); await page.route(endpoint, offline);
-    await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).fill('Pending decision belongs only to this moderator.');
-    await page.getByRole('button', { name: 'Record decision', exact: true }).click(); await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Staff note', exact: true }).fill('Pending decision belongs only to this moderator.');
+    await page.getByRole('button', { name: 'Mark as resolved', exact: true }).click();
     await page.getByRole('button', { name: 'Retry saved decision', exact: true }).waitFor(); await page.unroute(endpoint, offline);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await page.getByText(evidence, { exact: true }).waitFor({ state: 'hidden' });
     assert.equal(await page.getByText(evidence, { exact: true }).count(), 0, 'blur unmounts private content');
     await profile(page, origin); await logOutFromProfile(page, url); await login(page, reporter);
     await openRoute(page, origin + '/moderation/' + report.report_id); await page.getByText('Moderation access required', { exact: true }).waitFor();
-    assert.equal(await page.getByText('Pending decision belongs only to this moderator.', { exact: true }).count(), 0);
+    assert.equal(await page.getByText('Pending decision belongs only to this moderator.', { exact: false }).count(), 0);
     await profile(page, origin); await logOutFromProfile(page, url); await login(page, mod);
     await openRoute(page, origin + '/moderation/' + report.report_id);
     await page.getByText(evidence, { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Retry saved decision', exact: true }).count(), 0);
-    assert.equal(await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).inputValue(), '');
+    assert.equal(await page.getByRole('textbox', { name: 'Staff note', exact: true }).inputValue(), '');
     assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '2');
     pass('sign-out clears the offline decision and a fresh session cannot replay it');
+
+    await page.getByRole('button', { name: 'Mark as resolved', exact: true }).click();
+    await page.getByRole('button', { name: 'Mark as unresolved', exact: true }).click();
+    await page.getByRole('button', { name: 'Mark as resolved', exact: true }).waitFor();
+    assert.equal(sql(`select triage_status from safety_private.reports where id='${report.report_id}'`), 'new');
+    assert.equal(sql(`select count(*) from safety_private.report_decisions where report_id='${report.report_id}'`), '4');
+    pass('a moderator can resolve and reopen in one tap each with no private note');
 
     const readEndpoint = '**/rest/v1/rpc/get_moderation_report'; await page.route(readEndpoint, offline); await reloadSignedIn(page, mod.credentials);
     await page.getByRole('button', { name: 'Reload report', exact: true }).waitFor(); assert.equal(await page.getByText(evidence, { exact: true }).count(), 0);

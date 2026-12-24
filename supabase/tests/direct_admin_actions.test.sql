@@ -47,7 +47,17 @@ select throws_ok($$select pg_temp.context('student',pg_temp.uid(4))$$,'42501',nu
 select throws_ok($$select pg_temp.context('student',pg_temp.uid(3))$$,'42501',null,'Staff target denied');
 select throws_ok($$select pg_temp.context('message',pg_temp.uid(2))$$,'22023',null,'Unsupported target denied');
 select throws_ok($$select pg_temp.act('student',pg_temp.uid(2),'remove_review',500)$$,'22023',null,'Wrong target/action denied');
-select throws_ok($$select pg_temp.act('student',pg_temp.uid(2),'warn',500,null,'short')$$,'22023',null,'Short explanation denied');
+select throws_ok($$select pg_temp.act('student',pg_temp.uid(5),'warn',500,null,'')$$,'22023',null,'An empty warning note is denied');
+select throws_ok($$select pg_temp.act('student',pg_temp.uid(5),'warn',500,null,repeat('x',2001))$$,'22023',null,'Long warning notes are denied');
+select throws_ok($$select pg_temp.act('course_review',pg_temp.uid(200),'remove_review',500,null,'tiny')$$,'22023',null,'Review removals still require a full explanation');
+insert into results values('short-warning',pg_temp.act('student',pg_temp.uid(5),'warn',500,null,chr(160)||'X'||chr(9)));
+select is(pg_temp.act('student',pg_temp.uid(5),'warn',500,null,chr(160)||'X'||chr(9)),pg_temp.result('short-warning'),'One-character warning replays exactly once');
+select throws_ok($$select pg_temp.act('student',pg_temp.uid(5),'warn',500,null,'Y')$$,'22023',null,'A retry cannot replace the note');
+reset role;
+select is((select a.reason from safety_private.enforcement_actions a join safety_private.reports r on r.id=a.report_id
+  where a.id=(pg_temp.result('short-warning')->>'action_id')::uuid and r.origin='admin_direct' and r.details=a.reason),
+  'X','The private direct case and the notice save the same trimmed one-character reason');
+set local role authenticated;
 insert into results values('review-context',pg_temp.context('course_review',pg_temp.uid(200)));
 select is(pg_temp.result('review-context')#>>'{evidence,difficulty}','4','Admin sees review difficulty');
 select is(pg_temp.result('review-context')#>>'{evidence,workload}','5','Admin sees review workload');
@@ -171,12 +181,12 @@ select pg_temp.login(6);
 select is(public.get_my_account_standing()->>'suspended','true','Suspension enforced');
 select ok(public.get_my_account_standing()::text like '%Please follow the community rules.%','Blocked student sees reason');
 select pg_temp.login(4);
-insert into results values('suspend',pg_temp.act('student',pg_temp.uid(7),'suspend_7_days',513));
+insert into results values('suspend',pg_temp.act('student',pg_temp.uid(7),'suspend_7_days',513,null,'spam'));
 select pg_temp.login(7);
 select is(public.get_my_account_standing()->>'warning_count','0','Direct suspension does not fabricate warnings');
 select is(public.get_my_account_standing()->>'suspended','true','Direct seven-day suspension enforced');
 reset role;
-select ok(exists(select 1 from public.notifications where recipient_id=pg_temp.uid(7) and title='Account suspended for 7 days' and body like '%Please follow the community rules.%'),'Suspension notification saved');
+select ok(exists(select 1 from public.notifications where recipient_id=pg_temp.uid(7) and title='Account suspended for 7 days' and body like '%spam%'),'Four-character suspension note reaches the student');
 select is((select count(*)::int from safety_private.enforcement_actions where subject_id=pg_temp.uid(6)),3,'Three warnings remain three actions');
 update safety_private.staff_roles set enabled=false where profile_id=pg_temp.uid(4);
 set local role authenticated;

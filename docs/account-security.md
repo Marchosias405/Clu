@@ -10,7 +10,8 @@ Clu supports optional [authenticator codes](https://supabase.com/docs/guides/aut
 2. Use an authenticator independent of your sign-in account. On the phone, choose **Show setup key**, add a time-based account with the displayed Clu label and enter the key. On the web, you can scan the QR instead.
 3. Save a private backup of the key somewhere accessible even if you lose your phone or your Google account. Anyone with the key can generate codes. Never put the key, QR or codes in support tickets or screenshots.
 4. Enter the current code in Clu and choose **Verify and turn on**. Check for **Two-step verification is on**.
-5. Sign in on another device and try a fresh code before retiring the original device. To switch phones, restore the key on the new phone. To disable the feature in Clu, use **Turn off two-step verification** and enter a fresh code.
+5. Reopen **Profile → Two-step verification**. Check that the screen says the authenticator is already set up. **SFU email backup code** explains when you can request temporary access at sign-in.
+6. Sign in on another device and try a fresh code before retiring the original device. To switch phones, restore the key on the new phone. To remove an authenticator, choose **Remove authenticator** (or the entry’s name if you have several) and enter a fresh code from that authenticator. Removing the last one turns off two-step verification.
 
 If the device is lost, restore the saved key in an authenticator app if possible. A password reset or access to a linked mailbox alone cannot remove an enrolled factor. Support should never request a key or code or disable protection solely because someone controls an email address.
 
@@ -18,7 +19,7 @@ If the device is lost, restore the saved key in an authenticator app if possible
 
 If you’re signed out everywhere, use the separate SFU mailbox you already verified in Clu. This works on Android and in the [web app](https://clu--pilot.expo.app/). Staff, students without a verified SFU address and accounts with an SFU sign-in identity need a backup authenticator or an independent support review.
 
-1. Sign in with your usual password, Google or Discord. Within 30 minutes choose **Can’t use your authenticator? → Use my verified SFU email**.
+1. Sign in with your usual password, Google or Discord. Within 30 minutes, choose **Use my verified SFU email** on the two-step screen. On older builds, open **Can’t use your authenticator?** first.
 2. Enter the exact SFU address you verified, without a plus tag. Choose **Send SFU code**. Clu gives the same message for a matching or mistyped address. Check your SFU inbox and Spam for **Your one-time Clu sign-in code**.
 3. Return to the same sign-in, enter the newest 12-character code within 10 minutes and choose **Verify SFU code and sign in**. The code works once. Never send it to support.
 4. You can use Clu in that session for up to eight hours. Signing out ends that access. Your authenticator stays on. To change a password, manage factors or delete your account, use your authenticator. If it’s lost, restore your saved key or contact support@joinclu.app for an independent ownership review.
@@ -29,12 +30,12 @@ The [password reset page](https://clu--account.expo.app/udbijakeasbvoycjyghe/res
 
 Keep any signed-in device open. The sign-in prompt shows a masked Clu account email. Check that it matches the account on the other device. The SFU student address and the Google account used to sync an authenticator can differ from this login.
 
-1. At the locked prompt choose **Can’t use your authenticator? → Email a recovery code**. Check the confirmed login mailbox for **Your Clu account recovery code**. Use the newest 12-character code within 10 minutes. Keep it private.
+1. At the locked prompt choose **Other recovery options → Email a recovery code**. Check the confirmed login mailbox for **Your Clu account recovery code**. Use the newest 12-character code within 10 minutes. Keep it private.
 2. On a device that already completed both sign-in steps, open **Profile → Two-step verification → Add a backup authenticator**. You can also request the email here. Enter the code on this device, then tap **Verify and add authenticator**. A cached profile or a session still awaiting the second step cannot do this.
 3. Scan the new QR with an authenticator or add the new time-based key manually. Keep the old entry. Back up the new key securely and confirm the six-digit code from the new entry. Make sure protection stays on.
 4. On the locked device, choose **Back to sign-in** to refresh the list. Sign in again if prompted, select the new Clu label and enter its current six-digit code.
 
-If neither device access nor the SFU option is available, choose **Email a recovery code** for your Clu sign-in mailbox. Choose **I have no signed-in device**, enter the code in that same login and choose **Get support reference**. Contact support@joinclu.app with the reference within 24 hours. No ticket is emailed automatically. The reference records mailbox control for an independent ownership review. It cannot grant access, set a password, or remove protection.
+If neither device access nor the SFU option is available, choose **Other recovery options → Email a recovery code** for your Clu sign-in mailbox. Choose **Get help from support**, enter the code in that same login and choose **Get support reference**. Contact support@joinclu.app with the reference within 24 hours. No ticket is emailed automatically. The reference records mailbox control for an independent ownership review. It cannot grant access, set a password, or remove protection.
 
 ### Recovery operations
 

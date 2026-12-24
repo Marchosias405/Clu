@@ -23,9 +23,12 @@ const enforcement = load('src/lib/moderationEnforcement.ts', { './moderation': m
 const entries = new Map();
 let diskFailure = false, serial = 800;
 const storage = { getItem: async k => entries.get(k) ?? null, setItem: async (k,v) => { if (diskFailure) throw Error('disk'); entries.set(k,v); }, removeItem: async k => entries.delete(k) };
-const draft = load('src/lib/moderationEnforcementDraft.ts', { './moderation': moderation, './moderationEnforcement': enforcement,
-  './safetyReports': reports, './env': { env: { supabaseUrl: 'https://test.invalid' } }, './privateDrafts': { privateDrafts: { forAccount: () => storage } } },
-  { globalThis: { crypto: { randomUUID: () => id(++serial) } } });
+function loadDraft(contract) {
+  return load('src/lib/moderationEnforcementDraft.ts', { './moderation': moderation, './moderationEnforcement': contract,
+    './safetyReports': reports, './env': { env: { supabaseUrl: 'https://test.invalid' } }, './privateDrafts': { privateDrafts: { forAccount: () => storage } } },
+    { globalThis: { crypto: { randomUUID: () => id(++serial) } } });
+}
+const draft = loadDraft(enforcement);
 const api = load('src/lib/directModeration.ts', { './moderation': moderation, './moderationEnforcement': enforcement,
   './moderationEnforcementDraft': draft, './env': { env: { supabaseUrl: 'https://test.invalid' } }, './safetyReports': reports });
 const stamp = '2026-11-14T12:00:00Z';
@@ -175,6 +178,50 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
     failure='PT409';await b.submit({...attempt,kind:'warn',expectedVersion:2});
     assert.deepEqual(calls[1],calls[0]);assert.equal(b.getState().conflict,true);
     assert.equal(await b.clearConflict(),true);assert.equal(entries.size,0);
+  });
+  await test('a compatible client can retry the exact short-note action after a legacy restore fails', async () => {
+    // Before v30 the same draft format used the ten-character minimum for every action.
+    const legacy = loadDraft({ ...enforcement, normalizeEnforcement(value) {
+      if (moderation.decisionValidation(value.reason)) throw Error('Invalid saved action.');
+      return enforcement.normalizeEnforcement(value);
+    } });
+    for (const direct of [true, false]) {
+      for (const [kind, reason] of [['warn', 'X'], ['suspend_7_days', '123456789']]) {
+        const open = () => direct ? api.createDirectAction(id(1), 'student', id(2))
+          : draft.createModerationEnforcement(id(1), id(2));
+        const before = calls.length;
+        const first = open();
+        await first.restore();
+        failure = 'network';
+        await first.submit({ kind, reason, reviewUpdatedAt: direct ? stamp : null, expectedVersion: 1,
+          ...(!direct && kind === 'warn' ? { expectedWarningCount: 2 } : {}) });
+        first.dispose();
+        const saved = [...entries];
+        assert.equal(saved.length, 1);
+        assert.equal(calls.length, before + 1);
+        const older = legacy.createModerationEnforcement(id(1), id(2),
+          direct ? { namespace: 'https://test.invalid/direct/student' } : {});
+        await older.restore();
+        assert.equal(older.getState().ready, false);
+        assert.match(older.getState().error, /Unable to restore/);
+        assert.equal(await older.clearConflict(), false);
+        older.dispose();
+        assert.deepEqual([...entries], saved);
+        assert.equal(calls.length, before + 1);
+
+        const updated = open();
+        await updated.restore();
+        assert.equal(updated.getState().pending.reason, reason);
+        failure = null;
+        response = { ...receipt, kind };
+        await updated.submit();
+        assert.equal(calls.length, before + 2);
+        assert.deepEqual(calls[before + 1], calls[before]);
+        assert.equal(updated.getState().receipt.action_id, receipt.action_id);
+        assert.equal(entries.size, 0);
+        updated.dispose();
+      }
+    }
   });
   await test('malformed action receipts cannot be mistaken for success',async()=>{
     response={...receipt,kind:'warn'};await assert.rejects(api.takeDirectAction(id(1),'request',attempt));

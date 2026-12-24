@@ -60,8 +60,7 @@ async function main() {
     sql(`insert into public.course_memberships(profile_id,course_id,status) values('${target.id}','${course.id}','enrolled')`);
     const report=await rpc(reporter,'submit_safety_report',{p_operation_id:randomUUID(),p_target_type:'course_review',p_target_id:reviewId,p_reason:'spam',p_details:'Disposable review report.'});
     const otherReports=[randomUUID(),randomUUID()];
-    sql(`update safety_private.reports set triage_status='escalated' where id='${report.report_id}';
-      insert into safety_private.reports(id,reporter_id,reported_profile_id,operation_id,target_type,reason,details,payload_hash,evidence,triage_status)
+    sql(`insert into safety_private.reports(id,reporter_id,reported_profile_id,operation_id,target_type,reason,details,payload_hash,evidence,triage_status)
       select id,'${reporter.id}','${target.id}',gen_random_uuid(),'student','spam','',extensions.digest(id::text,'sha256'),'{}','escalated'
       from unnest(array['${otherReports[0]}'::uuid,'${otherReports[1]}'::uuid]) id`);
     const files=serveStatic(folder,{extensions:['html']});
@@ -87,23 +86,21 @@ async function main() {
     await page.getByText('Workload: 5/5',{exact:true}).waitFor();
     assert.equal(await page.getByText('4/5',{exact:true}).count(),1);
     assert.equal(await page.getByText('5/5',{exact:true}).count(),1);
-    for(const label of ['Issue a warning','Suspend for 7 days','Hide course review'])await fits(page,page.getByRole('button',{name:label,exact:true}));
+    for(const label of ['Warn student','Suspend for 7 days','Hide course review'])await fits(page,page.getByRole('button',{name:label,exact:true}));
     pass('reported scores and current review appear; all admin actions fit a narrow screen');
     await page.setViewportSize({width:1440,height:900});
-    const reason='Please keep course reviews relevant and respectful.';
+    const reason='Spam';
     async function prepare(kind,why){
+      await page.getByRole('textbox',{name:'Explanation for the student',exact:true}).fill(why);
       await page.getByRole('button',{name:kind,exact:true}).click();
-      await page.getByRole('textbox',{name:'Reason for admin action',exact:true}).fill(why);
-      await page.getByRole('button',{name:'Review admin action',exact:true}).click();
-      await page.getByRole('button',{name:'Confirm admin action',exact:true}).waitFor();
     }
-    await prepare('Issue a warning',reason);
-    await page.getByRole('button',{name:'Keep editing action',exact:true}).click();
+    await prepare('Warn student',reason);
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
     assert.equal(sql(`select count(*) from safety_private.enforcement_actions where subject_id='${target.id}'`),'0');
-    await page.getByRole('button',{name:'Review admin action',exact:true}).click();
+    await page.getByRole('button',{name:'Warn student',exact:true}).click();
     const endpoint='**/rest/v1/rpc/enforce_moderation_report';
     const lose=async route=>{await route.fetch();await route.abort('connectionfailed');};
-    await page.route(endpoint,lose);await page.getByRole('button',{name:'Confirm admin action',exact:true}).click();
+    await page.route(endpoint,lose);await page.getByRole('button',{name:'Confirm warning',exact:true}).click();
     await page.getByRole('button',{name:'Retry saved action',exact:true}).waitFor();
     await page.unroute(endpoint,lose);await reloadSignedIn(page, admin.credentials);
     await page.getByRole('button',{name:'Retry saved action',exact:true}).click();
@@ -130,18 +127,18 @@ async function main() {
     assert.equal(await rpc(target,'get_my_notification_unread_count_v2'),0);
     assert.equal(await studentPage.getByText('This notification is no longer available.',{exact:true}).count(),0);
     pass('one warning appears in the bell inbox, remains after reading and reload, and never blocks normal access');
-    await openRoute(page, origin+'/moderation/'+otherReports[1]);await prepare('Issue a warning',reason);
-    await page.getByText('Issue one formal warning.',{exact:true}).waitFor();
+    await openRoute(page, origin+'/moderation/'+otherReports[1]);await prepare('Warn student',reason);
+    await page.getByText('Send one warning?',{exact:true}).waitFor();
     await rpc(admin,'enforce_moderation_report',{p_report_id:otherReports[0],p_operation_id:randomUUID(),p_expected_version:0,p_kind:'warn',p_reason:reason,p_review_updated_at:null,p_expected_warning_count:1});
-    await page.getByRole('button',{name:'Confirm admin action',exact:true}).click();
+    await page.getByRole('button',{name:'Confirm warning',exact:true}).click();
     await page.getByRole('button',{name:'Review latest report',exact:true}).click();
     const afterConflict=await rpc(target,'get_my_account_standing');
     assert.equal(afterConflict.warning_count,2);assert.equal(afterConflict.suspended,false);
-    await page.getByText('2 formal warnings in total',{exact:true}).waitFor();
-    await prepare('Issue a warning',reason);
-    await page.getByText('Issue one formal warning. This is the third warning and will also suspend app access for 7 days.',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'Confirm admin action',exact:true}).click();
-    await page.getByText('Action recorded. The third warning also suspended this account for 7 days.',{exact:true}).waitFor();
+    await page.getByText('Warnings · 2',{exact:true}).waitFor();
+    await prepare('Warn student',reason);
+    await page.getByText('This warning will also suspend the student for 7 days.',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Confirm warning',exact:true}).click();
+    await page.getByText('Warning sent. This student is suspended for 7 days.',{exact:true}).waitFor();
     await reloadSignedIn(studentPage, target.credentials);await studentPage.getByText('Account temporarily suspended',{exact:true}).waitFor();
     assert.equal(await studentPage.getByRole('button',{name:'Acknowledge and continue',exact:true}).count(),0);
     await fits(studentPage,studentPage.getByRole('button',{name:'Sign out',exact:true}));
@@ -155,8 +152,7 @@ async function main() {
     assert.equal(await studentPage.getByRole('button',{name:'Acknowledge and continue',exact:true}).count(),0);
     pass('third-warning confirmation, suspension screen and expiry recovery work for an existing session');
     await openRoute(page, origin+'/moderation/'+report.report_id);await prepare('Hide course review','This review has been removed for violating the review guidelines.');
-    await page.getByRole('button',{name:'Confirm admin action',exact:true}).click();await page.getByText('Action recorded.',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'Reload report',exact:true}).click();
+    await page.getByRole('button',{name:'Confirm hide review',exact:true}).click();await page.getByText('Action recorded.',{exact:true}).waitFor();
     await page.getByText('Review hidden from the course page and statistics.',{exact:false}).waitFor();
     assert.equal((await rpc(reporter,'get_course_review_summary',{p_course_code:course.code})).review_count,0);
     assert.equal(sql(`select evidence->>'difficulty' from safety_private.reports where id='${report.report_id}'`),'4');
@@ -191,7 +187,7 @@ async function main() {
     sql(`update safety_private.reports set triage_status='escalated' where id='${replacementReport.report_id}'`);
     await openRoute(page, origin+'/moderation/'+replacementReport.report_id);
     await prepare('Hide course review','Replacement review requires further corrections.');
-    await page.getByRole('button',{name:'Confirm admin action',exact:true}).click();
+    await page.getByRole('button',{name:'Confirm hide review',exact:true}).click();
     await page.getByText('Action recorded.',{exact:true}).waitFor();
     await reloadSignedIn(studentPage, target.credentials); await studentPage.getByRole('button',{name:'Acknowledge and continue',exact:true}).click();
     // Acknowledging the notice resumes the course review that was already open.
@@ -210,13 +206,49 @@ async function main() {
     assert.notEqual(fresh.my_reviews[0].id,current.my_reviews[0].id);
     assert.equal(sql(`select count(*) from course_reviews_private.reviews where author_id='${target.id}' and archived_at is not null`),'2');
     pass('admin can hide replacement separately; author can discard it and write a fresh review for the same term');
-    await page.getByRole('button',{name:'Reload report',exact:true}).click();
     await prepare('Suspend for 7 days','Temporary suspension for repeated community guideline violations.');
-    await page.getByRole('button',{name:'Confirm admin action',exact:true}).click();await page.getByText('Action recorded.',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Confirm suspension',exact:true}).click();await page.getByText('Suspended for 7 days.',{exact:true}).waitFor();
     const final=await rpc(target,'get_my_account_standing');assert.equal(final.suspended,true);assert.equal(final.warning_count,3);
     await reloadSignedIn(studentPage, target.credentials);await studentPage.getByRole('button',{name:'Sign out',exact:true}).click();
     await studentPage.getByText('Sign In',{exact:true}).waitFor();
     pass('manual suspension keeps warning totals and the suspended user can sign out');
+
+    // Correct two mistakes on a separate student, without asking for an appeal.
+    await page.setViewportSize({width:320,height:760});
+    await openRoute(page, origin+'/moderation/direct?targetType=student&targetId='+reporter.id);
+    const button = name => page.getByRole('button',{name,exact:true});
+    const note = page.getByRole('textbox',{name:'Explanation for the student',exact:true});
+    await note.fill('X');
+    await button('Warn student').click();
+    await button('Confirm warning').click();
+    await page.getByText('Warning sent',{exact:true}).waitFor();
+    await fits(page,button('Lower warning count'));
+    await button('Lower warning count').click();
+    await button('Cancel').click();
+    assert.equal((await rpc(reporter,'get_my_account_standing')).warning_count,1);
+    await button('Lower warning count').click();
+    await button('Confirm removal').click();
+    await page.getByText('Warning removed.',{exact:true}).waitFor();
+    assert.equal((await rpc(reporter,'get_my_account_standing')).warning_count,0);
+    await note.fill('Spam');
+    await button('Suspend for 7 days').click();
+    await button('Confirm suspension').click();
+    await fits(page,button('Remove suspension'));
+    assert.equal((await rpc(reporter,'get_my_account_standing')).suspended,true);
+    await reloadSignedIn(page,admin.credentials);
+    await button('Remove suspension').click();
+    await button('Confirm removal').click();
+    await page.getByText('Suspension removed.',{exact:true}).waitFor();
+    assert.equal((await rpc(reporter,'get_my_account_standing')).suspended,false);
+    pass('short student notes and exact admin corrections work on a narrow screen, including cancel and reload');
+    await openRoute(page,origin+'/moderation/'+otherReports[0]);
+    await button('Lower warning count').click();
+    await button('Confirm removal').click();
+    await page.getByText('Warning removed.',{exact:true}).waitFor();
+    const remaining=await rpc(target,'get_my_account_standing');
+    assert.equal(remaining.warning_count,2);
+    assert.equal(remaining.suspended,true);
+    pass('correcting the reported warning leaves an independent suspension active');
   } catch (error) {
     console.error('Browser check failed:', error);
     if (page) await page.screenshot({ path: '.expo/enforcement-failure.png' }).catch(() => undefined);
@@ -229,6 +261,7 @@ async function main() {
         create temporary table moderation_fixture_users on commit drop as select id from auth.users where email in (${emails});
         create temporary table moderation_fixture_reports on commit drop as select id from safety_private.reports
           where reporter_id in (select id from moderation_fixture_users) or reported_profile_id in (select id from moderation_fixture_users);
+        delete from safety_private.direct_action_receipts where actor_id in (select id from moderation_fixture_users);
         delete from safety_private.enforcement_actions where report_id in (select id from moderation_fixture_reports);
         delete from safety_private.account_standing where profile_id in (select id from moderation_fixture_users);
         delete from safety_private.report_views where report_id in (select id from moderation_fixture_reports);

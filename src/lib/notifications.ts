@@ -87,10 +87,23 @@ function item(value: unknown, userId: string): NotificationItem {
     || (['account_warning', 'appeal_decided'].includes(row.event_type as string) && [row.actor_id, row.request_id, row.offer_id, row.conversation_id, row.message_id].some(value => value !== null))) {
     throw new Error();
   }
+  // Older notices keep their original text in the database. Translate only the
+  // generated recap, leaving the recorded reason and the destination intact.
+  let title = text(row.title, 160);
+  let body = text(row.body, row.event_type === 'account_warning' ? 2200 : 500);
+  if (row.event_type === 'appeal_decided') {
+    if (title === 'Appeal decided: decision overturned') title = 'Appeal accepted';
+    if (title === 'Appeal decided: decision upheld') title = 'Appeal declined';
+    body = body.replace(/^The original decision was overturned\./, 'An admin changed the decision.')
+      .replace(/^The original decision was upheld\./, 'An admin kept the decision.');
+  } else if (row.event_type === 'account_warning' && title === 'Warning overturned') {
+    title = 'Warning removed';
+    body = body.replace(/^This warning was overturned on appeal\. /, 'This warning was removed. ');
+  }
   return {
     id: uuid(row.id), recipient_id: uuid(row.recipient_id), actor_id: nullableUuid(row.actor_id),
     event_type: row.event_type as NotificationItem['event_type'],
-    title: text(row.title, 160), body: text(row.body, row.event_type === 'account_warning' ? 2200 : 500),
+    title, body,
     request_id: nullableUuid(row.request_id), offer_id: nullableUuid(row.offer_id),
     conversation_id: nullableUuid(row.conversation_id), message_id: nullableUuid(row.message_id),
     navigation_key: row.navigation_key as NotificationItem['navigation_key'],

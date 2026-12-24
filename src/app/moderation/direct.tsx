@@ -1,3 +1,4 @@
+import AdminCorrections from '../../components/AdminCorrections';
 import ModerationRegion from '../../components/ModerationRegion';
 import { AdminProfileAvatar } from '../../components/AdminProfileAvatar';
 import { useLocalSearchParams } from 'expo-router';
@@ -5,10 +6,10 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { ModerationButton, ModerationFrame, ModerationGate, moderationStyles as styles } from '../../components/ModerationShell';
-import { decisionValidation, moderationAccessLost } from '../../lib/moderation';
+import { moderationAccessLost } from '../../lib/moderation';
 import { createDirectAction, directChoices, getDirectContext, isDirectTarget } from '../../lib/directModeration';
 import type { DirectContext, DirectTarget } from '../../lib/directModeration';
-import { enforcementLabel } from '../../lib/moderationEnforcement';
+import { actionNoteError, enforcementLabel } from '../../lib/moderationEnforcement';
 import type { EnforcementKind } from '../../lib/moderationEnforcement';
 import type { EnforcementState } from '../../lib/moderationEnforcementDraft';
 import { isReportId } from '../../lib/safetyReports';
@@ -34,6 +35,8 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
   const [state, setState] = useState<EnforcementState | null>(null);
   const [kind, setKind] = useState<EnforcementKind>(directChoices(target)[0]);
   const [reason, setReason] = useState('');
+  const [correcting, setCorrecting] = useState(false);
+  const [message, setMessage] = useState('');
   const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     let active = true;
@@ -52,18 +55,23 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
   }, [userId, target, id, revision]);
   useEffect(() => { if (state?.accessLost) invalidate(); }, [state?.accessLost, invalidate]);
   const reload = () => setRevision(value => value + 1);
-  const frozen = !state?.ready || state.busy || Boolean(state.pending || state.receipt);
-  const effect = kind === 'remove_request' ? 'Hide this request and close any active assignment. Reserved points are released; completed payments stay unchanged.'
+  const frozen = correcting || !state?.ready || state.busy || Boolean(state.pending || state.receipt);
+  const corrections = (name: string) => <AdminCorrections key={revision} userId={userId} studentId={id} name={name}
+    invalidate={invalidate} disabled={correcting || confirming} onBusy={setCorrecting}
+    onDone={result => { setMessage(result); setReason(''); setContext(null); setState(null); reload(); }} />;
+  const effect = kind === 'remove_request' ? 'Hide this request and close any active assignment. Reserved points are released. Completed payments stay unchanged.'
     : kind === 'remove_review' ? 'Hide this review and remove it from course statistics. The student can publish a revised review.'
       : kind === 'suspend_7_days' ? 'Block app access for 7 days. Existing jobs and points stay unchanged.'
-        : `Add one formal warning.${(context?.warningCount ?? 0) % 3 === 2 ? ' This third warning also suspends access for 7 days.' : ''}`;
+        : `Add one warning.${(context?.warningCount ?? 0) % 3 === 2 ? ' This third warning also suspends access for 7 days.' : ''}`;
   return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <ScrollView nativeID="clu-mod-scroll-direct" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      {state?.receipt ? <View style={styles.notice}>
-        <Text accessibilityLiveRegion="polite" style={styles.heading}>Action recorded</Text>
-        <Text style={styles.body}>The student has been notified with your explanation.</Text>
+      {state?.receipt ? <ModerationRegion area="stack"><View style={styles.notice}>
+        <Text accessibilityLiveRegion="polite" style={styles.heading}>{state.receipt.kind === 'warn' ? 'Warning sent' : state.receipt.kind === 'suspend_7_days' ? 'Suspended for 7 days' : 'Action recorded'}</Text>
+        <Text style={styles.body}>The student received your note.</Text>
         {state.receipt.automatic_suspension && <Text style={styles.body}>The third warning also suspended access for 7 days.</Text>}
-      </View> : state?.pending && model ? <View style={styles.card}>
+      </View>
+        {target === 'student' && context && corrections(context.label)}
+      </ModerationRegion> : state?.pending && model ? <View style={styles.card}>
         <Text style={styles.heading}>Confirm saved action</Text>
         <Text style={styles.subheading}>{enforcementLabel(state.pending.kind)}</Text>
         <Text style={styles.value}>{state.pending.reason}</Text>
@@ -75,6 +83,7 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
         : !context || !model || !state ? <ActivityIndicator color="#9B1C31" /> : <>
           <ModerationRegion area="stack">
             <View testID="direct-evidence" style={styles.card}>
+              {!!message && <Text accessibilityLiveRegion="polite" style={styles.subheading}>{message}</Text>}
               <Text style={styles.heading}>{context.label}</Text>
               {context.student && <>
                 <Text style={styles.small}>
@@ -85,32 +94,38 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
                   : <Text style={styles.small}>No profile photo</Text>}
               </>}
               {context.evidence.map(field => <View key={field.label}><Text style={styles.small}>{field.label}</Text><Text style={styles.value}>{field.value}</Text></View>)}
-              <Text style={styles.small}>{context.warningCount % 3}/3 warnings in this cycle. Every third warning triggers a 7-day suspension.</Text>
+              <Text style={styles.small}>{context.warningCount} {context.warningCount === 1 ? 'warning' : 'warnings'}. Every third warning suspends access for 7 days.</Text>
               {context.suspendedUntil && Date.parse(context.suspendedUntil) > Date.now() &&
                 <Text style={styles.error}>Suspended until {new Date(context.suspendedUntil).toLocaleString()}.</Text>}
             </View>
           </ModerationRegion>
           <ModerationRegion area="stack">
             <View testID="direct-action" style={styles.card}>
-              <Text style={styles.subheading}>Choose an action</Text>
-              {directChoices(target).map(choice => <ModerationButton key={choice} title={enforcementLabel(choice)} primary={choice === kind}
-                disabled={frozen} onPress={() => { setKind(choice); setConfirming(false); }} />)}
-              <Text style={styles.body}>Explanation for the student</Text>
-              <TextInput accessibilityLabel="Explanation for the student" multiline value={reason} editable={!frozen} style={styles.input}
-                placeholder="Briefly explain why this action is needed." placeholderTextColor="#635C5C"
+              <Text style={styles.subheading}>Send a note</Text>
+              <Text style={styles.small}>The student sees your note. Keep other people’s names private.</Text>
+              <TextInput accessibilityLabel="Explanation for the student" multiline value={reason} editable={!frozen}
+                style={[styles.input, { minHeight: 74 }]} placeholder="Add a short note" placeholderTextColor="#635C5C"
                 onChangeText={value => { setReason(Array.from(value).slice(0, 2000).join('')); setConfirming(false); }} />
-              <Text style={styles.small}>The student will see this notice in Clu. Explain what needs to change in at least 10 characters. Leave out private reports and staff notes.</Text>
               {confirming ? <View style={styles.notice}>
                 {context.student && <Text style={styles.value}>For {context.label} · #{id.slice(0, 8)}</Text>}
                 <Text style={styles.subheading}>{enforcementLabel(kind)}</Text><Text style={styles.body}>{effect}</Text>
                 <Text style={styles.value}>{reason.trim()}</Text>
-                <ModerationButton title="Confirm action" primary disabled={frozen || Boolean(decisionValidation(reason))} onPress={() => {
+                <ModerationButton title={kind === 'warn' ? 'Confirm warning' : kind === 'suspend_7_days' ? 'Confirm suspension' : 'Confirm action'}
+                  primary disabled={frozen || Boolean(actionNoteError(kind, reason))} onPress={() => {
                   void model.submit({ kind, reason, expectedVersion: kind === 'warn' ? context.warningCount : 0,
                     reviewUpdatedAt: context.updatedAt }); setConfirming(false);
                 }} />
                 <ModerationButton title="Keep editing" disabled={frozen} onPress={() => setConfirming(false)} />
-              </View> : <ModerationButton title="Review action" primary disabled={frozen || Boolean(decisionValidation(reason))} onPress={() => setConfirming(true)} />}
+              </View> : <>
+                <View style={styles.row}>{directChoices(target).map(choice => <ModerationButton key={choice}
+                  title={enforcementLabel(choice)} primary={choice === 'warn'} disabled={frozen || Boolean(actionNoteError(choice, reason))}
+                  onPress={() => { setMessage(''); setKind(choice); setConfirming(true); }} />)}</View>
+                {target !== 'student' && <Text style={styles.small}>Removing content needs at least 10 characters.</Text>}
+              </>}
             </View>
+            {/* The server filters expired suspensions. Local time must not hide an active correction. */}
+            {context.student && (context.warningCount > 0 || context.suspendedUntil !== null)
+              ? corrections(context.label) : null}
           </ModerationRegion>
         </>}
       {state && !state.ready && model && <ModerationButton title="Retry saved action loading" disabled={state.busy} onPress={() => { void model.restore(); }} />}

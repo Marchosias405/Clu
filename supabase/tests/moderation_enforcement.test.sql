@@ -73,6 +73,12 @@ select throws_ok($$select pg_temp.warn(1001,3001,0)$$,'42501',null,'Moderator ca
 select pg_temp.login(4);
 select throws_ok($$select pg_temp.act(1001,'invalid',3001)$$,'22023',null,'Unknown action denied');
 select throws_ok($$select pg_temp.act(9999,'warn',3001)$$,'42501',null,'Unknown report denied');
+select throws_ok($$select public.enforce_moderation_report(pg_temp.uid(1001),pg_temp.uid(3001),0,'warn',chr(160),null,0)$$,
+  '22023',null,'Report warnings reject whitespace-only notes');
+select throws_ok($$select public.enforce_moderation_report(pg_temp.uid(1001),pg_temp.uid(3001),0,'suspend_7_days',repeat('x',2001),null)$$,
+  '22023',null,'Report suspensions still limit notes to 2,000 characters');
+select throws_ok($$select public.enforce_moderation_report(pg_temp.uid(1010),pg_temp.uid(3010),0,'remove_review','tiny',now())$$,
+  '22023',null,'Review removals from reports still require a full explanation');
 insert into results values('warning',pg_temp.act(1001,'warn',3001));
 select is((select value->>'warning_count' from results where name='warning'),'1','First warning counted');
 select is(pg_temp.act(1001,'warn',3001),(select value from results where name='warning'),'Exact retry returns original receipt');
@@ -145,10 +151,12 @@ select is((public.get_my_account_standing()->>'suspended'),'false','Expiry resto
 select lives_ok($$select * from public.get_request_feed()$$,'RPC available after expiry');
 select is((select count(*)::integer from public.get_my_notifications_v2()),3,'All warnings remain readable after suspension expires');
 select pg_temp.login(4);
-select is((pg_temp.warn(1004,3004,3)->>'automatic_suspension'),'false','Fourth warning starts new cycle');
+select is(public.enforce_moderation_report(pg_temp.uid(1004),pg_temp.uid(3004),0,'warn','spam',null,3)->>'automatic_suspension',
+  'false','A four-character warning note starts the next cycle');
 select is((pg_temp.warn(1005,3005,4)->>'automatic_suspension'),'false','Fifth warning does not suspend');
 select is((pg_temp.warn(1006,3006,5)->>'automatic_suspension'),'true','Sixth warning starts next seven-day suspension');
-select is((pg_temp.act(1007,'suspend_7_days',3007)->>'warning_count'),'6','Manual suspension does not add warning');
+select is(public.enforce_moderation_report(pg_temp.uid(1007),pg_temp.uid(3007),0,'suspend_7_days','X',null)->>'warning_count',
+  '6','A report suspension with a one-character note does not add a warning');
 select throws_ok($$select pg_temp.act(1010,'remove_review',3010,0,'2000-01-01')$$,'PT409',null,'Cannot remove a review edited since admin loaded it');
 insert into results values('before_summary',public.get_course_review_summary((select code from course)));
 select is((select value->>'average_difficulty' from results where name='before_summary'),'2.0','Summary uses current difficulty before removal');
@@ -208,9 +216,17 @@ select is((select count(*)::integer from course_reviews_private.reviews where au
 set local role authenticated;
 select pg_temp.login(4);
 reset role;
-update safety_private.reports set triage_status='new' where id=pg_temp.uid(1008);
+update safety_private.reports set triage_status='dismissed' where id=pg_temp.uid(1008);
 set local role authenticated;
-select throws_ok($$select pg_temp.act(1008,'warn',3008)$$,'PT409',null,'Report must be escalated first');
+select is(public.get_moderation_enforcement(pg_temp.uid(1008))->>'can_act','false','Resolved reports offer no new actions');
+select throws_ok($$select pg_temp.act(1008,'suspend_7_days',3008)$$,'PT409',null,'Resolved reports reject new actions');
+select public.record_moderation_decision(pg_temp.uid(1008),pg_temp.uid(4008),0,'new','Marked unresolved.');
+select is(public.get_moderation_enforcement(pg_temp.uid(1008))->>'can_act','true','An admin can act on new reports');
+select throws_ok($$select pg_temp.act(1008,'suspend_7_days',3008)$$,'PT409',null,'Stale submissions remain blocked');
+select pg_temp.login(3);
+select throws_ok($$select pg_temp.act(1008,'suspend_7_days',3008,1)$$,'42501',null,'A moderator cannot act on a new report');
+select pg_temp.login(4);
+select lives_ok($$select pg_temp.act(1008,'suspend_7_days',3008,1)$$,'Admin can suspend without an escalation step');
 reset role;
 update safety_private.reports set reporter_id=pg_temp.uid(4) where id=pg_temp.uid(1009);
 set local role authenticated;

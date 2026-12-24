@@ -45,7 +45,7 @@ function harness(component = 'AccountAppeals', options = {}) {
   }
   const fixtureActions = [
     { id: 'action-1', kind: 'warn', created_at: '2026-11-13T08:00:00Z', reason: 'Please avoid repeated unwanted messages.', revoked_at: null, automatic_suspension: false, appeal: null },
-    { id: 'action-2', kind: 'warn', created_at: '2026-11-12T08:00:00Z', reason: 'Please keep reviews relevant to the course.', revoked_at: null, automatic_suspension: false,
+    { id: 'action-2', kind: 'warn', created_at: '2026-11-12T08:00:00Z', reason: 'Please keep reviews relevant to the course.', revoked_at: options.corrected ? '2026-11-14T08:00:00Z' : null, automatic_suspension: false,
       appeal: { status: 'upheld', explanation: 'My earlier explanation is still available here.', decision_reason: 'The warning remains because the review contained personal insults.', effect: 'The warning remains on your account.' } },
   ];
   const stubs = {
@@ -62,7 +62,8 @@ function harness(component = 'AccountAppeals', options = {}) {
     'useModerationAccess': { useModerationAccess: () => ({ status: 'allowed' }) },
     'accountStanding': { getAccountStanding: async () => { if (config.offline) throw Error('offline'); return { warning_count: config.warningCount }; } },
     'moderation': { moderationAccessLost: () => false, decisionValidation: value => value.trim().length < 10 ? 'Too short' : null },
-    'moderationAppeals': { listOwnActions: async () => fixtureActions, actionLabel: () => 'Formal warning', appealStatusLabel: () => 'Original decision upheld' },
+    'moderationAppeals': { listOwnActions: async () => fixtureActions, actionLabel: () => 'Formal warning', appealStatusLabel: () => 'Appeal declined',
+      removedActionLabel: () => 'Warning removed' },
     'appealOperation': { createAppealOperation: operation },
     'studentBlocks': { createStudentBlockModel: () => ({
       getState: () => ({ loading: false, busy: false, data: { blocked_by_me: false, interaction_blocked: false, revision: '0' }, pending: null, error: '' }),
@@ -129,6 +130,13 @@ async function main() {
   assert.doesNotMatch(app.content(), /My earlier explanation/);
   app.press('Your appeal'); assert.match(app.content(), /My earlier explanation/);
   console.log('PASS essential count and admin response stay visible; optional guidance and original appeal expand independently');
+  const corrected = harness('AccountAppeals', { corrected: true, warningCount: 1 }); await corrected.settle();
+  assert.match(corrected.content(), /Warning removed/);
+  assert.doesNotMatch(corrected.content(), /The warning remains|Appeal declined/);
+  corrected.press('Earlier appeal');
+  assert.match(corrected.content(), /The warning remains because/);
+  assert.doesNotMatch(corrected.content(), /The warning remains on your account/);
+  console.log('PASS a later admin correction takes priority over an earlier appeal response');
   app.press('Appeal this decision');
   app.input().props.onChangeText('Please reconsider this warning with the additional context.'); app.render();
   app.press('Cancel'); assert.equal(app.input(), undefined); assert.equal(app.sent.length, 0);
@@ -167,7 +175,7 @@ async function main() {
   assert.doesNotMatch(returning.content(), /Welcome points/);
   returning.press('How points work'); assert.match(returning.content(), /sign up and verify the same sign-in email again to restore your remaining points/);
   console.log('PASS restored funds have their own activity label and recovery guidance');
-  console.log('Interface usability: 5 interaction groups passed.');
+  console.log('Interface usability: 6 interaction groups passed.');
 }
 module.exports = { harness, nodes, text };
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

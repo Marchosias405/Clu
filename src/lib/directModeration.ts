@@ -1,4 +1,4 @@
-import { decisionValidation, moderationRpc } from './moderation';
+import { moderationRpc } from './moderation';
 import { normalizeEnforcement, readEnforcementReceipt } from './moderationEnforcement';
 import type { EnforcementAttempt, EnforcementKind } from './moderationEnforcement';
 import { createModerationEnforcement } from './moderationEnforcementDraft';
@@ -76,7 +76,7 @@ export async function getDirectContext(userId: string, target: DirectTarget, id:
 }
 export async function takeDirectAction(userId: string, target: DirectTarget, input: EnforcementAttempt) {
   const value = normalizeEnforcement(input);
-  if (!isDirectTarget(target) || !directChoices(target).includes(value.kind) || !date(value.reviewUpdatedAt) || decisionValidation(value.reason)) invalid();
+  if (!isDirectTarget(target) || !directChoices(target).includes(value.kind) || !date(value.reviewUpdatedAt)) invalid();
   const data = await moderationRpc(userId, 'take_direct_moderation_action', { p_target_type: target, p_target_id: value.reportId,
     p_operation_id: value.operationId, p_kind: value.kind, p_reason: value.reason, p_updated_at: value.reviewUpdatedAt,
     // Use the count saved with the confirmation, including on retry after a restart.

@@ -5,6 +5,10 @@ import { supabase } from './supabase';
 
 export const TRIAGE_STATUSES = ['new', 'reviewing', 'escalated', 'dismissed'] as const;
 export type TriageStatus = typeof TRIAGE_STATUSES[number];
+export const REPORT_FILTERS = ['unresolved', 'resolved'] as const;
+export type ReportFilter = typeof REPORT_FILTERS[number];
+export const reportStatusLabel = (value: TriageStatus | ReportFilter) =>
+  value === 'dismissed' || value === 'resolved' ? 'Resolved' : 'Unresolved';
 export type StaffRole = 'admin' | 'moderator';
 export type ReportSummary = {
   report_id: string; target_type: ReportTargetType; reason: ReportReason; created_at: string;
@@ -74,14 +78,15 @@ function summary(data: unknown): ReportSummary {
   return { report_id: data.report_id.toLowerCase(), target_type: data.target_type, reason: data.reason,
     created_at: data.created_at, triage_status: data.triage_status, triage_version: data.triage_version };
 }
-export async function listModerationReports(userId: string, status: TriageStatus, cursor?: ReportCursor): Promise<ReportSummary[]> {
-  if (!isTriageStatus(status) || (cursor && (!isReportId(cursor.report_id) || !timestamp(cursor.created_at)))) fail('CC_MOD_INPUT');
+export async function listModerationReports(userId: string, status: ReportFilter, cursor?: ReportCursor): Promise<ReportSummary[]> {
+  if (!REPORT_FILTERS.includes(status) || (cursor && (!isReportId(cursor.report_id) || !timestamp(cursor.created_at)))) fail('CC_MOD_INPUT');
   const data = await rpc(userId, 'list_moderation_reports', {
     p_status: status, p_before_created_at: cursor?.created_at ?? null, p_before_id: cursor?.report_id ?? null,
   });
   if (!Array.isArray(data) || data.length > 20) fail();
   const rows = data.map(summary);
-  if (rows.some(row => row.triage_status !== status) || new Set(rows.map(row => row.report_id)).size !== rows.length) fail();
+  if (rows.some(row => reportStatusLabel(row.triage_status) !== reportStatusLabel(status))
+    || new Set(rows.map(row => row.report_id)).size !== rows.length) fail();
   return rows;
 }
 const evidenceFields: Record<ReportTargetType, [string, string][]> = {

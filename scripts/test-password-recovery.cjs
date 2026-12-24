@@ -21,7 +21,7 @@ function checkPreviewHelp() {
   assert.ok(help);
   assert.match(help, /need an authenticator code to change your password/);
   assert.match(help, /Profile → Two-step verification → Add a backup authenticator/);
-  assert.match(help, /Can’t use your authenticator\?.*Use my verified SFU email.*temporary access to Clu only/);
+  assert.match(help, /At the two-step prompt, choose <strong>Use my verified SFU email<\/strong>.*temporary access to Clu only/);
   assert.match(help, /support@joinclu\.app/);
   assert.match(help, /Never share passwords, codes or setup keys/);
   assert.doesNotMatch(help, /<(?:input|button|script|form)\b/i);

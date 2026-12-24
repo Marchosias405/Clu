@@ -13,6 +13,9 @@
     "preview": {
       "node": "22.24.0",
       "environment": "preview",
+      "android": {
+        "autoIncrement": true
+      },
       "distribution": "internal"
     },
     "production": {

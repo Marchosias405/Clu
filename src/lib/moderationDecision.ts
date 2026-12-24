@@ -54,7 +54,7 @@ export function createModerationDecision(userId: string, reportId: string, overr
     try {
       const raw = await inOrder(key, () => deps.storage.getItem(key));
       update({ ready: true, pending: raw === null ? null : parse(raw) });
-    } catch { update({ error: 'Unable to restore the saved decision. Retry loading before making a decision.' }); }
+    } catch { update({ error: 'Couldn’t load your saved change. Try again.' }); }
     finally { update({ busy: false }); }
   };
   const submit = async (fields?: { expectedVersion: number; status: TriageStatus; note: string }) => {
@@ -72,7 +72,7 @@ export function createModerationDecision(userId: string, reportId: string, overr
       });
       update({ pending: attempt! });
     } catch {
-      update({ busy: false, error: 'Unable to save this decision on the device. No new attempt was sent. Keep this screen open and retry.' });
+      update({ busy: false, error: 'Couldn’t save this change on your device. Nothing was sent. Try again.' });
       return;
     }
     if (disposed || !active) { update({ busy: false }); return; }
@@ -82,14 +82,14 @@ export function createModerationDecision(userId: string, reportId: string, overr
       try {
         await inOrder(key, async () => { if (await deps.storage.getItem(key) === raw) await deps.storage.removeItem(key); });
       } catch { cleanupFailed = true; }
-      update({ receipt, pending: null, error: cleanupFailed ? 'Decision recorded. The saved copy could not be cleared; retrying it is safe.' : '' });
+      update({ receipt, pending: null, error: cleanupFailed ? 'Report updated. A saved copy remains on this device. You can retry safely.' : '' });
     } catch (error) {
       const conflict = moderationCode(error) === 'PT409';
       const accessLost = moderationAccessLost(error);
       update({ conflict, accessLost, error: conflict
-        ? 'Another reviewer changed this report. Review the latest version before making a new decision.'
-        : accessLost ? 'Moderation access could not be verified. Your saved decision is kept for your account.'
-          : 'Unable to confirm the decision. Retry the same saved decision; it may already have been recorded.' });
+        ? 'This report changed. Check the latest version before trying again.'
+        : accessLost ? 'Couldn’t verify your access. Your change is saved on this device.'
+          : 'Couldn’t confirm the change. Retrying won’t create a duplicate.' });
     } finally { update({ busy: false }); }
   };
   // Only a definitive conflict permits abandoning a pending operation. Unknown
@@ -106,7 +106,7 @@ export function createModerationDecision(userId: string, reportId: string, overr
       });
       update({ pending: null, conflict: false, error: '' });
       return true;
-    } catch { update({ error: 'Unable to clear the conflicted attempt. Retry; the saved decision has been kept.' }); return false; }
+    } catch { update({ error: 'Couldn’t clear the saved change. Try again.' }); return false; }
     finally { update({ busy: false }); }
   };
   return {

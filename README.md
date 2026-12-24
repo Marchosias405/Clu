@@ -4,7 +4,7 @@
 
 See what a course is like before enrolling. Clu brings student-written reviews, classmates and campus requests into one app. Android and the web pilot share accounts, messages and points through Supabase.
 
-[Explore the project](https://joinclu.app/) · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory) · [Open the web pilot](https://clu--pilot.expo.app/) · [Android v26](#android-preview-v26) · [Manual phone tests](#manual-phone-tests)
+[Explore the project](https://joinclu.app/) · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory) · [Open the web pilot](https://clu--pilot.expo.app/) · [Android v30](#android-preview-v30) · [Manual phone tests](#manual-phone-tests)
 
 ## Inside Clu
 
@@ -15,25 +15,29 @@ See what a course is like before enrolling. Clu brings student-written reviews, 
 
 Screens show sample reviews, profiles and postings.
 
-## Android Preview v26
+## Android Preview v30
 
-[Open the web pilot](https://clu--pilot.expo.app/) · [Reset a password](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) · [Start the phone checklist](#manual-phone-tests)
+[Open the web pilot](https://clu--pilot.expo.app/) · [Reset a password](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) · [Manual phone tests](#manual-phone-tests) · [Interactive checklist](docs/Clu-Pixel7-v30-checklist.html)
 
-**Pixel 7 test build** · `Clu-Pixel7-v26.apk` · Android version 1.0.0 (26) · ARM64. The signed APK is distributed separately. Its signing certificate matches v25. The Windows tester at the end of this page runs a much older build.
+**Pixel 7 · Android 1.0.0 (30) · ARM64.** Install the separately distributed `Clu-Pixel7-v30.apk` over the existing app. Choose **Update** and keep the existing data. Stop if Android reports a signature conflict. The Windows tester below runs an older build.
 
 ```text
-SHA-256  932d64d7ee37f03b8542cfaae45d0d22d77c7f33d6c8791855f08cd94d1a40c4
+SHA-256  d407b0d33bb8c10df0053fc27b4656c61e4b07fe0235bb9cbb9df00e9fa617cc
 ```
 
-### What changed since v19
+The signing certificate matches v27 and v29. An Android 15 Pixel 7 emulator updated from v27 to v30, kept the app ID and original install time, and reopened the sign-in screen. Account continuity on the physical Pixel still needs **UP30**. The [Preview build workflow](docs/preview-deployment.md) uses Expo’s remote version counter and checks build history. Code 30 is reserved, so the next Android build needs 31 or higher.
 
-- **Courses between terms.** Home and **Courses → Current Term** keep the last semester’s enrolled courses until the next term starts in Vancouver. Tap a Home card for **Classmates**. In Courses, tap the title for reviews or **Classmates** for the roster. During a scheduled break, both students must have joined by the final exam day and stayed enrolled. [Term and roster rules](docs/admin-course-catalog.md)
-- **Authenticator setup and sign-in.** The QR code and manual setup key work on Android. The code field stays visible above the keyboard. New entries have distinct Clu labels, and the sign-in prompt shows a masked account hint. Errors distinguish mismatched codes, expired challenges, network changes and retry limits.
-- **One phone, signed out everywhere.** Sign in normally, then choose **Can’t use your authenticator? → Use my verified SFU email**. An eligible student can use a separate, previously verified SFU mailbox to open that session for up to eight hours. This option excludes staff and accounts that use an SFU address to sign in. The authenticator remains required for changing a password, managing factors or deleting the account.
-- **Backup and support.** A recovery code sent to the Clu sign-in mailbox lets a fully authenticated device add a backup authenticator. Without that device, the code can create a reference for an independent support review. Neither the code nor the reference unlocks the account on its own. [Account recovery steps](docs/account-security.md)
-- **Web recovery and live activity.** The password reset page links to the pilot in a separate tab without passing reset details. An older session that still needs the second step should stop receiving new messages and alerts until verified.
+### What changed in v30
 
-**Preview status · December 23, 2026.** Both web links above were published and checked. The [break roster](supabase/migrations/20261223064000_break_classmates.sql), [backup and support](supabase/migrations/20261223074500_mfa_recovery.sql) and [temporary SFU access](supabase/migrations/20261223081000_sfu_recovery.sql) migrations are live with the updated recovery worker. The [ten deferred migrations](scripts/release/preview.cjs) remain separate. The regular SFU inbox delivery check passed. Recovery tests used a simulated inbox, so delivery of the new SFU sign-in code still needs a real phone check.
+- **Check your protection.** Open **Profile → Two-step verification** on Android or web to see whether your authenticator is set up, identify each entry and find the SFU backup option. Remove a specific backup with its own code. Removing the last authenticator requires a fresh code and explicit confirmation that two-step verification will turn off. [Setup and recovery](docs/account-security.md)
+- **Sign in with one phone.** After normal sign-in, choose **Use my verified SFU email**. Eligible students can enter a code from their separate, previously verified SFU mailbox to use that session for up to eight hours. Staff accounts and accounts with an SFU sign-in identity are excluded. Temporary access keeps the authenticator enabled and protects password, authenticator and deletion settings.
+- **Add a backup or request help.** A code sent to the Clu sign-in mailbox lets a fully authenticated device add a backup authenticator. A locked session can use it to request a support reference. Neither the reference nor that mailbox code alone unlocks Clu.
+- **Correct an admin mistake.** In **Student profiles**, warn a student or suspend them for seven days with a short, nonblank note. Under **Correct a mistake**, choose **Lower warning count** or **Remove suspension**. Changing a report between **Unresolved** and **Resolved** carries no penalty. The server checks admin access and rejects stale decisions. [Admin walkthrough](docs/admin-profile-reviews.md)
+- **Courses between terms.** Home and **Courses → Current Term** keep enrolled courses until the new term starts in Vancouver. A Home card opens **Classmates**. In Courses, the title opens reviews. During the break, both classmates must have joined by the final exam day and stayed enrolled. [Term and roster rules](docs/admin-course-catalog.md)
+
+**Preview rollout.** The [break roster](supabase/migrations/20261223064000_break_classmates.sql), [backup and support](supabase/migrations/20261223074500_mfa_recovery.sql), [temporary SFU access](supabase/migrations/20261223081000_sfu_recovery.sql), [recovery timer and suspension check](supabase/migrations/20261223083000_sfu_recovery_standing.sql) and [three admin updates](docs/admin-profile-reviews.md#preview-rollout) are on Preview. The [ten deferred migrations](scripts/release/preview.cjs) remain separate. The regular SFU verification email check passed. Delivery of the **sign-in backup code** still needs independent Android and web results.
+
+**After the v30 APK.** The PR adds screen-reader feedback for invalid SFU addresses and lets the server decide whether admins can correct a suspension when a phone clock runs ahead. The [student notice follow-up](docs/admin-profile-reviews.md#follow-up-for-suspension-notices) needs its own Preview migration approval. Check these changes on the next build. Before rolling back an admin client, [reconcile saved short-note actions](docs/admin-profile-reviews.md#before-rolling-back-an-admin-client).
 
 ## Recent improvements
 
@@ -73,139 +77,111 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 
 ## 🚧 Remaining before launch
 
-- Finish the [v26 phone tests](#manual-phone-tests). Keep conditional tests pending when the required test accounts, dates or isolated catalog are unavailable.
-- Before promoting this branch, review the [follow-up suspension check for the SFU recovery timer](supabase/migrations/20261223083000_sfu_recovery_standing.sql). It is separate from the three live migrations and still pending on Preview.
+- Finish the [v30 phone tests](#manual-phone-tests). Keep conditional tests pending when the required test accounts, dates or isolated catalog are unavailable.
 - Review the [Preview workflow](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml), [release guide](docs/preview-deployment.md) and [database guard](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database) before promoting changes. A future web release needs its own current [SFU delivery check](docs/preview-deployment.md#sfu-verification-before-promotion).
 - Complete the separate retention and cleanup rollout, verify a hosted backup restore, configure production sign-in and mail delivery, and publish the operator name, privacy mailbox and final policies.
 - Finish production credentials, internal testing, store listings, privacy disclosures, crash monitoring, support and rollback procedures. Group conversations and creator-made quests remain deferred.
 
 ## Manual phone tests
 
-**Start with [the v26 changes](#new-v26-checks).** Then finish the [23 open checks](#open-checks-from-the-original-plan) and [match or retest 13 older results](#match-or-retest-the-v18-results). No physical v26 passes have been reported yet. Count each checkbox once, even when it covers several IDs.
+**37 checks remain for v30.** The v27 Pixel 7 run on Android 17 passed 21 checks after updating from v26, with zero failures and zero waiting. We carried forward 23 open checks and four results to match or retest, then added ten checks. That leaves **33 to test and 4 to match or retest**. No physical v30 results have been recorded.
 
-| Pixel 7 record | Result |
-| --- | --- |
-| v20 | 14 passed — P1, MFA1, R2, LIVE, P4, S1, C8, A1–2, C1, MFA3, MFA5, P9, P6b, 33 |
-| v21 | 5 passed, 0 failed, 0 waiting — **MFA2** cancel and enroll, **A3** one warning, plus three update checks **UP21** install over the previous build, **QR21** QR and manual key, **KEY21** paste with the keyboard open |
-| Original 52 cards | 16 confirmed across v20–21, 23 open and 13 to match or retest. The three v21 update checks are separate. |
-| v18 history | 28 of 46 passed at the time. Nine passes were reported only as totals. None has been matched to a specific card since. |
-| New v26 coverage | 12 additional checks for the current build, courses and account recovery. They are outside the original 52. |
+[Open the interactive v30 checklist](docs/Clu-Pixel7-v30-checklist.html). On GitHub, select **Download raw file** and open the HTML locally. Keep it in the same browser and location to preserve progress. The optional file shortcuts use the separately supplied APK and its `.apk.sha256` file beside the HTML. Use **Show results** to copy the run summary.
 
-**Test safely.** Use accounts and mailboxes you control. Record the ID, build, device, Android version and result. For email, note Inbox or Spam. Keep email addresses, codes, keys, QR images, support references, receipts and reset links out of public reports. Use disposable students for account changes and keep a working authenticator and a private backup. Leave the sole administrator’s sign-in and role alone.
+Use disposable accounts you control. Record **Waiting** if you lack an account, device, fixture or term change. Keep codes, keys, QR images, addresses and support references out of the results. Count each checkbox once, even when it covers multiple IDs. For **MFA10** and **MFA10W**, record Inbox, Spam or missing separately.
 
-- **A** is the verified request poster. **B** is the invited student. **U** is an unverified student, who can be B before verification. **C** is another verified student with profile sharing enabled.
-- Start **L2a → L11 → L5** early so the four-hour timer can run during other tests. Finish **B1**, **B2–3** and **B5–6** before verifying U. For classmate tests during the break, use students already eligible for that roster or wait for an active term.
-- Run **INT** during setup and **TWO** as soon as enrollment finishes. Test recovery before removing any factors. Use a separate one-factor account for **MFA6** and **OFF** if you keep a backup authenticator.
+### Install and set up two-step verification
 
-### New v26 checks
+- [ ] **UP30 · Update the Pixel.** Record the installed build, session, balance and history. Install v30 in place, reopen twice and check the same account, points, tabs and animations. A clean install leaves the upgrade check waiting.
+- [ ] **INT · Interrupt setup.** Start setup on a disposable student. Disconnect during refresh, reconnect and retry. Private screens stay locked until refresh. A restored setup hides the QR and key and clears the code. Sign out and confirm the next login reveals no old setup.
+- [ ] **LABEL26 · Enroll and paste.** Leave a chat open on device two. Enroll on device one and run TWO immediately. Sign in again, compare the masked email and authenticator label, try one wrong code and paste a fresh matching code above the keyboard.
+- [ ] **TWO · Check the older session.** Send a DM and trigger an offer alert while device two awaits verification. No new private activity should appear. Verify there, repeat both events and expect each within 30 seconds without refreshing.
+- [ ] **MFA13 · Check both settings screens.** On Android and web, reopen **Two-step verification**. Expect **Two-step verification is on**, the existing entry, backup and removal controls and **SFU email backup code** guidance. Cancel removal. Protection stays on and opening settings sends no email.
+- [ ] **MFA4 · Reset a password.** Use Forgot Password on an enrolled test account. New password fields stay locked until the authenticator succeeds. Confirm the new password works and protection stays on.
 
-- [ ] **UP26 · Install or update.** Note your version, profile, balance and points history. Install the signed v26 APK over the existing app where possible. Stop on a signature mismatch. Reopen twice and check the session, navigation, animations and history. Record a clean install separately.
-- [ ] **TERM26 · Between semesters.** Compare Home and Current Term after exams. Still-enrolled courses stay visible, completed courses remain under Previous Terms, future courses stay upcoming and courses you left are absent.
-- [ ] **HOME26 · Destination.** Tap an eligible Home course and check the correct Classmates roster opens. Go back. In Courses, check the same course’s title opens reviews and its Classmates button opens the roster.
-- [ ] **ROSTER26 · Break cutoff.** Compare two eligible classmates with a separate late enrollee or rejoiner. Both students must have enrolled by the last exam day and stayed enrolled. A late student can neither open the roster nor appear in it. Verify sharing, verification, blocks and suspensions still restrict profiles and messages.
-- [ ] **ROLL26 · New term.** At the next Vancouver term start (January 5, 2027 for Spring), leave a tab open and check again within a minute, then background and resume. Old courses move to Previous Terms and the break roster closes, even for a student with no new enrolment. Check a newly enrolled student’s upcoming courses move to Current Term.
-- [ ] **LABEL26 · Match the account.** Enroll on a disposable account. Compare the new Clu label across QR, manual setup and sign-in. Confirm the masked login hint identifies the correct account. Try one wrong code, then paste a fresh matching code with the keyboard open. Expect clear guidance, a visible input and successful sign-in. Older entries should still work.
+### Sign in with an SFU email backup code
 
-#### Recovery on Android and web
+Use an enrolled student with a separate verified SFU mailbox. Retain a working authenticator. Run **MFA12** in each client before ending its temporary session.
 
-Use the [step-by-step recovery guide](docs/account-security.md). The six-digit authenticator code, 10-character student verification code and 12-character recovery codes have different purposes.
+- [ ] **MFA10 · Android.** Sign out everywhere. Sign in on the Pixel and choose **Use my verified SFU email** within 30 minutes. Enter the previously verified address. Use the newest 12-character sign-in code in that same session within ten minutes. Reopen Clu and check the correct profile and **Temporary SFU sign-in**.
+- [ ] **MFA10W · Web.** Repeat in the [web pilot](https://clu--pilot.expo.app/) using a new code. Keep another login open and verify that only the requesting session unlocks.
+- [ ] **MFA12 · Limits and sign-out.** In each temporary session, check ordinary use and confirm authenticator changes and account deletion stay protected. Stop before deleting anything. Sign out, reopen and verify that the original authenticator still works.
+- [ ] **MFA12b · Eight-hour expiry.** Leave a separate temporary session signed in. After eight hours, reopen it. Private activity stays locked until you verify again.
+- [ ] **MFA11 · Rejected attempts.** Test a mismatched mailbox and replaced, expired, reused and cross-session codes. Expect no access or ownership disclosure. Check staff and SFU sign-in accounts are excluded. Space sends over a minute apart, stay within five per hour and stop if limited.
 
-- [ ] **MFA10 · One phone.** Use a non-SFU login with an authenticator and an independently verified SFU mailbox. Sign out everywhere. Within 30 minutes of signing back in, choose **Can’t use your authenticator? → Use my verified SFU email**. Request one code, check Inbox and Spam and paste it into the same session within 10 minutes. Verify profile access after reopening and **Temporary SFU sign-in** under Two-step verification. Repeat separately on web. Another login should stay locked.
-- [ ] **MFA11 · Reject invalid recovery.** Try a different controlled SFU address and compare the generic response. Only the verified mailbox should receive a code. Try a replaced, expired, reused and cross-session code. Confirm an SFU sign-in identity and a test staff account cannot use this route. Stop if rate limited.
-- [ ] **MFA12 · Limits and expiry.** During temporary access, confirm factor changes, password changes and deletion remain protected. Open recovery help from the [reset page](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html). The pilot should open in a clean tab without reset details. Check one session ends on sign-out and another locks after eight hours, including after resuming. The original authenticator should still work.
-- [ ] **MFA7 · Backup device.** From a locked login choose **Email a recovery code**. On a device already signed in with both steps, open **Profile → Two-step verification → Add a backup authenticator**. Verify the email code, finish enrollment and use the new label on the locked phone. Confirm both authenticators still work.
-- [ ] **MFA8 · Backup safeguards.** Try incorrect, expired, replaced and reused login-mailbox codes. A different account or signed-out device must not start setup. Cancel a pending backup and confirm the original factor still works.
-- [ ] **MFA9 · No trusted device.** Choose **I have no signed-in device** and use the sign-in mailbox code to get a support reference. With an authorized operator, check it matches only that disposable account. The login stays locked and the authenticator stays enrolled.
+### Backup authenticator and support
 
-### Open checks from the original plan
+Use a separate account. These recovery codes go to its **Clu sign-in mailbox**.
 
-#### Authenticator lifecycle
+- [ ] **MFA7 · Add a backup.** From a fully verified device, request a recovery code, add a second authenticator and test both labels separately. The mailbox code alone cannot sign you in.
+- [ ] **MFA14 · Remove only the backup.** Cancel first and check both entries remain. Select the backup again, enter its own six-digit code and choose **Confirm removal**. Reopen settings and sign in with the original entry.
+- [ ] **MFA8 · Protect enrollment.** Check wrong, expired, replaced, reused and other-account codes fail. A locked device cannot enroll. Cancel valid setup and confirm the original factor works.
+- [ ] **MFA9 · Ask for support.** Sign out everywhere. After normal sign-in, use **Other recovery options → Email a recovery code** and **Get help from support → Get support reference**. Check the reference privately with an authorized reviewer. The account stays locked.
 
-- [ ] **INT · Interrupted setup.** Disconnect during session refresh before confirming setup. Reconnect and tap **Retry**. Private screens stay locked until recovery. In the same session, the QR and key stay concealed and the code clears. A fresh login cannot reveal the previous setup.
-- [ ] **TWO · Old session.** Leave a chat open on device two before enrolling on device one. Send a new DM and trigger a bell event from another test student. Device two receives neither while locked. Enter a valid authenticator code there, then repeat. Both updates should arrive within 30 seconds without refreshing.
-- [ ] **MFA4 · Password reset.** Request a new reset email and open the reset page on the phone. The email code alone must leave the password form locked. Verify with the authenticator, set a new password and confirm the next login still requires two steps.
-- [ ] **MFA6 · Last factor.** Keep device one signed in. On device two try **Turn off two-step verification** with an incorrect code, then a fresh valid one. Protection stays on after the error. Complete **OFF** before signing out, then confirm the next login no longer asks for that factor.
-- [ ] **OFF · Interrupted removal.** Interrupt connectivity immediately after submitting removal. Reconnect and retry the status check. Cancel cannot restore an outdated enabled state. Once removal is confirmed, send a DM and trigger a bell event. Both arrive on device one within 30 seconds. Reverify the provider and choose **Keep my account** without a removed-factor prompt.
+### Remove the last authenticator
 
-#### Leaderboard
+Use disposable students only. Keep the authenticator entries until you have confirmed the outcome. Run **OFF** during **MFA6**.
 
-Use **Requests → Leaderboard** with A in the top 50. Refresh the other account after each change.
+- [ ] **MFA6 · Android.** Keep device one signed in. On the Pixel, choose **Remove authenticator**. Cancel, then try an incorrect code. Protection stays on. Use a fresh code and **Confirm and turn off**. After OFF, expect **Set up authenticator** and a new login without a second step.
+- [ ] **OFF · Interrupt removal.** Disconnect just after submitting, reconnect and retry the status check. Submit again only if protection remains on. Once off, confirm a DM and offer alert arrive on device one within 30 seconds. Reverify a linked provider in Delete account and choose **Keep my account**.
+- [ ] **MFA6W · Web.** On a different enrolled student, cancel removal, reload and try a wrong code. Remove the last entry with its own valid code. Reload and sign in again. An SFU code cannot authorize removal. Restore protection if keeping this account.
 
-- [ ] **L2a · Hidden profile.** With A’s profile hidden, choose **Show my name**. U should see name, major and points. Save **Keep my identity private**. U should see **Anonymous User** above the major, with points. Neither card opens a profile or chat.
-- [ ] **L11 · Privacy preview.** Leave A anonymous. Change A’s name and enable **Show me to other students** on another device. Note the earliest hide time. Refresh on the first phone, preview **Show my name** and close without saving. Check the updated name, cleared hidden-profile warning and unchanged anonymous choice.
-- [ ] **L5 · Four-hour hold.** Reopen A’s profile. Try hiding immediately and then save **Show my name** on the board. Hiding remains blocked until the original deadline. U still sees only name, major and points.
-- [ ] **L10 · Force-stop.** Immediately after **Save preference**, force-stop Clu. Reopen, refresh twice and compare the saved privacy setting with another student’s view. Restore anonymous mode. Profile sharing and the timer must stay unchanged.
+### Classmates and privacy
 
-#### Before verifying B
+Use an unverified student U and an eligible classmate A. For break access, use students who joined by the last exam day.
 
-- [ ] **B1 · Restricted class list.** As U, open A’s exact class. Cards say **Classmate** without full profiles, messages, block or report actions. Reviews are readable. Writing one requires verification.
-- [ ] **B2–3 · Restricted links and empty chats.** Before request contact, try a saved profile link and the avatar of an empty classmate-only thread. Expect **Check SFU verification** and **Go Back** without safety actions. The avatar opens only the thread. Mark waiting if there is no suitable thread.
-- [ ] **B5–6 · Inbox and blocking.** Message A via a request. Reopen Messages. The avatar opens limited contact and the row opens chat. Block A with the shield, check neither screen opens the profile, then unblock under **Profile → Blocked students**. Contact alone earns no referral.
-
-#### Admin profile reviews
-
-Use the [moderation guide](docs/admin-profile-reviews.md) with disposable accounts and existing authorized staff. Use separate targets for suspensions. **A5, A6 and D3** require two authorized reviewers. Leave those pending if only one is available.
-
-- [ ] **A4 · Direct suspension.** Suspend a visible test student for seven days with a reason. Check access is blocked, the reason and end date appear, and the student disappears from a refreshed roster. Appeal as the student. Overturn it in **Review appeals** and verify access and previous visibility return.
-- [ ] **19 · Third warning.** On a different test account with two warnings, review the seven-day consequence and issue warning three. Appeal and overturn it. Expect two warnings, one **Warning overturned** notice, unchanged points and restored access unless a separate suspension applies.
-- [ ] **A5 · Same second warning.** Have both admins confirm a second warning from the same starting state. Only one new notice and two total warnings should remain, with no suspension. The stale reviewer must reload. Preview the seven-day consequence of a third warning, then cancel.
-- [ ] **A6 · Report versus profile.** While an admin reviews a second warning on an escalated report, have another issue it directly. Confirm the stale decision. Expect a conflict, no extra notice and no suspension. Choose **Review latest report**, preview the third warning and cancel. Repeat with two reports on another disposable student.
-- [ ] **D3 · Same case.** Decide a test report and then an appeal concurrently. Only one final decision should persist per case. Check access respects current roles and private evidence stays restricted.
-
-#### Course catalog
-
-Use separate disposable reviews whose codes never appeared in the catalog or its history. Follow [private review deletion](docs/preview-deployment.md#verify-private-review-deletion). Keep the [local web fixture](#local-web-test) off Preview.
-
-- [ ] **C10 · Current Android and web.** Search the exact code as author and peer. Expect **Course not found**. Clear the search. Only the author should see **Your unlisted reviews**. Delete one test entry on Android and check web, then reverse with a second entry. **Retry unlisted reviews** indicates a load failure.
-- [ ] **C10a · Older Android.** On a spare device with a build predating the owner list, search part of another retained code. Only the author sees **Your unlisted reviews · Delete only** and their own entries. Check no public scores or edits are available. Delete one test review and verify other terms remain intact.
-- [ ] **FETCH · Preview worker.** Confirm the [deployed worker revision](docs/preview-deployment.md#update-the-catalog-worker) and advancing heartbeat. Use only a designated test term with weekly refresh off and no open job. Select **Fetch from SFU**, wait for **Ready for review** and discard only that fetch. Otherwise leave FETCH pending.
-
-**C2–4 require an isolated [disposable catalog and worker](docs/admin-course-catalog.md#run-the-backend).** Keep these writes off the shared Preview catalog.
-
-- [ ] **C2 · Semester settings.** Weekly refresh starts off. Reversed dates, overlap and duplicates fail. Save an announced semester with official dates, change the refresh setting and verify both persist after reopening.
-- [ ] **C3 · Review and discard.** Fetch, leave the screen and return. Refresh status and compare counts with added, changed and missing offerings across pages. Retry a failed fetch if needed. Discard the test fetch and verify published courses, enrolments and reviews remain unchanged.
-- [ ] **C4 · Publish.** Review a fresh fetch. Gaps must block approval until acknowledged. Approve once. Reopen **Courses → Add a Course** as a student. Check term, campus, units and title. Existing enrolments, reviews and courses missing from the fetch must remain accessible.
+- [ ] **B1 · Open Classmates as U.** Check for **Classmate** cards without profile, message, block or report actions. Reviews allow reading and prompt for verification before writing.
+- [ ] **B2–3 · Try a restricted link and empty chat.** Open a saved profile link and an empty classmate-only conversation before any request contact. Expect verification and Back controls on the link. The avatar opens only the thread.
 
 ### Match or retest the v18 results
 
-If the old browser still has **Show results**, match the original IDs before repeating anything. Otherwise run all 13 below. Don’t subtract nine from this list. Some of the unidentified passes may overlap later confirmations.
+Match each of these four IDs to an original **Show results** entry or retest. The v18 run recorded 28 of 46 passes, including five in verification and rewards and four in additional checks without individual IDs. Those nine remain unidentified and may overlap later passes.
 
-#### SFU verification and rewards
+- [ ] **L9 · T2 · Return after four hours.** After A’s sharing deadline, hide A and save an unrelated edit from an older screen. With both board names visible, verify A stays hidden and both students see only name, major and points. Check Back sizing and the new hold when sharing again.
+- [ ] **S2 · Check the Inbox key prompt.** On a spare login, space verification requests over a minute apart. If prompted, use the recent 32-character Inbox key. A fresh 10-character verification code is still required. Stop on a limit.
+- [ ] **D1 · Navigate with TalkBack.** Check labels, badges, focus and Back through sign-in, classmates, messages and requests. Restore the original setting.
+- [ ] **D2 · Tap background alerts.** Check each DM and offer alert opens the correct destination. Disable alerts, sign out and switch accounts. Expect no new alerts for the old account or leftover private data.
 
-Section 6 had **5 of 6** passes. The report didn’t identify which card was left. Use histories for accounts that already completed a transfer.
+### Admin profile reviews
 
-- [ ] **S3 · Verify B once.** Use B’s own unused SFU mailbox. Enter the 10-character code within ten minutes. Check for a badge, one +100 welcome credit and an unchanged personal login email.
-- [ ] **S3b · Both histories.** Refresh both after reopening. Before any transfer, B should have 100 and A 150, with exactly one +50 referral.
-- [ ] **S4 · Shared classmate profiles.** As verified, sharing classmates, check badges and send a message. Chat and inbox avatars should open full profiles with **Block** and **Report student**. Leave the report unsent.
-- [ ] **S5 · Anonymous review.** A peer sees **Anonymous student** and the author’s major, without name or photo. When no major is set, omit it.
-- [ ] **L1–3 · Top 50.** Check descending total points including reservations, the visibility rules below, badges, no self-message, reuse of the same chat, and reduced motion.
-- [ ] **L8 · Switch apps.** Switch away immediately after each privacy save without force-stopping. Return and compare both accounts after refreshing. Sharing and the four-hour deadline stay unchanged.
+Use [Admin tools](docs/admin-profile-reviews.md) on disposable students and reports only. For A5, A6 and A10, use two existing authorized admins on separate devices. Leave them waiting if a second admin is unavailable.
 
-| A’s leaderboard choice | A’s profile | U sees | Verified, sharing C sees |
-| --- | --- | --- | --- |
-| Keep my identity private | Either | Anonymous User, major and points | Anonymous User, major and points |
-| Show my name | Hidden | Name, major and points | Name, major and points |
-| Show my name | Visible | Name, major and points | A tappable card with profile, year, interests and **Message** |
+- [ ] **A7 · Correct a warning.** Reject a blank note, issue one warning with a single letter and choose **Correct a mistake → Lower warning count**. Check one notice per action, the original count and unchanged points.
+- [ ] **A8 · Remove a suspension.** Test direct and third-warning seven-day suspensions separately. **Remove suspension** leaves warning counts intact. Access returns only if no other suspension applies.
+- [ ] **A9 · Resolve and reopen.** Move a report between **Unresolved** and **Resolved** without a note or penalty. Warn from the open report, resolve it and correct that warning there. Other actions remain intact and students have no admin controls.
+- [ ] **A5 · Confirm the same second warning.** Have both admins confirm from one warning. Expect two in total, one new notice and a refresh for the stale admin. Preview the next suspension and cancel.
+- [ ] **A6 · Compare simultaneous decisions.** Preview a report warning, then issue warning two from the profile. The older confirmation must require review. Repeat with two different reports. Check for no duplicate notice or suspension.
+- [ ] **A10 · Correct during an appeal.** Preview an appeal decision. Have the other admin remove that warning. Try to finish the original decision and refresh. Check one correction, one notice and no second decision.
 
-#### Additional checks
+### Course catalog
 
-Section 8 had **4 of 12** passes. Five cards in that group now have named v20 passes (P4, S1, C8, P6b and 33). Match or retest these seven.
+- [ ] **C10 · Check unlisted reviews.** Use authorized test reviews absent from the catalog and its history. Search as author and peer, then clear the search. Only the author sees **Your unlisted reviews**. Delete one test entry on Android and verify on web, then reverse with another entry.
+- [ ] **C10a · Check an older client.** On a spare device, search a retained code in an older build. Only the author sees their delete-only entries. Verify no editing, public scores or unrelated removals. Keep v30 on the Pixel.
+- [ ] **FETCH · Check the Preview worker.** Confirm the deployed revision and advancing heartbeat. Use only a designated test term with weekly refresh off and no open job. Fetch, review and discard that test fetch alone.
 
-- [ ] **L4 · Leaderboard-only chat.** As C, message a named, sharing unverified student with no prior request contact. The recipient can read but cannot reply until verified. A separate request chat still works.
-- [ ] **L6–7 · Stale profile and save.** Make A anonymous before C taps **Message**. Check stale contact is blocked, saving an old privacy form prompts refresh, and blocking in either direction hides identity. Undo test blocks and switch accounts. No previous rank or photo should remain.
-- [ ] **T1 · Reciprocal blocks.** Use two verified, sharing students without prior contact. Block both ways via a saved link. Removing one block leaves the other active. Check lookup retry and remove the remaining block without reporting.
-- [ ] **L9 · T2 · After four hours.** Leave Edit profile open on device two. Hide A on device one, then save an unrelated name edit on device two. A stays hidden. With names shown, both sides see only name, major and points. Check **Go Back** width and a fresh timer on sharing again.
-- [ ] **S2 · Inbox key.** Use a spare login and mailbox. Space requests over a minute apart. If prompted on the third request, use the 32-character Inbox key from the past hour. A fresh verification code is still required. Stop if throttled.
-- [ ] **D1 · TalkBack.** Check control names, verification status and focus after navigating back through sign-in, classmates, messages and requests.
-- [ ] **D2 · Background alerts.** On two devices, tap DM and offer notifications and check their destinations. Disable alerts, sign out and switch accounts. Old alerts should stop.
+For **C2–C4** use an [isolated disposable catalog and worker](docs/admin-course-catalog.md). Never publish these tests to shared Preview.
+
+- [ ] **C2 · Validate settings.** Reject invalid dates, overlaps and duplicates. Save valid dates and a refresh preference and reopen to check them.
+- [ ] **C3 · Review and discard.** Fetch from SFU, leave and return. Compare added, changed and missing counts with the lists. Discard and check existing offerings, enrollments and reviews stay unchanged.
+- [ ] **C4 · Publish once.** Confirm unacknowledged gaps prevent approval. Approve in the disposable catalog and check each change appears once. Retain enrollments, reviews and courses missing from the fetch.
+
+### Term change
+
+- [ ] **ROLL26 · Observe the Spring changeover.** On January 5, 2027 in Vancouver, compare students with and without Spring courses. Keep automatic time on. Check within a minute, resume and reopen. Fall moves to Previous Terms, its roster closes and Spring becomes current. If missed, wait for the next real boundary.
 
 ### Already recorded
 
-The v18 report identified **P1, P6** (install and deletion receipt), **M6, P5, P5b, INV** (signup, social links and invite), **C7, C5–6, C9, POST** (catalog, retry and request), **P2, B4** (invited student and request contact), **PAY, R1** (10-point transfer and password reset) and **P7, P8, P10, P11** (social deletion). **33** passed again on v20. **19** remains open. Keep those results tied to their tested builds.
+| Physical build | Passed IDs |
+| --- | --- |
+| v27 · 21 passed | UP26, L2a, L11, L5, TERM26, HOME26, ROSTER26, B5–6, L4, S3, S3b, S4, S5, L1–3, L8, L10, L6–7, T1, A4, 19, D3 |
+| v21 · 5 passed | UP21, QR21, KEY21, MFA2, A3 |
+| v20 · 14 passed | P1, MFA1, R2, LIVE, P4, S1, C8, A1–2, C1, MFA3, MFA5, P9, P6b, 33 |
+
+The v18 report identified **P1, P6** (install and deletion receipt), **M6, P5, P5b, INV** (signup, social links and invite), **C7, C5–6, C9, POST** (catalog, retry and request), **P2, B4** (invited student and request contact), **PAY, R1** (10-point transfer and password reset) and **P7, P8, P10, P11** (social deletion). **33** passed again on v20. **19** passed on v27. Keep those results tied to their tested builds.
 
 ## Local web test
 
-- [ ] **C10 · Retained reviews.** Follow the [local Expo and Supabase setup for C10](docs/backend-setup.md#local-web-fixture-for-c10). Use the legacy review for `ZZQB 501`, a code that never appeared in the catalog or its history. The Preview APK connects to a different backend. See the [Preview release check](docs/preview-deployment.md#catalog-and-review-rollout) for that environment.
+**C10 · Local fixture, outside the 37 manual checks.** Follow the [local Expo and Supabase setup for C10](docs/backend-setup.md#local-web-fixture-for-c10). Use the legacy review for `ZZQB 501`, a code that never appeared in the catalog or its history. The Preview APK connects to a different backend. See the [Preview release check](docs/preview-deployment.md#catalog-and-review-rollout) for that environment.
   1. In each local browser session, open **Courses → Browse course reviews**. Search for `ZZQB 501` and expect **Course not found** for both accounts.
   2. Clear both searches. Only the author should see this entry under **Your unlisted reviews**. If **Retry unlisted reviews** appears, resolve the load failure and retry before checking privacy.
   3. As the author, choose **Delete → Delete review**. Reload the directory and confirm the entry stays gone.
@@ -219,7 +195,7 @@ git clone -c http.sslBackend=schannel --depth 1 --single-branch --branch codex/f
 .\Clu-test\Run-on-Windows.cmd
 ```
 
-Already cloned? From inside the tester folder, run:
+Already cloned? Run this in the tester folder.
 
 ```bat
 git pull --ff-only
