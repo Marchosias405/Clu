@@ -68,12 +68,15 @@ test('Firebase configuration must identify the Android app rather than a service
   assert.throws(() => checkGoogleServicesFile(file, packageName), /Android client/);
 });
 
-test('Git excludes real env, signing, and service credential files, including nested copies', () => {
+test('Git excludes local credentials and packaged apps, including nested copies', () => {
   const paths = ['.env', '.env.production', 'supabase/functions/.env.local', 'secrets/preview.env',
+    'Clu-Preview.apk', 'release/app.aab', 'build/android.apks', 'test.ipa',
+    'services/google-services.json', 'ios-config/GoogleService-Info.plist', 'client_secret_123.json',
     'credentials.json', 'app.keystore', 'keys/sfu.jks', 'service-account.json', 'firebase/campus-firebase-adminsdk-test.json'];
   for (const file of paths) execFileSync('git', ['check-ignore', '--no-index', '-q', '--', file]);
   const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0');
-  const privateName = /(?:^|\/)(?:\.env(?:\..*)?|.*\.env|credentials\.json|.*(?:firebase-adminsdk|service[-_]account).*\.json|.*\.(?:jks|keystore|p8|p12|pfx|key|pem))$/i;
+  // Check the index too, since files can be force-added despite .gitignore.
+  const privateName = /(?:^|\/)(?:\.env(?:\..*)?|.*\.env|credentials\.json|google-services\.json|GoogleService-Info\.plist|client_secret.*\.json|.*(?:firebase-adminsdk|service[-_]account).*\.json|.*\.(?:jks|keystore|p8|p12|pfx|key|pem|apk|aab|apks|ipa))$/i;
   assert.deepEqual(tracked.filter(file => privateName.test(file) && !/(^|\/)\.env\.example$/.test(file)), []);
 });
 
