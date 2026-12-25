@@ -17,6 +17,10 @@ expo-env.d.ts
 *.p12
 *.key
 *.mobileprovision
+*.apk
+*.aab
+*.apks
+*.ipa
 
 # Metro
 .metro-health-check*
@@ -47,6 +51,8 @@ app-example
 
 # Local signing files and provider credentials
 google-services.json
+GoogleService-Info.plist
+client_secret*.json
 credentials.json
 *.keystore
 *.pfx

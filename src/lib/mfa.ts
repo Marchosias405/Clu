@@ -1,4 +1,5 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { sessionIdFor } from './sessionIdentity';
 
 type Auth = SupabaseClient['auth'];
 export const verifiedTotpFactors = (user: User | null | undefined) =>
@@ -80,7 +81,7 @@ export async function verifyTotp(auth: Auth, accountId: string, factorId: string
   }
 }
 
-export type Setup = { id: string; label: string; secret: string; qrSvg: string; backup: boolean };
+export type Setup = { id: string; label: string; secret: string; qrSvg: string };
 
 // Only surface messages written here. An SDK failure can contain private details.
 class SetupError extends Error {}
@@ -89,7 +90,7 @@ export function setupErrorMessage(error: unknown) {
   return error instanceof SetupError ? error.message : 'Couldn’t start setup. Check your connection and try again.';
 }
 
-type RecoveryAction = 'send' | 'support' | 'backup';
+type RecoveryAction = 'send' | 'support';
 const recoveryUnavailable = 'Email recovery is unavailable. Try again later or contact support@joinclu.app.';
 
 // Supabase still regards this as a first-factor login. Clu's own server
@@ -105,48 +106,173 @@ export async function sfuAccessSeconds(client: SupabaseClient, token: string): P
   }
 }
 
-export function sfuRecoveryAddress(value: string) {
-  const address = value.trim().toLowerCase();
-  return /^[a-z0-9][a-z0-9._-]{0,63}@sfu\.ca$/.test(address) && !address.includes('..') && !address.includes('.@') ? address : '';
+// Only use the canonical form for local comparisons. The destination must
+// match the exact address authenticated by the server, including a plus tag.
+function mailbox(value: string) {
+  const [name, domain] = value.trim().toLowerCase().split('@');
+  if (!name || !domain) return '';
+  const local = name.split('+')[0];
+  if (domain === 'gmail.com' || domain === 'googlemail.com') return local.replaceAll('.', '') + '@gmail.com';
+  if (/(^|\.)sfu\.ca$/.test(domain)) return '@sfu.ca';
+  return local + '@' + domain;
 }
 
-export async function recoverWithSfu(client: SupabaseClient, accountId: string, email: string, code?: string) {
-  const address = sfuRecoveryAddress(email);
-  if (!address) throw new SetupError('Use the SFU email you verified, without a plus tag.');
-  const verify = code !== undefined;
-  if (verify && !/^[A-F0-9]{12}$/.test(code)) throw new SetupError('Enter the 12 characters from the SFU email.');
+export function backupEmailError(value: string, signIn?: string) {
+  const address = value.trim();
+  const [name, domain, extra] = address.split('@');
+  if (address.length > 254 || !name || name.length > 64 || !domain || extra !== undefined ||
+      !/^[a-zA-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+$/.test(name) || name.startsWith('.') ||
+      name.endsWith('.') || name.includes('..') || !/\.[a-zA-Z]{2,63}$/.test(domain) ||
+      domain.split('.').some(part => !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(part))) {
+    return 'Enter a valid email address.';
+  }
+  const candidate = mailbox(address);
+  if (signIn && candidate === mailbox(signIn)) {
+    return candidate === '@sfu.ca'
+      ? 'You sign in with SFU. Choose a different inbox outside SFU so the code can’t go to an alias of your login.'
+      : 'Choose a different inbox from the one you use to sign in. An alias of that inbox won’t work.';
+  }
+  return '';
+}
+
+type BackupAction =
+  | { action: 'backup-status' }
+  | { action: 'remove-backup-email'; revision: string }
+  | { action: 'send-backup-setup'; email: string; revision: string }
+  | { action: 'verify-backup-setup'; email: string; code: string }
+  | { action: 'send-backup-email'; email: string }
+  | { action: 'verify-backup-email'; email: string; code: string };
+
+export type BackupStatus = { status: 'configured' | 'empty' | 'ineligible'; revision: string };
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// Only a definite rejection leaves an email setup proof safe to retry.
+class BackupCodeRejected extends SetupError {}
+export const canRetryBackupCode = (cause: unknown) => cause instanceof BackupCodeRejected;
+
+class BackupSendUncertain extends SetupError {}
+export const isBackupSendUncertain = (cause: unknown) => cause instanceof BackupSendUncertain;
+
+// A verification may have used up the one-time code. Keep only a way to
+// refresh this login in memory. Never retain the code or send it again.
+class BackupRefreshPending extends SetupError {
+  constructor(readonly retry: () => Promise<void>) {
+    super('Couldn’t refresh this sign-in. Check your connection and retry without entering another code.');
+  }
+}
+export const backupRefreshRetry = (cause: unknown) => cause instanceof BackupRefreshPending ? cause.retry : null;
+
+async function requireCurrentLogin(auth: Auth, accountId: string, token: string, deliverySession?: string) {
+  const live = await auth.getSession();
+  const session = live.data.session;
+  if (live.error || !session?.access_token || session.user?.id !== accountId ||
+      (deliverySession ? sessionIdFor(session.access_token, accountId) !== deliverySession : session.access_token !== token)) {
+    throw new SetupError('Your sign-in changed. Reopen Clu.');
+  }
+}
+
+async function refreshBackupSignIn(client: SupabaseClient, accountId: string, token: string, accepted: boolean) {
+  // A failed response can arrive after the single-use grant committed. Do
+  // not replay the code. Wait for a token issued after the redemption second.
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  let renewed: string;
+  try {
+    await requireCurrentLogin(client.auth, accountId, token);
+    const refreshed = await client.auth.refreshSession();
+    const session = refreshed.data?.session;
+    if (refreshed.error || !session?.access_token || session.access_token === token) throw new Error();
+    if (session.user.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    renewed = session.access_token;
+  } catch (cause) {
+    if (cause instanceof SetupError) throw cause;
+    throw new BackupRefreshPending(() => refreshBackupSignIn(client, accountId, token, false));
+  }
+  await requireCurrentLogin(client.auth, accountId, renewed);
+  if (!accepted) {
+    // Never treat a token refresh as proof. The gate independently checks
+    // this same bearer before showing private screens, including on retry.
+    const seconds = await sfuAccessSeconds(client, renewed);
+    await requireCurrentLogin(client.auth, accountId, renewed);
+    if (!seconds) {
+      throw new SetupError('Couldn’t confirm this sign-in. Go back to sign-in to check again before requesting another code.');
+    }
+  }
+}
+
+async function requestBackup(client: SupabaseClient, accountId: string, body: BackupAction) {
   try {
     const current = await client.auth.getSession();
     const login = current.data.session;
-    if (current.error || !login || login.user.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
-    const { data, error } = await client.functions.invoke('mfa-recovery', {
-      body: verify ? { action: 'verify-sfu', email: address, code } : { action: 'send-sfu', email: address },
-      headers: { Authorization: 'Bearer ' + login.access_token },
-    });
-    if (error?.context?.status === 429) throw new SetupError('Too many requests. Please wait before trying again.');
-    if (error?.context?.status === 401 || error?.context?.status === 403) {
-      throw new SetupError('Use a fresh sign-in with a separate, previously verified SFU mailbox, or choose another recovery option.');
+    if (current.error || !login?.access_token || login.user?.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    const token = login.access_token;
+    if ('email' in body) {
+      const message = backupEmailError(body.email, login.user.email);
+      if (message) throw new SetupError(message);
+      body = { ...body, email: body.email.trim().toLowerCase() };
     }
-    if (error?.context?.status === 400) throw new SetupError('Check the address and newest SFU code. It may have expired.');
-    if (error || data?.status !== (verify ? 'granted' : 'sent')) throw new SetupError(recoveryUnavailable);
-    if (!verify) return;
-    // JWT issuance is measured in whole seconds. A token issued before or
-    // during confirmation must not gain access. The gate checks the new token.
-    await new Promise(resolve => setTimeout(resolve, 1200));
-    const live = await client.auth.getSession();
-    if (live.error || live.data.session?.user.id !== accountId ||
-        live.data.session.access_token !== login.access_token) throw new SetupError('Your sign-in changed. Reopen Clu.');
-    const refreshed = await client.auth.refreshSession();
-    if (refreshed.error || refreshed.data.session?.user.id !== accountId ||
-        refreshed.data.session.access_token === login.access_token) {
-      throw new SetupError('Couldn’t refresh this sign-in. Reopen Clu and try again.');
+    if ('code' in body && !/^[A-F0-9]{12}$/.test(body.code)) {
+      throw new SetupError('Enter the 12 characters from the email.');
     }
+    // Only delivery may keep the code entry open across a bearer refresh.
+    // Checking, changing or redeeming a backup still requires the exact token.
+    const sending = body.action === 'send-backup-setup' || body.action === 'send-backup-email';
+    const deliverySession = sending ? sessionIdFor(token, accountId) : undefined;
+    if (deliverySession === null) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    let response;
+    try {
+      response = await client.functions.invoke('mfa-recovery', {
+        body, headers: { Authorization: 'Bearer ' + token },
+      });
+    } catch {
+      // A transport or response parsing error leaves the outcome unknown.
+      response = null;
+    }
+    switch (response?.error?.context?.status) {
+      case 400: throw new BackupCodeRejected('Check the address and newest code. It may have expired.');
+      case 401: throw new SetupError('Your sign-in changed. Reopen Clu.');
+      case 403: throw new SetupError('Try a fresh sign-in or choose another recovery option.');
+      case 409: throw new SetupError('Your backup email changed. Reopen settings to check it.');
+      case 422: throw new BackupCodeRejected('Choose a different inbox from any account you use to sign in.');
+      case 429: throw new BackupCodeRejected(body.action === 'send-backup-setup'
+        ? 'Too many requests. Wait at least a minute. If setup is still limited, try later or use another inbox you control.'
+        : 'Too many requests. Wait at least a minute between codes. You can request up to five per hour.');
+    }
+    const data = response?.error ? null : response?.data;
+    if (body.action === 'verify-backup-email') {
+      await refreshBackupSignIn(client, accountId, token, data?.status === 'granted');
+      return { status: 'granted' };
+    }
+    await requireCurrentLogin(client.auth, accountId, token, deliverySession);
+    if (sending && data?.status !== 'sent') {
+      throw new BackupSendUncertain('We couldn’t confirm delivery. If a code arrives, enter it here within 10 minutes.');
+    }
+    if (!data) throw new SetupError(recoveryUnavailable);
+    return data;
   } catch (error) {
     throw error instanceof SetupError ? error : new SetupError(recoveryUnavailable);
   }
 }
 
-// The worker takes no destination or user ID. It derives both from the login
+export async function getBackupStatus(client: SupabaseClient, accountId: string): Promise<BackupStatus> {
+  const result = await requestBackup(client, accountId, { action: 'backup-status' });
+  if (result?.status === 'ineligible') return { status: 'ineligible', revision: 'none' };
+  if ((result?.status === 'configured' || result?.status === 'empty') && typeof result.revision === 'string' &&
+      (uuid.test(result.revision) || (result.status === 'empty' && result.revision === 'none'))) {
+    return { status: result.status, revision: result.revision };
+  }
+  throw new SetupError(recoveryUnavailable);
+}
+
+export async function updateBackup(client: SupabaseClient, accountId: string, body: Exclude<BackupAction, { action: 'backup-status' }>) {
+  const result = await requestBackup(client, accountId, body);
+  const expected = {
+    'send-backup-setup': 'sent', 'verify-backup-setup': 'configured', 'remove-backup-email': 'removed',
+    'send-backup-email': 'sent', 'verify-backup-email': 'granted',
+  }[body.action];
+  if (result?.status !== expected) throw new SetupError(recoveryUnavailable);
+}
+
+// Support requests take no destination or user ID. The worker derives both from the login
 // and validates the live session before sending or consuming a challenge.
 async function requestRecovery(client: SupabaseClient, token: string, action: RecoveryAction, code?: string) {
   const body = action === 'send' ? { action } : { action: 'verify', purpose: action, code };
@@ -179,18 +305,13 @@ export async function emailRecovery(client: SupabaseClient, accountId: string, a
       }
       return data.reference as string;
     }
-    if (action === 'backup') {
-      const fresh = await client.auth.getSession();
-      if (fresh.error || fresh.data.session?.access_token !== login.access_token ||
-          fresh.data.session?.user.id !== accountId) throw new SetupError('Your sign-in changed. Reopen Clu.');
-    }
     return '';
   } catch (error) {
     throw error instanceof SetupError ? error : new SetupError(recoveryUnavailable);
   }
 }
 
-export async function beginSetup(client: SupabaseClient, accountId: string, backupCode?: string): Promise<Setup> {
+export async function beginSetup(client: SupabaseClient, accountId: string): Promise<Setup> {
   // Do not offer enrollment on older deployments or if PostgREST has not
   // picked up the enforcement hook yet. This is checked again on every setup.
   const ready = await client.rpc('is_mfa_enforcement_ready');
@@ -198,14 +319,10 @@ export async function beginSetup(client: SupabaseClient, accountId: string, back
   if (ready.data !== true) throw new SetupError('Two-step verification is not ready on this server yet. Try again later.');
   const session = await client.auth.getSession();
   const login = session.data.session;
-  const backup = backupCode !== undefined;
   if (session.error || !login || login.user.id !== accountId ||
-      Boolean((await readFactors(client.auth, login.access_token, accountId)).length) !== backup) {
+      (await readFactors(client.auth, login.access_token, accountId)).length > 0) {
     throw new SetupError('Your account changed. Open two-step verification again.');
   }
-  // Auth still requires a two-step session to add a second factor. No email
-  // response creates a session, removes a factor, or unlocks the login gate.
-  if (backup) await emailRecovery(client, accountId, 'backup', backupCode);
   // Leaving setup (including a closed tab) may leave an unverified factor
   // until Auth expires it. Give a retry its own name without deleting others.
   // Authenticator apps display the QR issuer, while Clu reads friendly_name.
@@ -223,7 +340,7 @@ export async function beginSetup(client: SupabaseClient, accountId: string, back
   // Auth JS prefixes the SVG with a data URI. Keep it with the in-memory
   // enrollment only. An absent image must not prevent manual setup.
   const svg = data.totp.qr_code?.replace(/^data:image\/svg\+xml;utf-8,/, '') ?? '';
-  return { id: data.id, label, secret: data.totp.secret, qrSvg: svg.includes('<svg') ? svg : '', backup };
+  return { id: data.id, label, secret: data.totp.secret, qrSvg: svg.includes('<svg') ? svg : '' };
 }
 
 export async function removeAuthenticator(auth: Auth, accountId: string, factorId: string, code: string) {

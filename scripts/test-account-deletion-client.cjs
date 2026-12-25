@@ -35,6 +35,7 @@ function harness() {
   }},
   'react-native':{},'expo-web-browser':{},
  };
+ mocks['./sessionIdentity']={};
  mocks['./mfa']=loadLib('mfa',mocks);
  mocks['./deletionVerification']=loadLib('deletionVerification',mocks);
  mocks['./privateDrafts'] = { privateDrafts: { clearAccount: async () => {} } };

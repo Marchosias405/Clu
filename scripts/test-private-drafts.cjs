@@ -34,6 +34,7 @@ function load(name, modules) {
   } }, { filename: name });
   return exports;
 }
+const sessionIdentity = load('sessionIdentity', { 'base64-js': require('base64-js') });
 function device(web = false) {
   const disk = new Map(), keychain = new Map();
   const local = {
@@ -51,6 +52,7 @@ function device(web = false) {
     },
     'react-native-quick-crypto': { ...crypto, Buffer },
     './credentialMigration': load('credentialMigration', {}),
+    './sessionIdentity': sessionIdentity,
     'base64-js': require('base64-js'),
     'react-native': { Platform: { OS: web ? 'web' : 'android' } },
     './env': { env: { supabaseUrl: project } },
@@ -234,6 +236,7 @@ test('moderation retries retain the operation ID after upgrade and refresh, then
     function start() {
       if (!web) return open();
       const api = load('privateDrafts', { '@react-native-async-storage/async-storage':local,
+        './sessionIdentity': sessionIdentity,
         'base64-js':require('base64-js'), 'react-native':{Platform:{OS:'web'}},
         './credentialStorage':{}, './env':{env:{supabaseUrl:project}} });
       return api.createPrivateDrafts(project, local, null, browserOperations);

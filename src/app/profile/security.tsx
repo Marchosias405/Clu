@@ -6,7 +6,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-na
 import AuthenticatorCode from '../../components/AuthenticatorCode';
 import { LoadingState } from '../../components/LoadingState';
 import { useSetupDraft, useTemporaryAccess } from '../../components/MfaGate';
-import MfaRecovery from '../../components/MfaRecovery';
+import { BackupEmailSettings } from '../../components/BackupEmail';
 import { ModerationButton, ModerationFrame, moderationStyles as styles } from '../../components/ModerationShell';
 import { useAuth } from '../../context/AuthContext';
 import { beginSetup, removeAuthenticator, setupErrorMessage, verificationMessage, verifiedTotpFactors, verifyTotp, type Authenticator } from '../../lib/mfa';
@@ -18,8 +18,8 @@ export default function SecurityScreen() {
   if (temporary) return <ModerationFrame title="Two-step verification">
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.card}>
-        <Text accessibilityRole="header" style={styles.heading}>Temporary SFU sign-in</Text>
-        <Text style={styles.body}>Your SFU email backup code gives you access on this device for up to eight hours. Your authenticator is still on.</Text>
+        <Text accessibilityRole="header" style={styles.heading}>Temporary email sign-in</Text>
+        <Text style={styles.body}>Your backup email code gives you access on this device for up to eight hours. Your authenticator is still on.</Text>
         <Text style={styles.body}>To change security settings, sign in with your authenticator. If you lost it, restore your saved setup key or contact support@joinclu.app. Never share your key or codes.</Text>
       </View>
     </ScrollView>
@@ -31,7 +31,6 @@ function Settings({ accountId }: { accountId: string }) {
   const [factors, setFactors] = useState<Authenticator[] | null>(null);
   const [setup, setSetup] = useSetupDraft();
   const [removing, setRemoving] = useState('');
-  const [recovering, recover] = useState(false);
   const [reveal, setReveal] = useState<'qr' | 'key' | null>(null);
   const [qrFailed, setQrFailed] = useState(false);
   // Android's Expo Image loader expects base64 for inline SVG. Never send
@@ -66,7 +65,7 @@ function Settings({ accountId }: { accountId: string }) {
     if (error || !data.user || data.user.id !== accountId) throw new Error();
     const fresh = verifiedTotpFactors(data.user);
     // A setup restored after Retry may have expired or completed elsewhere.
-    if (setup && (Boolean(fresh.length) !== setup.backup || !data.user.factors?.some(factor =>
+    if (setup && (fresh.length > 0 || !data.user.factors?.some(factor =>
       factor.id === setup.id && factor.status === 'unverified' && factor.factor_type === 'totp'))) {
       setSetup(null);
     }
@@ -142,13 +141,8 @@ function Settings({ accountId }: { accountId: string }) {
           {factors === null ? error
             ? <ModerationButton title="Retry" disabled={busy} onPress={() => void run('load')} />
             : <LoadingState title="Checking two-step verification" />
-          : recovering ? <MfaRecovery accountId={accountId} cancel={() => recover(false)}
-              onFocusChange={onCodeFocus} onSetup={next => {
-                recover(false); setQrFailed(false); setReveal(next.qrSvg ? 'qr' : null); setSetup(next);
-              }} />
           : setup ? <>
             <Text style={styles.heading} accessibilityRole="header">Add Clu to your authenticator</Text>
-            {setup.backup && <Text style={styles.small}>Keep your original entry. After confirming this new one, go back to sign-in on the other device and select the new label.</Text>}
             <Text style={styles.subheading}>{setup.label}</Text>
             {qrSource && !qrFailed && reveal === 'qr' && <>
               <Text style={styles.body}>Scan this QR code with an authenticator on another device.</Text>
@@ -175,7 +169,7 @@ function Settings({ accountId }: { accountId: string }) {
           </> : removing ? <>
             <Text accessibilityRole="header" style={styles.heading}>{factors.length === 1 ? 'Turn off two-step verification?' : 'Remove this authenticator?'}</Text>
             <Text style={styles.body}>{factors.length === 1
-              ? 'Removing your last authenticator turns off two-step verification for all sign-ins. Enter a fresh six-digit code from your authenticator to confirm.'
+              ? 'Removing your last authenticator turns off two-step verification for all sign-ins. You’ll need to verify your backup email again if you turn it back on. Enter a fresh six-digit code from your authenticator to confirm.'
               : 'Enter a fresh code from the authenticator you want to remove. Your other authenticators will still work.'}</Text>
             <AuthenticatorCode code={code} onChange={setCode} busy={busy} onFocusChange={onCodeFocus} label={factors.length === 1 ? 'Confirm and turn off' : 'Confirm removal'}
               submit={() => void run('remove')} />
@@ -188,20 +182,15 @@ function Settings({ accountId }: { accountId: string }) {
               <Text style={styles.body}>{factors.length === 1
                 ? 'Your authenticator is already set up.'
                 : `You have ${factors.length} authenticators set up.`}</Text>
-              <ModerationButton title="Add a backup authenticator" primary disabled={busy}
-                onPress={() => { setCode(''); setError(''); recover(true); }} />
-              {factors.map((factor, index) => <ModerationButton key={factor.id} disabled={busy}
-                title={factors.length === 1 ? 'Remove authenticator' : 'Remove ' + (factor.friendly_name || 'authenticator ' + (index + 1))}
-                onPress={() => { setCode(''); setError(''); setRemoving(factor.id); }} />)}
+              <BackupEmailSettings accountId={accountId} onFocusChange={onCodeFocus}>
+                {factors.map((factor, index) => <ModerationButton key={factor.id} disabled={busy}
+                  title={factors.length === 1 ? 'Remove authenticator' : 'Remove ' + (factor.friendly_name || 'authenticator ' + (index + 1))}
+                  onPress={() => { setCode(''); setError(''); setRemoving(factor.id); }} />)}
+              </BackupEmailSettings>
             </> : <>
               <Text style={styles.body}>Protect Google, Discord and email sign-ins with a six-digit code. Use an authenticator you can access separately from those accounts.</Text>
               <ModerationButton title={busy ? 'Starting…' : 'Set up authenticator'} primary disabled={busy} onPress={() => void run('start')} />
             </>}
-            <View style={[styles.notice, { backgroundColor: '#F8F5F4' }]}>
-              <Text accessibilityRole="header" style={styles.subheading}>SFU email backup code</Text>
-              <Text style={styles.body}>If you lose your authenticator, choose <Text style={{ fontWeight: '700' }}>Use my verified SFU email</Text> at the two-step sign-in screen. A one-time code gives you up to eight hours of access.</Text>
-              <Text style={styles.small}>Verify your SFU email in Profile first. Staff and anyone with an SFU sign-in need another recovery option. An email code can’t remove your authenticator.</Text>
-            </View>
           </>}
           {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
         </View>

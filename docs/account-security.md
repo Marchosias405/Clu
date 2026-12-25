@@ -10,57 +10,100 @@ Clu supports optional [authenticator codes](https://supabase.com/docs/guides/aut
 2. Use an authenticator independent of your sign-in account. On the phone, choose **Show setup key**, add a time-based account with the displayed Clu label and enter the key. On the web, you can scan the QR instead.
 3. Save a private backup of the key somewhere accessible even if you lose your phone or your Google account. Anyone with the key can generate codes. Never put the key, QR or codes in support tickets or screenshots.
 4. Enter the current code in Clu and choose **Verify and turn on**. Check for **Two-step verification is on**.
-5. Reopen **Profile → Two-step verification**. Check that the screen says the authenticator is already set up. **SFU email backup code** explains when you can request temporary access at sign-in.
-6. Sign in on another device and try a fresh code before retiring the original device. To switch phones, restore the key on the new phone. To remove an authenticator, choose **Remove authenticator** (or the entry’s name if you have several) and enter a fresh code from that authenticator. Removing the last one turns off two-step verification.
+5. Follow **Add a backup email** below. Keep the authenticator you just verified. You only need one.
+6. Before retiring your phone, restore the key on your new phone and check a fresh code. To turn off protection, choose **Remove authenticator** and enter a fresh code. Older accounts with several authenticators can still use or remove each one. Removing the last one turns off two-step verification. If you turn it back on, verify your backup email again.
 
-If the device is lost, restore the saved key in an authenticator app if possible. A password reset or access to a linked mailbox alone cannot remove an enrolled factor. Support should never request a key or code or disable protection solely because someone controls an email address.
+## Add a backup email
+
+On Android or web, use a student session that already passed the authenticator challenge.
+
+1. Open **Profile → Two-step verification → Add backup email**. Choose a separate inbox you can still reach if you lose access to your sign-in account. Any email provider works. Avoid forwarding this inbox to your login mailbox.
+2. Choose **Send verification code**. Open **Verify your Clu backup email** in the new inbox. Check Spam too.
+3. Enter the latest 12-character code in the same setup session within 10 minutes. Choose **Verify backup email**. Reopen the screen and confirm that the backup email is verified. Keep the address somewhere private so you can type it again at sign-in.
+4. **Change backup email** keeps the old address active until you verify its replacement. **Remove backup email** requires confirmation and keeps your authenticator enabled. Changing or removing the address invalidates prior temporary access and pending codes.
+
+The address must be different from your Clu login and any linked Google or Discord login. Clu also excludes common aliases, including plus tags, Gmail dot variations and Googlemail equivalents. If you sign in with an SFU identity, use a non-SFU backup because multiple SFU addresses can lead to the same inbox. Adding an email does not create another login or grant student verification. If your login or linked identities change, check the setup screen and reverify if prompted.
 
 ## Sign in when you only have one device
 
-If you’re signed out everywhere, use the separate SFU mailbox you already verified in Clu. This works on Android and in the [web app](https://clu--pilot.expo.app/). Staff, students without a verified SFU address and accounts with an SFU sign-in identity need a backup authenticator or an independent support review.
+1. Sign in with your usual password, Google or Discord. Within 30 minutes, choose **Use my backup email** on the two-step screen.
+2. Type the exact backup address and choose **Send sign-in code**. If you have no custom backup, a separate SFU address already verified with Clu may qualify. Once you confirm a backup, only that address works. Removing it restores the SFU option for eligible accounts.
+3. Look for **Your one-time Clu sign-in code** in that inbox or Spam. Clu gives the same send confirmation for a mistyped address. Enter the latest 12-character code on the same sign-in screen within 10 minutes and choose **Verify code and sign in**. Never send codes to support.
+4. You can use Clu on that session for up to eight hours. Signing out ends access. Your authenticator stays on. Changing your backup email or authenticator, resetting a password and deleting an account still require the authenticator. Staff accounts always require their authenticator.
 
-1. Sign in with your usual password, Google or Discord. Within 30 minutes, choose **Use my verified SFU email** on the two-step screen. On older builds, open **Can’t use your authenticator?** first.
-2. Enter the exact SFU address you verified, without a plus tag. Choose **Send SFU code**. Clu gives the same message for a matching or mistyped address. Check your SFU inbox and Spam for **Your one-time Clu sign-in code**.
-3. Return to the same sign-in, enter the newest 12-character code within 10 minutes and choose **Verify SFU code and sign in**. The code works once. Never send it to support.
-4. You can use Clu in that session for up to eight hours. Signing out ends that access. Your authenticator stays on. To change a password, manage factors or delete your account, use your authenticator. If it’s lost, restore your saved key or contact support@joinclu.app for an independent ownership review.
+The [password reset page](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) links back to sign-in. For permanent recovery, restore your saved authenticator key or contact support for an independent ownership review.
 
-The [password reset page](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) links back to sign-in at the authenticator step. An SFU sign-in code cannot reset a password. Keep the two mailboxes independent. Forwarding your SFU mail to your sign-in mailbox can let someone with access to that mailbox receive both steps.
+## Get help from support
 
-## Recover with a second device
-
-Keep any signed-in device open. The sign-in prompt shows a masked Clu account email. Check that it matches the account on the other device. The SFU student address and the Google account used to sync an authenticator can differ from this login.
-
-1. At the locked prompt choose **Other recovery options → Email a recovery code**. Check the confirmed login mailbox for **Your Clu account recovery code**. Use the newest 12-character code within 10 minutes. Keep it private.
-2. On a device that already completed both sign-in steps, open **Profile → Two-step verification → Add a backup authenticator**. You can also request the email here. Enter the code on this device, then tap **Verify and add authenticator**. A cached profile or a session still awaiting the second step cannot do this.
-3. Scan the new QR with an authenticator or add the new time-based key manually. Keep the old entry. Back up the new key securely and confirm the six-digit code from the new entry. Make sure protection stays on.
-4. On the locked device, choose **Back to sign-in** to refresh the list. Sign in again if prompted, select the new Clu label and enter its current six-digit code.
-
-If neither device access nor the SFU option is available, choose **Other recovery options → Email a recovery code** for your Clu sign-in mailbox. Choose **Get help from support**, enter the code in that same login and choose **Get support reference**. Contact support@joinclu.app with the reference within 24 hours. No ticket is emailed automatically. The reference records mailbox control for an independent ownership review. It cannot grant access, set a password, or remove protection.
+Keep any working device signed in. If a device has already passed the authenticator challenge, you can add a backup email there. Otherwise, choose **Other recovery options → Email a recovery code** at the locked sign-in. Use the code from your primary login inbox under **Get help from support → Get support reference**. Contact support@joinclu.app with the reference within 24 hours. Clu does not send a ticket automatically. The reference can’t sign you in, set a password or remove protection.
 
 ### Recovery operations
 
-Deploy [the backup and support migration](../supabase/migrations/20261223074500_mfa_recovery.sql), then [the SFU recovery migration](../supabase/migrations/20261223081000_sfu_recovery.sql) and [the recovery worker](../supabase/functions/mfa-recovery/worker.mjs) before distributing the client. The worker uses the existing Resend configuration. It validates the bearer with Auth. Backup and support mail goes to the confirmed login address. SFU codes go only to an address matching the student's verified mailbox fingerprint. Supabase email sign-in alone remains [first-factor authentication](https://supabase.com/docs/guides/auth/auth-mfa).
+After the [original recovery](../supabase/migrations/20261223074500_mfa_recovery.sql), [SFU recovery](../supabase/migrations/20261223081000_sfu_recovery.sql) and [session checks](../supabase/migrations/20261223083000_sfu_recovery_standing.sql) migrations, rehearse and obtain approval for the [backup email migration](../supabase/migrations/20261224070500_verified_backup_email.sql). Apply the [shared send limits](../supabase/migrations/20261224075501_unify_recovery_mail_limits.sql) after that migration, then the [setup capacity controls](../supabase/migrations/20261224094539_protect_backup_mail_capacity.sql) before promoting clients. Each hosted change needs its own approval. Deploy the [recovery worker](../supabase/functions/mfa-recovery/worker.mjs) with the existing Resend configuration before publishing the clients and password recovery page. Test delivery with disposable accounts. Existing authenticators remain usable. Older clients cannot configure the new backup.
 
-The SFU fallback authorizes a single Clu session without changing Supabase's assurance level. A refreshed token issued after redemption is required. Server checks enforce a fixed eight-hour deadline, live session, student status, matching membership, login identities and enrolled factors. An SFU grant cannot authorize factor management, password reset, staff operations or deletion. Disabling the worker prevents new codes but does not revoke existing grants.
+**Older versions.** The updated worker retires the old second-authenticator setup flow, including unredeemed approvals for adding one. Keep all working authenticators. Before configuring a custom email, update the app on each device or use the [web pilot](https://clu--pilot.expo.app/). Once a backup is configured, the old SFU-only button can still show a send confirmation but cannot use the custom address. Use the current app or web for recovery. Restoring an older worker alone cannot restore the SFU route. For accounts without a working authenticator or a usable backup, use the independent support review.
 
-The service-only RPC checks the live session, account status, address and verified factors. The worker accepts five guesses per code. Sends are limited to one per minute and five per rolling hour per account and mailbox. A new reservation invalidates the previous code or reference, even if delivery later fails. Expired records are cleaned in bounded batches on new sends. The recovery table stores fingerprints, identifiers, timestamps and counters. It contains no plaintext codes, email addresses, tokens or setup keys.
+The worker validates the bearer with Auth. The service-only RPC checks live sessions, account status, identities and verified factors. Only a fully verified student session can configure a backup. The private tables keep keyed fingerprints, identifiers, timestamps and counters. They store no plaintext codes or addresses. Setup and sign-in codes are purpose-specific, single use and limited to five guesses. Clu preserves the code entry screen if the same sign-in refreshes during delivery. A sign-out or a different session invalidates the pending screen. Confirmation, removal and redemption still check the original token.
+
+#### Mail limits and monitoring
+
+- Each account must wait a minute between requests and can make five per rolling hour across setup, custom sign-in and the SFU fallback.
+- One student can request up to two setup emails to the same normalized inbox per rolling hour. The inbox allows five setup deliveries per hour across students. Another student's request does not start your one-minute timer. Several accounts together can still fill the inbox limit.
+- New setup deliveries across the pilot stop at 30 per rolling hour or 60 per rolling day. The project counts reservations even if the provider later fails to deliver. Previously issued codes remain usable until they expire. Sign-in mail uses a separate recipient budget of one per minute and five per rolling hour. A sign-in request blocked only by that inbox budget gets the same reply as a mismatched address.
+- For SFU aliases and subdomains, count both the original and current recipient keys. The exact verified address is still required for custom delivery.
+
+To check capacity during the pilot, an authorized database operator can read anonymous counts. The ledger keeps only a random ID and the reservation time. It starts with setup reservations still available at cutover. Older reservations already expired from the original attempts table cannot be reconstructed.
+
+```sql
+select count(*) filter (where requested_at > now() - interval '1 hour') as last_hour,
+       count(*) as last_day
+from mfa_private.backup_setup_sends
+where requested_at > now() - interval '24 hours';
+```
+
+At 25 in an hour or 50 in a day, compare the trend with provider delivery and complaint counts. If mail looks unsolicited, investigate before increasing capacity. Leave existing sign-in routes available. Never include addresses, proofs or codes in a report.
+
+#### Recovery access and support
+
+Email access uses the existing single-session timer. A refreshed token issued after redemption is required. Supabase assurance stays at the first level. Disabling the worker prevents new codes but leaves existing grants until expiry or revocation. Preserve the MFA hook and verified factors during rollback. Deploy a compatible worker fix before resuming email delivery. Review any corrective SQL through the hosted guard.
 
 Support staff must independently establish identity before any account action. A project owner can check a reference against an independently identified Auth user with `select mfa_private.recovery_receipt_matches(<reference_uuid>, <account_uuid>);` using bound UUID parameters. A match alone never approves a reset. Staff accounts require independent operator review too. Keep references, emails and identifiers out of public reports. If delivery misbehaves, disable the recovery worker and keep the MFA hook, verified factors and existing sign-in flow intact.
 
+### Split upgrades
+
+Apply `20261224070500` and `20261224075501` together in that order before deploying a worker that accepts backup email setup. The earlier version grouped SFU recipients differently. The Preview release guard stops if only one migration is pending or if the order is reversed.
+
+If an upgrade stopped between these versions, keep the new worker offline and pause any other writers to these tables. Confirm the migration history and check for saved addresses or outstanding attempts without reading personal data.
+
+```sql
+select (select count(*) from mfa_private.backup_emails) as saved,
+       (select count(*) from mfa_private.backup_email_attempts) as attempts;
+```
+
+For an interrupted rollout with only the first migration applied, two zero counts mean there are no old keys to reconcile. Review and approve the remaining migration separately under the [database guard](backend-setup.md#installing-the-scope-guard-on-a-hosted-database) before resuming the release. If either count is positive or the history is inconsistent, stop for a project-specific migration review. Preserve existing recovery access and pending requests. The tables contain fingerprints, so a stored value alone cannot identify the original address for conversion.
+
+A person with the first sign-in step can delay new setup emails on that same account by using the shared send allowance. Waiting for the rolling window to clear restores capacity once requests stop. A verified device can still confirm a valid pending setup code or remove the backup. The authenticator remains available.
+
 ### Recovery phone checks
 
-- [ ] **MFA7** On two devices with the same disposable account, request a code from a locked login. Complete backup enrollment from an existing fully verified session and use the new authenticator on the locked phone. Confirm the original factor remains enrolled.
-- [ ] **MFA8** Try a wrong, expired, replaced and already-used email code. Test another login and a signed-out device. Confirm none can see private information or start backup setup. Cancel pending backup setup and check the original authenticator still works.
-- [ ] **MFA9** Test the support route. Verify the reference against the test account and another disposable login. The original login remains locked. No factor should be removed and no sign-in granted by the receipt.
-- [ ] **MFA10** On a disposable enrolled account with a non-SFU login, sign out everywhere. Try the one-device path on Android and web separately. Check inbox delivery, code paste, profile access and reopening Clu. Confirm a different browser stays locked.
-- [ ] **MFA11** Try an unrelated address, a replaced or expired code, and a code from another session. Check that a staff login and an SFU sign-in address cannot use this path. Keep private data locked in each case.
-- [ ] **MFA12** Verify that temporary access cannot change security settings, reset a password or approve deletion. Check expiry after eight hours and after sign-out. Confirm the original authenticator still works. On the web reset page check the help link opens a clean sign-in tab without the reset credentials.
+- [ ] **Interrupted delivery.** On a test account, interrupt the connection after requesting a setup or sign-in code. If Clu cannot confirm delivery and a code arrives, enter it after reconnecting. Check that you can verify without waiting for a second email.
+- [ ] **Interrupted sign-in.** If the connection drops while refreshing a verified sign-in, reconnect and tap **Retry sign-in**. The app should check the same session without sending another email or submitting the code again. Signing out or switching accounts must prevent that retry from opening the previous account.
+
+Use disposable accounts you control. Repeat setup and sign-in on Android and web. Keep codes, keys and addresses out of test reports.
+
+- [ ] **MFA7 · Add and change.** Enroll one authenticator. Try the login address with different capitalization, a plus tag and a linked login. Confirm rejection. Verify an independent non-SFU inbox. Start changing it and cancel. Confirm the first backup works until the replacement is verified. Check that no second authenticator appears.
+- [ ] **MFA8 · Protect settings.** Try wrong, expired, replaced and reused setup codes. Try another session. After changing the address on one device, try removing it from a stale screen on the other. Refresh to confirm the newest backup remains.
+- [ ] **MFA9 · Support.** Request a reference using the primary inbox. Verify the reference against the test account and another disposable login. No sign-in or factor removal should result.
+- [ ] **MFA10 · One phone.** Sign out everywhere. Try backup email at sign-in, paste the new code and reopen Clu. Confirm a different browser stays locked. Check the SFU fallback on a qualifying account before and after configuring a different backup.
+- [ ] **MFA11 · Reject invalid requests.** Try a different address, expired or replaced code, setup code and code from another sign-in. Confirm that only the chosen inbox receives sign-in mail and no invalid attempt opens Clu. Check the staff restriction.
+- [ ] **MFA12 · Temporary access.** Confirm temporary access cannot change security settings, reset a password or authorize deletion. Check expiry after eight hours and after sign-out. Open the help link on the reset page and check the new tab contains no reset credentials.
+- [ ] **Remove and re-enroll.** Remove the backup on the verified device. Confirm the temporary session ends, the removed address no longer works and the primary authenticator still does. Check the separate SFU fallback where eligible. Re-add the backup, remove the last authenticator and enroll again. Confirm the custom email needs fresh verification.
 
 ## Server and client rollout
 
 The [migration](../supabase/migrations/20261220074021_require_enrolled_mfa.sql) creates two private functions, a readiness RPC and restrictive policies for Clu tables, Storage and Realtime. It configures a PostgREST pre-request hook for the authenticator role. It refuses to replace an existing hook. The migration does not update student rows, set passwords, enroll devices or delete data.
 
-For users with any verified factor, the server requires the JWT assurance level and matching live session and factor, or the restricted SFU session described above. This covers security-definer RPCs as well as row reads and writes. A pending factor alone does not block sign-in. Future authenticated tables outside the Data API need the same restrictive policies. Privileged workers acting on behalf of a student must check the caller before using service credentials.
+For users with any verified factor, the server requires the JWT assurance level and matching live session and factor, or the restricted email session described above. This covers security-definer RPCs as well as row reads and writes. A pending factor alone does not block sign-in. Future authenticated tables outside the Data API need the same restrictive policies. Privileged workers acting on behalf of a student must check the caller before using service credentials.
 
 **Open enrollment last.** Supabase Auth records factors independently of the Data API. The app’s readiness check alone cannot prevent early enrollment through Auth.
 

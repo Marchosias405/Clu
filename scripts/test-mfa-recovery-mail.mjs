@@ -9,6 +9,7 @@ const endpoint = config.backend + '/functions/v1/mfa-recovery';
 const authUrl = config.backend + '/auth/v1/user';
 const rpcUrl = config.backend + '/rest/v1/rpc/process_mfa_recovery';
 const sfuRpcUrl = config.backend + '/rest/v1/rpc/process_sfu_recovery';
+const backupRpcUrl = config.backend + '/rest/v1/rpc/process_backup_email';
 const mailUrl = 'https://api.resend.com/emails';
 const userId = 'f1111111-1111-4111-8111-111111111111';
 const sessionId = 'f2222222-2222-4222-8222-222222222222';
@@ -34,7 +35,7 @@ async function run(body = send, {
   const mockFetch = async (url, options) => {
     calls.push({ url, ...options });
     if (url === authUrl) return auth ? auth() : Response.json(liveUser);
-    if (url === rpcUrl || url === sfuRpcUrl) return rpc ? rpc() : Response.json(result ?? { status: 'sent' });
+    if ([rpcUrl, sfuRpcUrl, backupRpcUrl].includes(url)) return rpc ? rpc() : Response.json(result ?? { status: 'sent' });
     if (url === mailUrl) return mail ? mail() : Response.json({ id: 'receipt' });
     throw new Error('Unexpected URL');
   };
@@ -46,7 +47,7 @@ async function run(body = send, {
   assert.equal(response.headers.get('Cache-Control'), 'no-store');
   const text = await response.text();
   assert.doesNotMatch(text, /private|fixture|@|0a1b2c3d4ef5|Bearer/i);
-  return { status: response.status, body: text ? JSON.parse(text) : null, calls, bearer };
+  return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null, calls, bearer };
 }
 
 test('only a live, confirmed sign-in address receives a recovery code after reservation', async () => {
@@ -67,35 +68,32 @@ test('only a live, confirmed sign-in address receives a recovery code after rese
   const issued = message.text.split('\n')[0];
   assert.match(issued, /^[A-F0-9]{12}$/);
   assert.match(message.text, /10 minutes/);
-  assert.match(message.text, /Add a backup authenticator/);
+  assert.doesNotMatch(message.text, /Add a backup authenticator/);
   assert.match(message.text, /support reference/);
   assert.doesNotMatch(mail.body, /old@example|other@example|fixture|Bearer/);
   assert.deepEqual(JSON.parse(rpc.body), {
     p_user_id: userId, p_session_id: sessionId, p_aal: 'aal1',
     p_email: email, p_action: 'send', p_digest: digest(issued),
   });
-  const second = await run(send, { claims: { aal: 'aal2' } });
+  const second = await run(send);
   assert.equal(second.status, 200);
-  const backupMail = JSON.parse(second.calls[2].body);
-  assert.match(backupMail.text, /Add a backup authenticator/);
-  assert.doesNotMatch(backupMail.text, /support reference/);
   assert.notEqual(JSON.parse(second.calls[1].body).p_digest, digest(issued));
 });
 
-test('verify sends canonical digests and returns only the expected recovery outcome', async () => {
-  for (const [request, aal, expected] of [
-    [support, 'aal1', { status: 'support', reference }],
-    [backup, 'aal2', { status: 'backup' }],
-  ]) {
-    const result = { reference, access_token: 'private', ...expected };
-    const response = await run(request, { claims: { aal }, result });
-    assert.equal(response.status, 200);
-    assert.deepEqual(response.body, expected);
-    assert.deepEqual(response.calls.map(c => c.url), [authUrl, rpcUrl]);
-    assert.deepEqual(JSON.parse(response.calls[1].body), {
-      p_user_id: userId, p_session_id: sessionId, p_aal: aal,
-      p_email: email, p_action: request.purpose, p_digest: digest(code),
-    });
+test('primary email can return a support reference only, never a backup authenticator', async () => {
+  const expected = { status: 'support', reference };
+  const response = await run(support, { result: { access_token: 'private', ...expected } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, expected);
+  assert.deepEqual(response.calls.map(c => c.url), [authUrl, rpcUrl]);
+  assert.deepEqual(JSON.parse(response.calls[1].body), {
+    p_user_id: userId, p_session_id: sessionId, p_aal: 'aal1',
+    p_email: email, p_action: 'support', p_digest: digest(code),
+  });
+  for (const aal of ['aal1', 'aal2']) {
+    const retired = await run(backup, { claims: { aal }, result: { status: 'backup' } });
+    assert.equal(retired.status, 400);
+    assert.deepEqual(retired.calls, []);
   }
 });
 
@@ -120,7 +118,7 @@ test('no service call for rejected Auth, mismatched sessions or incorrect assura
     [send, { user: { is_anonymous: true } }, 403], [send, { user: { factors: [] } }, 403],
     [send, { user: { factors: [{ factor_type: 'totp', status: 'unverified' }] } }, 403],
     [send, { user: { factors: [{ factor_type: 'phone', status: 'verified' }] } }, 403],
-    [backup, {}, 403], [support, { claims: { aal: 'aal2' } }, 403],
+    [send, { claims: { aal: 'aal2' } }, 403], [support, { claims: { aal: 'aal2' } }, 403],
   ]) {
     const response = await run(body, options);
     assert.equal(response.status, expected);
@@ -163,6 +161,9 @@ test('release probes, preflight, missing secrets and malformed bearers make no o
   ]) {
     const response = await run(send, options);
     assert.equal(response.status, status);
+    if (options.method === 'HEAD') {
+      assert.equal(response.headers.get('X-Clu-Backup-Email'), status === 204 ? '1' : null);
+    }
     assert.deepEqual(response.calls, []);
   }
 });
@@ -284,5 +285,147 @@ test('Supabase returns the same acknowledgment before SFU email delivery complet
     else globalThis.EdgeRuntime = previous;
     finish(Response.json({ id: 'mail' }));
     await Promise.all(pending);
+  }
+});
+
+const trusted = { aal: 'aal2' };
+const mailbox = 'student+spare@sub.example.test';
+const candidate = '  ' + mailbox.toUpperCase() + '  ';
+const settings = { action: 'backup-status' };
+const setup = { action: 'send-backup-setup', email: candidate, revision: 'none' };
+const confirmSetup = { action: 'verify-backup-setup', email: candidate, code: code.toLowerCase() };
+const remove = { action: 'remove-backup-email', revision: reference };
+const signIn = { action: 'send-backup-email', email: candidate };
+const confirmSignIn = { action: 'verify-backup-email', email: candidate, code: code.toLowerCase() };
+
+test('only enrolled AAL2 sessions can view, add, replace or remove a backup email', async () => {
+  for (const body of [settings, setup, confirmSetup, remove, signIn, confirmSignIn]) {
+    const signInRequest = body === signIn || body === confirmSignIn;
+    const claims = signInRequest ? { aal: 'aal1' } : trusted;
+    for (const options of [
+      { claims: signInRequest ? trusted : { aal: 'aal1' } },
+      { claims, user: { factors: [] } }, { claims, user: { email_confirmed_at: null } },
+      { claims, user: { is_anonymous: true } },
+    ]) {
+      const response = await run(body, options);
+      assert.equal(response.status, 403);
+      assert.deepEqual(response.calls.map(c => c.url), [authUrl]);
+    }
+  }
+});
+
+test('backup setup prevents use of the primary and honors server checks for sign-in aliases or linked accounts', async () => {
+  for (const action of [setup, confirmSetup]) {
+    const exact = await run({ ...action, email: ' ' + email.toUpperCase() + ' ' }, { claims: trusted });
+    assert.equal(exact.status, 422);
+    assert.deepEqual(exact.calls.map(c => c.url), [authUrl]);
+    const linked = await run(action, { claims: trusted, result: { status: 'same_email', email: candidate } });
+    assert.equal(linked.status, 422);
+    assert.deepEqual(linked.calls.map(c => c.url), [authUrl, backupRpcUrl]);
+  }
+});
+
+test('setup and sign-in send distinct codes to exactly one server-authorized mailbox', async () => {
+  for (const request of [setup, { ...setup, revision: reference }, signIn]) {
+    const isSetup = request !== signIn;
+    const claims = isSetup ? trusted : { aal: 'aal1' };
+    const response = await run(request, { claims });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, { status: 'sent' });
+    assert.deepEqual(response.calls.map(c => c.url), [authUrl, backupRpcUrl, mailUrl]);
+    const [, rpc, delivery] = response.calls;
+    const message = JSON.parse(delivery.body);
+    const issued = message.text.split('\n')[0];
+    assert.match(issued, /^[A-F0-9]{12}$/);
+    assert.equal(rpc.headers.Authorization, 'Bearer ' + config.serviceKey);
+    assert.deepEqual(JSON.parse(rpc.body), {
+      p_user_id: userId, p_session_id: sessionId, p_aal: claims.aal, p_email: email,
+      p_action: request.action, p_backup_email: mailbox, p_digest: digest(issued),
+      p_revision: isSetup ? request.revision : null,
+    });
+    assert.equal(delivery.headers.Authorization, 'Bearer ' + config.mailKey);
+    assert.deepEqual(message.to, [mailbox]);
+    assert.equal(message.subject, isSetup ? 'Verify your Clu backup email' : 'Your one-time Clu sign-in code');
+    assert.match(message.text, isSetup ? /cannot sign you in/ : /8 hours/);
+    assert.match(message.text, /10 minutes/);
+    assert.doesNotMatch(message.text, /@|fixture|private|support reference/);
+  }
+  const independent = await run(signIn, { user: { email: sfuEmail } });
+  assert.equal(independent.status, 200);
+  assert.deepEqual(JSON.parse(independent.calls[2].body).to, [mailbox]);
+});
+
+test('settings status, verification and removal are bound to their own RPC action and revision', async () => {
+  for (const [request, expected] of [
+    [settings, { status: 'empty', revision: 'none' }],
+    [settings, { status: 'configured', revision: reference }],
+    [settings, { status: 'ineligible', revision: 'none' }],
+    [confirmSetup, { status: 'configured' }], [remove, { status: 'removed' }],
+    [confirmSignIn, { status: 'granted' }],
+  ]) {
+    const claims = request === confirmSignIn ? { aal: 'aal1' } : trusted;
+    const result = { ...expected, email: candidate, access_token: 'private' };
+    const response = await run(request, { claims, result });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, expected);
+    assert.deepEqual(response.calls.map(c => c.url), [authUrl, backupRpcUrl]);
+    assert.deepEqual(JSON.parse(response.calls[1].body), {
+      p_user_id: userId, p_session_id: sessionId, p_aal: claims.aal, p_email: email,
+      p_action: request.action, p_backup_email: request.email ? mailbox : null,
+      p_digest: request.code ? digest(code) : null, p_revision: request.revision ?? null,
+    });
+  }
+});
+
+test('backup email refuses malformed recipients, forged fields, bad revisions and invalid codes before Auth', async () => {
+  const malformed = [
+    null, false, 7, '', 'a', '   ', '@example.test', 'a@b', 'a@.example.test', 'a@x..example.test',
+    '.bad@example.test', 'bad.@example.test', 'bad..alias@example.test', 'bad alias@example.test',
+    'name <x@example.test>', 'bad@exampłe.test', 'a@b.test,c@d.test', 'a@b.test;c@d.test', 'a@b.test\nCc:c@d.test',
+    'a@b.test@evil.test', 'x@-bad.test', 'x@bad-.test', 'x@bad.123', 'a'.repeat(65) + '@example.test',
+    'x@' + 'a'.repeat(64) + '.test', 'a'.repeat(64) + '@' + ('a'.repeat(62) + '.').repeat(3) + 'test',
+  ];
+  for (const request of [
+    ...malformed.flatMap(address => [setup, signIn].map(body => ({ ...body, email: address }))),
+    { ...setup, user_id: userId }, { ...settings, email }, { ...confirmSetup, revision: reference },
+    { ...setup, revision: null }, { ...remove, revision: 'bad' }, { ...remove, email },
+    { ...confirmSetup, code: 123456789012 }, { ...confirmSignIn, code: '123456' }, { ...signIn, code },
+    { ...confirmSignIn, session_id: sessionId }, { ...signIn, aal: 'aal2' }, { ...setup, revision: undefined },
+  ]) {
+    const response = await run(request, { claims: trusted });
+    assert.equal(response.status, 400);
+    assert.deepEqual(response.calls, []);
+  }
+});
+
+test('unexpected, stale, throttled and unapproved RPC responses fail closed', async () => {
+  const missingRevision = await run(settings, { claims: trusted, result: { status: 'configured', revision: 'none' } });
+  assert.equal(missingRevision.status, 503);
+  for (const [request, status, expected] of [
+    [setup, 'limited', 429], [setup, 'conflict', 409], [remove, 'conflict', 409], [confirmSetup, 'invalid', 400],
+    [settings, 'configured', 503], [confirmSetup, 'granted', 503], [setup, 'configured', 503], [remove, 'sent', 503],
+    [confirmSignIn, 'configured', 503], [signIn, 'limited', 429], [signIn, 'denied', 403],
+    [confirmSignIn, 'ignored', 400], [confirmSignIn, 'invalid', 400], [signIn, 'granted', 503],
+  ]) {
+    const claims = request === signIn || request === confirmSignIn ? { aal: 'aal1' } : trusted;
+    const response = await run(request, { claims, result: { status, revision: 'private' } });
+    assert.equal(response.status, expected);
+    assert.deepEqual(response.calls.map(c => c.url), [authUrl, backupRpcUrl]);
+    assert.deepEqual(Object.keys(response.body), ['error']);
+  }
+});
+
+test('sign-in hides unmatched addresses and provider failures, setup reports delivery failure to a trusted session', async () => {
+  const unknown = await run(signIn, { result: { status: 'ignored' } });
+  assert.equal(unknown.status, 200);
+  assert.deepEqual(unknown.calls.map(c => c.url), [authUrl, backupRpcUrl]);
+  assert.deepEqual(unknown.body, { status: 'sent' });
+  for (const mail of [() => new Response('private', { status: 500 }), () => { throw Error('private'); }]) {
+    const attempt = await run(signIn, { mail });
+    assert.deepEqual(attempt.body, unknown.body);
+    assert.equal(attempt.status, unknown.status);
+    const trustedAttempt = await run(setup, { claims: trusted, mail });
+    assert.equal(trustedAttempt.status, 503);
+    assert.deepEqual(trustedAttempt.calls.map(c => c.url), [authUrl, backupRpcUrl, mailUrl]);
   }
 });

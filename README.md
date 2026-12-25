@@ -15,6 +15,12 @@ See what a course is like before enrolling. Clu brings student-written reviews, 
 
 Screens show sample reviews, profiles and postings.
 
+## Backup email · next release
+
+Students with two-step verification can add one independent inbox under **Profile → Two-step verification → Add backup email**. Confirm the address with the emailed code, then choose **Use my backup email** at sign-in if you can’t use the authenticator. The code gives access on one device for up to eight hours. Your usual authenticator stays on. A separate verified SFU address remains available to eligible students without a custom backup.
+
+See [setup and recovery](docs/account-security.md#add-a-backup-email) and the [new Android and web checks](docs/account-security.md#recovery-phone-checks). These replace the older backup-authenticator tests for builds containing this change. The v30 checklist below describes that earlier build.
+
 ## Android Preview v30
 
 [Open the web pilot](https://clu--pilot.expo.app/) · [Reset a password](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) · [Manual phone tests](#manual-phone-tests) · [Interactive checklist](docs/Clu-Pixel7-v30-checklist.html)

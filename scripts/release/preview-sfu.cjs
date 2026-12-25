@@ -25,12 +25,20 @@ function backendDigest() {
   return hash.digest('hex');
 }
 
-async function checkHosted(env, send = fetch) {
+async function checkHosted(env, send = fetch, { afterDeployment = false } = {}) {
   target(env);
   const headers = { apikey: env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' };
-  // Missing RPCs give PGRST202. Both public entry points must exist AND
-  // reject anonymous callers. The delivery check exercises a real session.
-  for (const [rpc, body] of [['is_my_sfu_verified', {}], ['confirm_my_sfu_email', { p_code: '' }]]) {
+  const rpcs = [['is_my_sfu_verified', {}], ['confirm_my_sfu_email', { p_code: '' }]];
+  // Operators can collect the SFU receipt before deploying the new recovery
+  // code. Only promotion needs the new RPC and the matching worker.
+  if (afterDeployment) {
+    rpcs.push(['process_backup_email', {
+      p_user_id: null, p_session_id: null, p_aal: null, p_email: null,
+      p_backup_email: null, p_action: 'backup-status', p_digest: null, p_revision: null,
+    }]);
+  }
+  // Missing RPCs give PGRST202. Every entry point must reject anonymous callers.
+  for (const [rpc, body] of rpcs) {
     const response = await send(origin + '/rest/v1/rpc/' + rpc, {
       method: 'POST', redirect: 'error', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
     });
@@ -41,10 +49,17 @@ async function checkHosted(env, send = fetch) {
     method: 'HEAD', redirect: 'error', headers, signal: AbortSignal.timeout(15000),
   });
   assert.ok(worker.status === 204, 'Check the deployed SFU verification worker and its Resend secret');
+  if (afterDeployment) {
+    const recovery = await send(origin + '/functions/v1/mfa-recovery', {
+      method: 'HEAD', redirect: 'error', headers, signal: AbortSignal.timeout(15000),
+    });
+    assert.ok(recovery.status === 204 && recovery.headers.get('X-Clu-Backup-Email') === '1',
+      'Check the deployed mfa-recovery worker for backup email support and its Resend secret');
+  }
 }
 
 async function requireReadiness(env, send = fetch, clock = Date.now) {
-  await checkHosted(env, send);
+  await checkHosted(env, send, { afterDeployment: true });
   const now = clock();
   const match = /^(\d{13})\.([a-f0-9]{64})$/.exec(env.CLU_PREVIEW_SFU_CHECK || '');
   assert.ok(match && match[2] === backendDigest() && Number(match[1]) <= now && now - Number(match[1]) < day,
@@ -100,7 +115,7 @@ async function main() {
   }
 }
 
-module.exports = { backendDigest, requireReadiness, verifyDelivery };
+module.exports = { backendDigest, checkHosted, requireReadiness, verifyDelivery };
 if (require.main === module) main().catch(error => {
   console.error(error.code === 'ERR_ASSERTION' ? error.message : 'Preview verification check failed');
   process.exitCode = 1;
