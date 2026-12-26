@@ -16,6 +16,12 @@
     "android": {
       "package": "com.marchosias405.campusclutch",
       "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#FFF7ED",
         "foregroundImage": "./src/assets/images/android-icon-foreground.png",
@@ -36,6 +42,7 @@
             "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
             "X-Frame-Options": "DENY",
             "Referrer-Policy": "no-referrer",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
             "X-Content-Type-Options": "nosniff"
           }
         }

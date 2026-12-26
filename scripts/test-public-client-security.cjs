@@ -1,3 +1,4 @@
+const { Buffer } = require('node:buffer');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -101,4 +102,32 @@ test('tracked text files contain no server keys or exported private-key material
     }
   }
   assert.deepEqual(findings, [], 'Restricted credential found in: ' + findings.join(', '));
+});
+
+
+test('profile photos use the system picker without a broad storage grant', () => {
+  const { expo } = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+  assert.equal(expo.android.allowBackup, false);
+  const denied = new Set(expo.android.blockedPermissions);
+  for (const permission of ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO']) {
+    assert.ok(denied.has('android.permission.' + permission), permission);
+  }
+  const [, picker] = expo.plugins.find(plugin => plugin[0] === 'expo-image-picker');
+  assert.equal(picker.cameraPermission, false);
+  assert.equal(picker.microphonePermission, false);
+  for (const name of ['settings', 'onboarding']) {
+    const screen = fs.readFileSync('src/app/profile/' + name + '.tsx', 'utf8');
+    assert.doesNotMatch(screen, /requestMediaLibraryPermissionsAsync|launchCameraAsync/);
+    assert.match(screen, /launchImageLibraryAsync\(\{\s*mediaTypes: \["images"\]/);
+    assert.match(screen, /if \(result\.canceled\)/);
+  }
+});
+
+test('app web responses opt out of unused sensitive browser features', () => {
+  const { expo } = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+  const [, router] = expo.plugins.find(plugin => plugin[0] === 'expo-router');
+  const policies = router.headers['Permissions-Policy'].split(/,\s*/);
+  for (const feature of ['camera', 'microphone', 'geolocation', 'payment', 'usb']) {
+    assert.ok(policies.includes(feature + '=()'), feature);
+  }
 });
