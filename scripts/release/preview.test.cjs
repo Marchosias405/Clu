@@ -6,7 +6,8 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight } = require('./preview.cjs');
+const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight,
+  assertPilotPermissions, checkServedPilotPermissions } = require('./preview.cjs');
 const { checkVersions, submitOrResume, waitForApk } = require('./preview-apk.cjs');
 
 test('Auth keeps existing authenticators usable while new enrollment waits for rollout', () => {
@@ -15,6 +16,50 @@ test('Auth keeps existing authenticators usable while new enrollment waits for r
   assert.ok(totp);
   assert.match(totp, /^enroll_enabled\s*=\s*false\s*$/m);
   assert.match(totp, /^verify_enabled\s*=\s*true\s*$/m);
+});
+
+const policy = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
+
+test('pilot export requires each permission to be denied exactly once', () => {
+  const router = require('../../app.json').expo.plugins.find(entry => entry[0] === 'expo-router');
+  assertPilotPermissions(router[1].headers['Permissions-Policy'], 'app config');
+  assertPilotPermissions(policy.split(', ').reverse().join(','), 'reordered manifest');
+  for (const directive of policy.split(', ')) {
+    const weakened = directive.replace('()', '*');
+    for (const value of [policy.split(', ').filter(x => x !== directive).join(', '),
+      policy.replace(directive, weakened), policy + ', ' + weakened]) {
+      assert.throws(() => assertPilotPermissions(value, 'manifest'), /Permissions-Policy/);
+    }
+  }
+  assert.throws(() => assertPilotPermissions(undefined, 'manifest'), /Permissions-Policy/);
+});
+
+test('post-publish verification checks the public pilot HTML without credentials or redirects', async () => {
+  const seen = [];
+  const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Permissions-Policy': policy };
+  await checkServedPilotPermissions(async (url, options) => {
+    const { origin, pathname, search } = new URL(url);
+    assert.equal(origin, 'https://clu--pilot.expo.app');
+    assert.equal(search, '');
+    assert.equal(options.method, 'GET');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.cache, 'no-store');
+    assert.deepEqual(options.headers, { Accept: 'text/html' });
+    seen.push(pathname);
+    return new Response('Clu', { headers });
+  });
+  assert.deepEqual(seen, ['/sign-in', '/sign-up', '/auth/callback', '/auth/social-callback', '/auth/reset-password']);
+
+  for (const [invalid, reason] of [
+    [{ status: 404, headers }, /HTTP 200/],
+    [{ headers: { ...headers, 'Content-Type': 'application/json' } }, /HTML/],
+    [{ headers: { 'Content-Type': 'text/html' } }, /Permissions-Policy/],
+    [{ headers: { ...headers, 'Permissions-Policy': policy.replace('usb=()', 'usb=*') } }, /Permissions-Policy/],
+  ]) {
+    await assert.rejects(checkServedPilotPermissions(async url =>
+      new Response(null, url.endsWith('/auth/social-callback') ? invalid : { headers })), reason);
+  }
 });
 
 test('Preview checks deletion status from the exact pilot origin without claiming a receipt', async () => {
@@ -405,7 +450,8 @@ test('Android and web promotion both check the hosted Preview gates', async () =
     await assert.rejects(requireReadiness({ ...env, CLU_PREVIEW_SFU_CHECK: stamp }, send(), () => now), /delivery check/);
   }
   const publish = require('../../package.json').scripts['web:publish-pilot'];
-  assert.match(publish, /web:pilot && node scripts\/release\/preview\.cjs smoke && eas deploy .*--alias pilot$/);
+  assert.match(publish, /web:pilot && node scripts\/release\/preview\.cjs smoke && eas deploy .*--alias pilot && npm run web:verify-pilot$/);
+  assert.equal(require('../../package.json').scripts['web:verify-pilot'], 'node scripts/release/preview.cjs verify-pilot');
   const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/deploy-preview.yml'), 'utf8');
   assert.match(workflow, /functions deploy[^]*CLU_PREVIEW_SFU_CHECK[^]*preview\.cjs smoke[^]*Install the Android APK/);
 });

@@ -109,6 +109,12 @@ Open the [Clu web pilot](https://clu--pilot.expo.app) in Safari or another brows
 Use the same three public Preview environment variables as Android. Run
 `npm run web:pilot` to export the site and check the compiled backend and route
 manifest. Use `npm run web:publish-pilot` to export, run the hosted checks and publish to the pilot alias after the [SFU delivery check](#sfu-verification-before-promotion).
+The export must disable camera, microphone, geolocation, payment and USB in
+`Permissions-Policy`. After deployment, the command also checks that the sign-in,
+sign-up, callback and password reset pages serve that policy. If this last check
+fails, the alias may already be live. Run `npm run web:verify-pilot` to recheck
+the public responses without deploying again. Investigate persistent failures
+before sharing the release.
 The `pilot` alias is independent of both the Android workflow and the `account`
 alias used in password-recovery emails.
 
