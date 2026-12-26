@@ -11,20 +11,21 @@ export function SfuVerificationProvider({ children }: { children: React.ReactNod
   const id = user?.id;
   const [result, setResult] = useState<{ id: string; status: Status } | null>(null);
   const request = useRef(0);
+  const invalidatePending = useCallback(() => ++request.current, []);
   const refresh = useCallback(async () => {
     if (!id) return;
-    const version = ++request.current;
+    const version = invalidatePending();
     let status: Status;
     try { status = await readSfuVerification(id) ? 'verified' : 'unverified'; }
     catch { status = 'error'; }
     if (request.current === version) setResult({ id, status });
-  }, [id]);
+  }, [id, invalidatePending]);
   useEffect(() => {
     if (!id) { setResult(null); return; }
     void refresh();
     const sub = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
-    return () => { ++request.current; sub.remove(); };
-  }, [id, refresh]);
+    return () => { invalidatePending(); sub.remove(); };
+  }, [id, refresh, invalidatePending]);
   const status = result && result.id === id ? result.status : 'loading';
   const value = useMemo(() => ({ status, isVerified: status === 'verified', refresh }), [status, refresh]);
   return <SfuContext.Provider value={value}>{children}</SfuContext.Provider>;
