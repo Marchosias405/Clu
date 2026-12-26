@@ -33,8 +33,8 @@ function verifyResume(cli, workdir) {
   assert.ok(Array.isArray(rows) && rows.length === 1 && rows[0]?.safe_to_resume === true, splitError);
 }
 
-// Include the transaction-time recheck in the exact bytes the owner approves.
-// Lock out concurrent writers before inspecting the tables again.
+// The CLI recomputes its plan during push. Even a paired plan may run only
+// the second file. Always hash and stage the locked check with that file.
 function guardResume(sql) {
   const header = /^--[^\n]*\n--[^\n]*\nbegin;\r?\nset local lock_timeout = '5s';\r?\nset local statement_timeout = '60s';\r?\n/;
   const match = header.exec(sql.toString('utf8'));
@@ -72,14 +72,14 @@ function parsePlan(stdout, stderr) {
   return names;
 }
 
-function snapshotPlan(projectRef, workdir, names, resume = false) {
+function snapshotPlan(projectRef, workdir, names) {
   const config = fs.readFileSync(path.join(workdir, 'supabase', 'config.toml'));
   const configHash = sha256(config);
   const files = names.map(name => {
     const file = path.join(workdir, 'supabase', 'migrations', name);
     assert.ok(fs.lstatSync(file).isFile(), 'Expected a regular migration file: ' + name);
     const original = fs.readFileSync(file);
-    const sql = resume && name === limitsFile ? guardResume(original) : original;
+    const sql = name === limitsFile ? guardResume(original) : original;
     return { name, sql, hash: sha256(sql) };
   });
   const manifest = ['clu-preview-migrations-v1', projectRef, configHash, files.map(({ name, hash }) => [name, hash])];
@@ -146,13 +146,14 @@ function guardMigrations(mode, workdir, isApproved, cli, report) {
   if (resume) {
     assert.ok(names[limits] === limitsFile && fs.existsSync(path.join(db, 'migrations', setupFile)), splitError);
     verifyResume(cli, workdir);
-    report('Resuming an empty backup email rollout. The limits file hash includes the transaction guard in guardResume.');
+    report('Resuming an empty backup email rollout.');
   }
+  if (limits >= 0) report('The limits file hash includes the transaction guard in guardResume.');
   if (!names.length) {
     report('No pending migrations for Preview ' + linked + '.');
     return;
   }
-  const { config, configHash, files, digest } = snapshotPlan(linked, workdir, names, resume);
+  const { config, configHash, files, digest } = snapshotPlan(linked, workdir, names);
   report(['Preview migration plan for ' + linked, 'supabase/config.toml  ' + configHash, ...files.map(file => file.name + '  ' + file.hash), 'Plan SHA-256: ' + digest].join('\n'));
   const requireApproval = () => assert.ok(isApproved(digest) === true,
     'After reviewing the SQL, the repository owner must comment on the tested commit: approve-preview-migration ' + digest);

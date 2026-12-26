@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -40,7 +41,7 @@ test('backup email setup and the shared mail limits must roll out in order toget
   const { root, migration, calls, result, guard } = setup(t);
   const first = '20261224070500_verified_backup_email.sql';
   const second = '20261224075501_unify_recovery_mail_limits.sql';
-  for (const name of [first, second]) fs.writeFileSync(migration(name), 'SELECT 1;\n');
+  for (const name of [first, second]) fs.copyFileSync(path.join(process.cwd(), 'supabase/migrations', name), migration(name));
   for (const names of [[first], [second, first]]) {
     result.stderr = list(...names);
     const approval = snapshotPlan(project, root, names).digest;
@@ -56,6 +57,28 @@ test('backup email setup and the shared mail limits must roll out in order toget
   assert.ok(calls.every(args => !args.includes('--yes')));
 });
 
+test('a paired rollout also rechecks under lock even if the first migration committed after the dry run', t => {
+  const { root, migration, guard, result, cli } = setup(t);
+  const first = '20261224070500_verified_backup_email.sql';
+  const second = '20261224075501_unify_recovery_mail_limits.sql';
+  for (const file of [first, second]) fs.copyFileSync(path.join(process.cwd(), 'supabase/migrations', file), migration(file));
+  result.stderr = list(first, second);
+  const plan = snapshotPlan(project, root, [first, second]);
+  let pushed = false;
+  guard('check', plan.digest);
+  guard('apply', plan.digest, args => {
+    if (!args.includes('--yes')) return cli(args);
+    const folder = path.join(args.at(-1), 'supabase/migrations');
+    const staged = fs.readFileSync(path.join(folder, second));
+    assert.deepEqual(fs.readFileSync(path.join(folder, first)), fs.readFileSync(migration(first)));
+    assert.deepEqual(staged, plan.files[1].sql);
+    assert.match(staged.toString(), /lock table mfa_private\.backup_emails, mfa_private\.backup_email_attempts in share mode/);
+    assert.ok(staged.toString().includes('not exists (select from mfa_private.backup_email_attempts)'));
+    pushed = true;
+  });
+  assert.ok(pushed);
+});
+
 test('only a verified, empty partial rollout can resume with fresh owner approval and a locked recheck', t => {
   const { root, migration, result, guard, cli } = setup(t);
   const first = '20261224070500_verified_backup_email.sql';
@@ -67,9 +90,11 @@ test('only a verified, empty partial rollout can resume with fresh owner approva
   assert.throws(() => guard('apply'), /Split backup email rollout/);
   fs.writeFileSync(migration(first), 'SELECT 1;');
   const original = fs.readFileSync(migration(second));
-  const fresh = snapshotPlan(project, root, names, true);
+  const fresh = snapshotPlan(project, root, names);
   const old = snapshotPlan(project, root, [first, ...names]);
-  const unguarded = snapshotPlan(project, root, names);
+  const sha256 = input => createHash('sha256').update(input).digest('hex');
+  const unguardedDigest = sha256(JSON.stringify(['clu-preview-migrations-v1', project, fresh.configHash,
+    names.map(name => [name, sha256(fs.readFileSync(migration(name)))])]));
   const safe = { rows: [{ safe_to_resume: true }] };
   let pushes = 0;
   let inspections = 0;
@@ -97,7 +122,7 @@ test('only a verified, empty partial rollout can resume with fresh owner approva
       { rows: [{ safe_to_resume: 'true' }] }, { rows: [...safe.rows, ...safe.rows] }]) {
       assert.throws(() => guard(mode, fresh.digest, run(answer)), /Split backup email rollout/);
     }
-    for (const digest of [undefined, old.digest, unguarded.digest]) {
+    for (const digest of [undefined, old.digest, unguardedDigest]) {
       assert.throws(() => guard(mode, digest, run(safe)), /approve-preview-migration/);
     }
   }

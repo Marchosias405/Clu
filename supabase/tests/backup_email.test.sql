@@ -244,6 +244,24 @@ select is(pg_temp.act(2,202,'verify-backup-setup','other@example.test','e')->>'s
 select is(mfa_private.session_allowed(),false,'Configuring a new destination ends the prior SFU grant');
 select pg_temp.age_sends(2);
 select isnt(pg_temp.legacy_send(2,'tester2@sfu.ca'),'sent','An older client cannot use the superseded SFU method');
+-- A new linked identity invalidates the custom backup. Keep the student's
+-- choice until they explicitly remove it from a verified session.
+insert into auth.identities(id,user_id,provider,provider_id,identity_data,created_at,updated_at)
+values(pg_temp.uid(691),pg_temp.uid(2),'discord','backup-test-second',
+  '{"sub":"backup-test-second","email":"second-login@example.test"}',now(),now());
+select is(pg_temp.act(2,202,'backup-status')->>'status','inactive',
+  'A changed login leaves an inactive custom backup on this SFU account');
+select is_empty('select from mfa_private.sfu_recovery_state(pg_temp.uid(2),pg_temp.uid(302))',
+  'No temporary recovery destination is active while the saved choice is inactive');
+select pg_temp.age_sends(2);
+select isnt(pg_temp.legacy_send(2,'tester2@sfu.ca'),'sent',
+  'An inactive custom backup keeps the previous SFU method off in older clients');
+select pg_temp.age_sends(2);
+select is(pg_temp.act(2,302,'send-backup-email','tester2@sfu.ca','f')->>'status','ignored',
+  'An inactive custom backup keeps the previous SFU method off in current clients');
+select is_empty('select from mfa_private.sfu_recovery_attempts where user_id=pg_temp.uid(2) and proof is not null',
+  'No SFU code was authorized before removal');
+select pg_temp.age_sends(2);
 select is(pg_temp.act(2,202,'remove-backup-email',null,null,pg_temp.act(2,202,'backup-status')->>'revision')->>'status',
   'removed','The current revision authorizes removal');
 select is(mfa_private.session_allowed(),false,'Removing a custom backup cannot resurrect an old SFU session');

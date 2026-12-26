@@ -4,6 +4,47 @@ begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 
+-- An inactive enrollment is still the owner's saved choice. Keep the previous
+-- SFU route disabled on both clients until the owner confirms removal.
+create or replace function mfa_private.sfu_recovery_state(p_user_id uuid, p_session_id uuid)
+returns table(binding bytea, mailbox bytea) language sql stable security invoker set search_path = '' as $$
+  select points_private.email_fingerprint(
+    (case when b.revision is null then 'clu-sfu-session:' else 'clu-backup-session:' || b.revision::text || ':' end)
+    || jsonb_build_array(
+      u.id, s.id, u.email, extract(epoch from u.email_confirmed_at), encode(coalesce(b.mailbox,m.mailbox), 'hex'),
+      (select jsonb_agg(jsonb_build_array(i.id,i.provider,i.email) order by i.id)
+        from auth.identities i where i.user_id = u.id),
+      (select jsonb_agg(jsonb_build_array(f.id,f.factor_type) order by f.id)
+        from auth.mfa_factors f where f.user_id = u.id and f.status = 'verified')
+    )::text), coalesce(b.mailbox,m.mailbox)
+  from auth.users u join auth.sessions s on s.user_id = u.id
+    left join account_private.sfu_memberships m on m.profile_id = u.id
+    left join mfa_private.current_backup(p_user_id) b on b.user_id = u.id
+  where u.id = p_user_id and s.id = p_session_id
+    and (b.user_id is not null or (
+      not exists (select from mfa_private.backup_emails saved where saved.user_id=u.id)
+      and not m.via_login
+      and u.email collate "C" !~* '[@.]sfu[.]ca$'
+      and not exists (select from auth.identities i where i.user_id=u.id
+        and i.email collate "C" ~* '[@.]sfu[.]ca$')))
+    and u.email_confirmed_at is not null and nullif(u.email_change,'') is null
+    and u.email collate "C" ~* '^[^@[:space:]]+@([a-z0-9-]+[.])+[a-z]{2,63}$'
+    and safety_private.active_student(u.id)
+    and not exists (select from safety_private.staff_roles r where r.profile_id = u.id)
+    and exists (select from auth.identities i where i.user_id = u.id)
+    and not exists (select from auth.identities i where i.user_id = u.id and
+      (i.provider not in ('email','google','discord') or i.email is null
+       or i.email collate "C" !~* '^[^@[:space:]]+@([a-z0-9-]+[.])+[a-z]{2,63}$'))
+    and s.aal = 'aal1' and s.factor_id is null and s.oauth_client_id is null
+    and (s.not_after is null or s.not_after > statement_timestamp())
+    and exists (select from auth.mfa_amr_claims a where a.session_id = s.id
+      and a.authentication_method in ('password','oauth','otp'))
+    and not exists (select from auth.mfa_amr_claims a where a.session_id = s.id
+      and a.authentication_method not in ('password','oauth','otp'))
+    and exists (select from auth.mfa_factors f where f.user_id = u.id
+      and f.factor_type = 'totp' and f.status = 'verified');
+$$;
+
 create or replace function mfa_private.process_backup_email(
   p_user_id uuid,p_session_id uuid,p_aal text,p_email text,p_backup_email text,
   p_action text,p_digest text,p_revision text
