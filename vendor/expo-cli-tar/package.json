@@ -1,0 +1,9 @@
+{
+  "name": "@clu/expo-cli-tar",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.cjs",
+  "dependencies": {
+    "tar-reader": "npm:tar@8.1.8"
+  }
+}
