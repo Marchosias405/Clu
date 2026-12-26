@@ -218,9 +218,12 @@ npm run check
 node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs scripts/test-build-dependencies.cjs
 ```
 
-Open a pull request from a feature branch against `main`. Keep the branch up to date, pass **Lint and typecheck**, and resolve review conversations before merging. CodeRabbit is optional. When reviewing changes, pay particular attention to authentication, permissions, points transactions and data deletion.
+The [CI workflow](.github/workflows/ci.yml) runs on pull requests regardless of the target branch. Before merging into `main`, update the branch, resolve review conversations and pass both required GitHub Actions checks.
 
-Check **Database migrations and pgTAP** as well. It runs the database and browser tests. Preview deployment requires both CI jobs to pass on `main`.
+- **Lint and typecheck** runs the client tests for student privacy, account isolation, sign-in, recovery and two-step verification. It checks tracked files for credentials. On PRs it also rejects newly introduced dependency vulnerabilities reported by GitHub at any severity, including development dependencies.
+- **Database migrations and pgTAP** runs permission and browser tests against disposable local services. The cases include hidden profiles, private messages, blocked students, staff access and revoked sessions.
+
+GitHub secret scanning and push protection are enabled. Dependabot opens security-fix PRs for supported alerts when a patch is available. They go through the same checks. CodeRabbit is optional. PR checks do not submit Expo builds. Preview deployment requires both jobs to pass on a push to `main` and skips CI-only and README-only changes.
 
 For local app and database setup, follow the [backend setup guide](docs/backend-setup.md). For a hosted rollout, follow the [database guard installation and verification instructions](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database).
 

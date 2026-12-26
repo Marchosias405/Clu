@@ -5,9 +5,8 @@ on:
     branches:
       - main
 
+  # Test PRs against any base. Only pushes to main can start Preview.
   pull_request:
-    branches:
-      - main
 
   workflow_dispatch:
 
@@ -58,6 +57,15 @@ jobs:
         env:
           REASON: ${{ steps.preview_scope.outputs.reason }}
         run: echo "$REASON" >> "$GITHUB_STEP_SUMMARY"
+
+      # Keep this in the required job so a failed review blocks a merge to main.
+      - name: Reject dependencies that introduce known vulnerabilities
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown
+          license-check: false
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
