@@ -13,7 +13,12 @@ function load(name, modules) {
   const source = fs.readFileSync(path.resolve(__dirname, '../src/lib', name + '.ts'), 'utf8');
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { exports, require: id => modules[id], crypto, Error, setTimeout(fn, delay) { assert.equal(delay, 1200); fn(); } });
+  }).outputText, { exports, require: id => modules[id], crypto, Error, AbortController, clearTimeout,
+    setTimeout(fn, delay) {
+      if (delay === 1200) return fn();
+      assert.equal(delay, 15000);
+      return setTimeout(fn, delay);
+    } });
   return exports;
 }
 const api = load('mfa', { './sessionIdentity': load('sessionIdentity', { 'base64-js': require('base64-js') }) });

@@ -53,7 +53,7 @@ async function checkHosted(env, send = fetch, { afterDeployment = false } = {}) 
     const recovery = await send(origin + '/functions/v1/mfa-recovery', {
       method: 'HEAD', redirect: 'error', headers, signal: AbortSignal.timeout(15000),
     });
-    assert.ok(recovery.status === 204 && recovery.headers.get('X-Clu-Backup-Email') === '1',
+    assert.ok(recovery.status === 204 && recovery.headers.get('X-Clu-Backup-Email') === '2',
       'Check the deployed mfa-recovery worker for backup email support and its Resend secret');
   }
 }

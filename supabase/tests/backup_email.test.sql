@@ -143,6 +143,19 @@ select is(pg_temp.act(1,201,'send-backup-setup','changed@example.test','b','none
   'A stale registration cannot replace the verified mailbox');
 select is(pg_temp.act(1,201,'remove-backup-email',null,null,'none')->>'status','conflict',
   'A stale screen cannot remove the verified mailbox');
+-- Compare identical guesses for a configured account, an SFU-only account
+-- and one without either destination. Keep the later quota fixtures intact.
+savepoint compare_guesses;
+select is(pg_temp.act(n,100+n,'send-backup-email','unknown@example.test','c'),
+  '{"status":"ignored"}'::jsonb,'First wrong address is silent for student '||n)
+  from unnest(array[1,2,5]) n;
+select is(pg_temp.act(n,100+n,'send-backup-email','unknown@example.test','c'),
+  '{"status":"limited"}'::jsonb,'Same retry cooldown for student '||n)
+  from unnest(array[1,2,5]) n;
+select is_empty('select from mfa_private.backup_email_attempts where purpose=''signin''
+  and (recipient is not null or binding is not null or proof is not null)',
+  'Wrong guesses reserve no recipient and cannot grant access');
+rollback to compare_guesses;
 select is(pg_temp.act(1,101,'send-backup-email','unknown@example.test','c')->>'status','ignored',
   'An arbitrary address is never mailed from a locked session');
 select is(pg_temp.act(1,101,'send-backup-email','first@example.test','c')->>'status','limited',
@@ -194,10 +207,23 @@ select is(pg_temp.act(1,201,'remove-backup-email',null,null,result->>'revision')
   'An earlier settings page cannot remove the replacement') from saved;
 update auth.identities set identity_data=jsonb_set(identity_data,'{email}','"changed@example.test"')
   where id=pg_temp.uid(690);
-select is(pg_temp.act(1,201,'backup-status')->>'status','empty',
-  'A newly linked login matching the backup invalidates its earlier enrollment');
+create temporary table inactive as select pg_temp.act(1,201,'backup-status') as result;
+select is(result - 'revision','{"status":"inactive"}'::jsonb,
+  'An identity change leaves a removable record without exposing its address') from inactive;
+select is(pg_temp.act(1,301,'backup-status')->>'status','denied','A locked session cannot inspect inactive settings');
+update mfa_private.backup_email_attempts set requested_at=now()-interval '61 minutes' where user_id=pg_temp.uid(1);
 select is(pg_temp.act(1,301,'send-backup-email','changed@example.test','d')->>'status','ignored',
   'The former backup is no longer a recovery destination');
+select is(pg_temp.act(1,301,'remove-backup-email',null,null,result->>'revision')->>'status','denied',
+  'A locked session cannot remove the inactive backup') from inactive;
+select is(pg_temp.act(1,201,'remove-backup-email',null,null,result->>'revision')->>'status','conflict',
+  'Removal still checks the exact revision after an identity change') from saved;
+select is(pg_temp.act(1,201,'remove-backup-email',null,null,result->>'revision')->>'status','removed',
+  'The verified owner can remove the inactive backup without enrolling a replacement') from inactive;
+select is_empty('select from mfa_private.backup_emails where user_id=pg_temp.uid(1)',
+  'No saved fingerprints or factors remain for the former enrollment');
+select is(pg_temp.act(1,201,'backup-status'),'{"status":"empty","revision":"none"}'::jsonb,
+  'The settings screen can now offer a fresh enrollment');
 select set_config('request.jwt.claim.sub','',true);
 select set_config('request.jwt.claims','{}',true);
 select set_config('clu.mfa_checked_user','',true);
@@ -218,6 +244,24 @@ select is(pg_temp.act(2,202,'verify-backup-setup','other@example.test','e')->>'s
 select is(mfa_private.session_allowed(),false,'Configuring a new destination ends the prior SFU grant');
 select pg_temp.age_sends(2);
 select isnt(pg_temp.legacy_send(2,'tester2@sfu.ca'),'sent','An older client cannot use the superseded SFU method');
+-- A new linked identity invalidates the custom backup. Keep the student's
+-- choice until they explicitly remove it from a verified session.
+insert into auth.identities(id,user_id,provider,provider_id,identity_data,created_at,updated_at)
+values(pg_temp.uid(691),pg_temp.uid(2),'discord','backup-test-second',
+  '{"sub":"backup-test-second","email":"second-login@example.test"}',now(),now());
+select is(pg_temp.act(2,202,'backup-status')->>'status','inactive',
+  'A changed login leaves an inactive custom backup on this SFU account');
+select is_empty('select from mfa_private.sfu_recovery_state(pg_temp.uid(2),pg_temp.uid(302))',
+  'No temporary recovery destination is active while the saved choice is inactive');
+select pg_temp.age_sends(2);
+select isnt(pg_temp.legacy_send(2,'tester2@sfu.ca'),'sent',
+  'An inactive custom backup keeps the previous SFU method off in older clients');
+select pg_temp.age_sends(2);
+select is(pg_temp.act(2,302,'send-backup-email','tester2@sfu.ca','f')->>'status','ignored',
+  'An inactive custom backup keeps the previous SFU method off in current clients');
+select is_empty('select from mfa_private.sfu_recovery_attempts where user_id=pg_temp.uid(2) and proof is not null',
+  'No SFU code was authorized before removal');
+select pg_temp.age_sends(2);
 select is(pg_temp.act(2,202,'remove-backup-email',null,null,pg_temp.act(2,202,'backup-status')->>'revision')->>'status',
   'removed','The current revision authorizes removal');
 select is(mfa_private.session_allowed(),false,'Removing a custom backup cannot resurrect an old SFU session');
@@ -279,7 +323,7 @@ select ok(exists(select from auth.users where id=pg_temp.uid(6))
   and not exists(select from mfa_private.backup_emails where user_id=pg_temp.uid(6))
   and not exists(select from mfa_private.backup_email_attempts where user_id=pg_temp.uid(6)),
   'Account deletion clears backup data even when the Auth row remains');
-select ok(exists(select from mfa_private.backup_emails where user_id=pg_temp.uid(1))
+select ok(exists(select from mfa_private.backup_emails where user_id=pg_temp.uid(8))
   and exists(select from mfa_private.backup_email_attempts where user_id=pg_temp.uid(5)),
   'Deletion leaves other accounts and mail reservations alone');
 

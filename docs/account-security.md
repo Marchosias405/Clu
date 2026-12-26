@@ -21,6 +21,7 @@ On Android or web, use a student session that already passed the authenticator c
 2. Choose **Send verification code**. Open **Verify your Clu backup email** in the new inbox. Check Spam too.
 3. Enter the latest 12-character code in the same setup session within 10 minutes. Choose **Verify backup email**. Reopen the screen and confirm that the backup email is verified. Keep the address somewhere private so you can type it again at sign-in.
 4. **Change backup email** keeps the old address active until you verify its replacement. **Remove backup email** requires confirmation and keeps your authenticator enabled. Changing or removing the address invalidates prior temporary access and pending codes.
+5. If you see **Your saved backup email is inactive** after changing a linked login or replacing your authenticator, sign in with your current authenticator. While that setting is inactive, neither the saved address nor an older SFU fallback can receive sign-in codes. Select **Remove backup email → Confirm email removal** to clear the setting. Eligible accounts can then use the separate SFU inbox again or add a new backup.
 
 The address must be different from your Clu login and any linked Google or Discord login. Clu also excludes common aliases, including plus tags, Gmail dot variations and Googlemail equivalents. If you sign in with an SFU identity, use a non-SFU backup because multiple SFU addresses can lead to the same inbox. Adding an email does not create another login or grant student verification. If your login or linked identities change, check the setup screen and reverify if prompted.
 
@@ -39,7 +40,7 @@ Keep any working device signed in. If a device has already passed the authentica
 
 ### Recovery operations
 
-After the [original recovery](../supabase/migrations/20261223074500_mfa_recovery.sql), [SFU recovery](../supabase/migrations/20261223081000_sfu_recovery.sql) and [session checks](../supabase/migrations/20261223083000_sfu_recovery_standing.sql) migrations, rehearse and obtain approval for the [backup email migration](../supabase/migrations/20261224070500_verified_backup_email.sql). Apply the [shared send limits](../supabase/migrations/20261224075501_unify_recovery_mail_limits.sql) after that migration, then the [setup capacity controls](../supabase/migrations/20261224094539_protect_backup_mail_capacity.sql) before promoting clients. Each hosted change needs its own approval. Deploy the [recovery worker](../supabase/functions/mfa-recovery/worker.mjs) with the existing Resend configuration before publishing the clients and password recovery page. Test delivery with disposable accounts. Existing authenticators remain usable. Older clients cannot configure the new backup.
+After the [original recovery](../supabase/migrations/20261223074500_mfa_recovery.sql), [SFU recovery](../supabase/migrations/20261223081000_sfu_recovery.sql) and [session checks](../supabase/migrations/20261223083000_sfu_recovery_standing.sql) migrations, rehearse and obtain approval for the [backup email migration](../supabase/migrations/20261224070500_verified_backup_email.sql). Apply the [shared send limits](../supabase/migrations/20261224075501_unify_recovery_mail_limits.sql) after that migration, then the [setup capacity controls](../supabase/migrations/20261224094539_protect_backup_mail_capacity.sql) and the [backup status and retry fix](../supabase/migrations/20261226071604_backup_email_state_and_retries.sql) before promoting clients. Each hosted change needs its own approval. Deploy the [recovery worker](../supabase/functions/mfa-recovery/worker.mjs) with the existing Resend configuration before publishing the clients and password recovery page. Test delivery with disposable accounts. Existing authenticators remain usable. Older clients cannot configure the new backup.
 
 **Older versions.** The updated worker retires the old second-authenticator setup flow, including unredeemed approvals for adding one. Keep all working authenticators. Before configuring a custom email, update the app on each device or use the [web pilot](https://clu--pilot.expo.app/). Once a backup is configured, the old SFU-only button can still show a send confirmation but cannot use the custom address. Use the current app or web for recovery. Restoring an older worker alone cannot restore the SFU route. For accounts without a working authenticator or a usable backup, use the independent support review.
 
@@ -47,7 +48,7 @@ The worker validates the bearer with Auth. The service-only RPC checks live sess
 
 #### Mail limits and monitoring
 
-- Each account must wait a minute between requests and can make five per rolling hour across setup, custom sign-in and the SFU fallback.
+- Each account must wait a minute between requests and can make five per rolling hour across setup, custom sign-in and the SFU fallback. Unmatched addresses count toward this limit even when there is no custom backup. They consume no recipient allowance.
 - One student can request up to two setup emails to the same normalized inbox per rolling hour. The inbox allows five setup deliveries per hour across students. Another student's request does not start your one-minute timer. Several accounts together can still fill the inbox limit.
 - New setup deliveries across the pilot stop at 30 per rolling hour or 60 per rolling day. The project counts reservations even if the provider later fails to deliver. Previously issued codes remain usable until they expire. Sign-in mail uses a separate recipient budget of one per minute and five per rolling hour. A sign-in request blocked only by that inbox budget gets the same reply as a mismatched address.
 - For SFU aliases and subdomains, count both the original and current recipient keys. The exact verified address is still required for custom delivery.
@@ -71,7 +72,7 @@ Support staff must independently establish identity before any account action. A
 
 ### Split upgrades
 
-Apply `20261224070500` and `20261224075501` together in that order before deploying a worker that accepts backup email setup. The earlier version grouped SFU recipients differently. The Preview release guard stops if only one migration is pending or if the order is reversed.
+Apply `20261224070500` and `20261224075501` together in that order before deploying a worker that accepts backup email setup. The earlier version grouped SFU recipients differently. A reversed plan or a plan with only the first migration stops the release.
 
 If an upgrade stopped between these versions, keep the new worker offline and pause any other writers to these tables. Confirm the migration history and check for saved addresses or outstanding attempts without reading personal data.
 
@@ -80,11 +81,16 @@ select (select count(*) from mfa_private.backup_emails) as saved,
        (select count(*) from mfa_private.backup_email_attempts) as attempts;
 ```
 
-For an interrupted rollout with only the first migration applied, two zero counts mean there are no old keys to reconcile. Review and approve the remaining migration separately under the [database guard](backend-setup.md#installing-the-scope-guard-on-a-hosted-database) before resuming the release. If either count is positive or the history is inconsistent, stop for a project-specific migration review. Preserve existing recovery access and pending requests. The tables contain fingerprints, so a stored value alone cannot identify the original address for conversion.
+When only the second migration remains from this pair, rerun the Preview guard. Both check and apply verify that the first migration is the latest recorded version, both tables are empty and row security cannot hide records from the check. A failed or ambiguous check stops the release. If either count is positive or the history is inconsistent, stop for a project-specific review. Preserve existing recovery access and pending requests.
+
+For both a paired upgrade and a retry, review the SQL and the [transaction guard](../scripts/release/preview-migrations.cjs) under the [database guard](backend-setup.md#installing-the-scope-guard-on-a-hosted-database). The staged limits file includes an extra check under table locks inside its transaction. Its hash covers that check. The repository owner must approve the exact plan digest on the tested commit. A changed plan needs new approval. Use the release workflow so the guarded copy runs even if the first migration completed between planning and execution. A new record before the locks are taken stops the migration.
 
 A person with the first sign-in step can delay new setup emails on that same account by using the shared send allowance. Waiting for the rolling window to clear restores capacity once requests stop. A verified device can still confirm a valid pending setup code or remove the backup. The authenticator remains available.
 
 ### Recovery phone checks
+
+- [ ] **Inactive backup.** On a disposable account with a separate verified SFU inbox, change a linked identity after saving a custom backup. Confirm the app shows the inactive notice. Cancel removal once. Verify that neither the old SFU option nor the custom address receives a sign-in code. Confirm removal with the authenticator, wait for the cooldown and check the eligible SFU inbox again. The authenticator should still work.
+- [ ] **Stalled response.** If the app loses a response after a send, check that code entry and Cancel or Back work again after 15 seconds. If a verification response times out, check the current state before requesting another code.
 
 - [ ] **Interrupted delivery.** On a test account, interrupt the connection after requesting a setup or sign-in code. If Clu cannot confirm delivery and a code arrives, enter it after reconnecting. Check that you can verify without waiting for a second email.
 - [ ] **Interrupted sign-in.** If the connection drops while refreshing a verified sign-in, reconnect and tap **Retry sign-in**. The app should check the same session without sending another email or submitting the code again. Signing out or switching accounts must prevent that retry from opening the previous account.

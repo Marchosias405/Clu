@@ -162,7 +162,7 @@ test('release probes, preflight, missing secrets and malformed bearers make no o
     const response = await run(send, options);
     assert.equal(response.status, status);
     if (options.method === 'HEAD') {
-      assert.equal(response.headers.get('X-Clu-Backup-Email'), status === 204 ? '1' : null);
+      assert.equal(response.headers.get('X-Clu-Backup-Email'), status === 204 ? '2' : null);
     }
     assert.deepEqual(response.calls, []);
   }
@@ -359,6 +359,7 @@ test('settings status, verification and removal are bound to their own RPC actio
   for (const [request, expected] of [
     [settings, { status: 'empty', revision: 'none' }],
     [settings, { status: 'configured', revision: reference }],
+    [settings, { status: 'inactive', revision: reference }],
     [settings, { status: 'ineligible', revision: 'none' }],
     [confirmSetup, { status: 'configured' }], [remove, { status: 'removed' }],
     [confirmSignIn, { status: 'granted' }],
@@ -401,6 +402,9 @@ test('backup email refuses malformed recipients, forged fields, bad revisions an
 test('unexpected, stale, throttled and unapproved RPC responses fail closed', async () => {
   const missingRevision = await run(settings, { claims: trusted, result: { status: 'configured', revision: 'none' } });
   assert.equal(missingRevision.status, 503);
+  for (const result of [{ status: 'inactive', revision: 'none' }, { status: 'empty', revision: reference }]) {
+    assert.equal((await run(settings, { claims: trusted, result })).status, 503);
+  }
   for (const [request, status, expected] of [
     [setup, 'limited', 429], [setup, 'conflict', 409], [remove, 'conflict', 409], [confirmSetup, 'invalid', 400],
     [settings, 'configured', 503], [confirmSetup, 'granted', 503], [setup, 'configured', 503], [remove, 'sent', 503],

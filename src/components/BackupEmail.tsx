@@ -161,7 +161,7 @@ export function BackupEmailSettings({ accountId, onFocusChange, children }: Sett
   }
 
   async function remove() {
-    if (running.current || current?.status !== 'configured') return;
+    if (running.current || (current?.status !== 'configured' && current?.status !== 'inactive')) return;
     running.current = true;
     setBusy(true);
     try {
@@ -187,6 +187,7 @@ export function BackupEmailSettings({ accountId, onFocusChange, children }: Sett
   </View>;
 
   const configured = current?.status === 'configured';
+  const inactive = current?.status === 'inactive';
   return <>
     {current?.status !== 'ineligible' && <View style={[styles.notice, { backgroundColor: '#F8F5F4' }]}>
       <Text accessibilityRole="header" style={styles.subheading}>Backup email</Text>
@@ -195,12 +196,16 @@ export function BackupEmailSettings({ accountId, onFocusChange, children }: Sett
         <ModerationButton title="Check backup email again" onPress={reload} />
       </> : <Text style={styles.small}>Checking backup email…</Text> : <>
         {unconfirmed && <Text accessibilityLiveRegion="polite" style={styles.small}>We couldn’t confirm your change. Here’s your current backup status.</Text>}
-        <Text accessibilityLiveRegion="polite" style={styles.body}>{configured
-          ? 'Your backup email is verified. Only this address can receive backup sign-in codes.'
-          : 'Add a different email to receive sign-in codes if you lose your authenticator. Until then, eligible accounts can use a separate verified SFU email.'}</Text>
-        <Text style={styles.small}>At sign-in, choose <Text style={{ fontWeight: '700' }}>Use my backup email</Text> for up to eight hours of access. Security changes still require your authenticator.</Text>
-        <ModerationButton title={configured ? 'Change backup email' : 'Add backup email'} primary onPress={() => { setUnconfirmed(false); setEditing(true); }} />
-        {configured && <ModerationButton title="Remove backup email" onPress={() => { setUnconfirmed(false); setRemoving(true); }} />}
+        {inactive ? <Text accessibilityLiveRegion="polite" style={styles.body}>
+          Your saved backup email is inactive. It can’t receive Clu sign-in codes. Remove it to clear the old settings.
+        </Text> : <>
+          <Text accessibilityLiveRegion="polite" style={styles.body}>{configured
+            ? 'Your backup email is verified. Only this address can receive backup sign-in codes.'
+            : 'Add a different email to receive sign-in codes if you lose your authenticator. Until then, eligible accounts can use a separate verified SFU email.'}</Text>
+          <Text style={styles.small}>At sign-in, choose <Text style={{ fontWeight: '700' }}>Use my backup email</Text> for up to eight hours of access. Security changes still require your authenticator.</Text>
+          <ModerationButton title={configured ? 'Change backup email' : 'Add backup email'} primary onPress={() => { setUnconfirmed(false); setEditing(true); }} />
+        </>}
+        {(configured || inactive) && <ModerationButton title="Remove backup email" onPress={() => { setUnconfirmed(false); setRemoving(true); }} />}
       </>}
     </View>}
     {children}
