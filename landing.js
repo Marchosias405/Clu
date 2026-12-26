@@ -233,7 +233,7 @@
     try {
       const response = await fetch('https://ncinkovzwdwkxphkohzl.supabase.co/rest/v1/rpc/ios_launch_count', {
         method: 'GET', headers: { apikey: goal.dataset.public },
-        credentials: 'omit', cache: 'no-store', signal: controller.signal,
+        credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal,
       });
       if (!response.ok) throw new Error();
       const count = await response.json();
