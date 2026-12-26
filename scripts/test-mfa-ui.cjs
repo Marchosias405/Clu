@@ -95,6 +95,18 @@ function fixture(verified = false, platform = 'android') {
       functions: { invoke: async (name, options) => {
         assert.equal(name, 'mfa-recovery');
         assert.equal(options.headers.Authorization, 'Bearer ' + state.session.access_token);
+        if (state.stall === options.body.action) {
+          state.signal = options.signal;
+          if (state.partialBody) {
+            // Headers arrived, but the transport ignores abort mid-JSON.
+            const stream = new ReadableStream({ start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"status":'));
+              state.finishBody = () => controller.close();
+            } });
+            return new Response(stream).json();
+          }
+          return new Promise(() => {});
+        }
         if (options.body.action === 'backup-status') {
           assert.deepEqual(Object.keys(options.body), ['action']);
           return state.backupStatus ?? { data: { status: 'empty', revision: 'none' } };
@@ -112,8 +124,13 @@ function fixture(verified = false, platform = 'android') {
       module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
     } });
     const exports = {};
-    vm.runInNewContext(output.outputText, { exports, crypto, Error, TextEncoder,
-      setTimeout(fn, delay) { if (delay === 1200) fn(); else state.expire = fn; }, clearTimeout() {},
+    vm.runInNewContext(output.outputText, { exports, crypto, Error, TextEncoder, AbortController,
+      setTimeout(fn, delay) {
+        if (delay === 1200) return fn();
+        if (delay === 15000) { state.deadline = fn; return fn; }
+        state.expire = fn;
+      },
+      clearTimeout(timer) { if (timer === state.deadline) state.deadline = null; },
       require: id => mocks[id] ?? mocks[path.basename(id)] });
     return exports;
   }
@@ -309,6 +326,67 @@ test('a sign-in that already uses SFU mail offers separate recovery help', async
     await press('Other recovery options');
     assert.ok(find('Button', 'Get help from support'));
     assert.equal(state.recovery.length, 0);
+  }
+});
+
+test('stalled headers and bodies release every backup action and reconcile uncertain changes', async () => {
+  for (const partialBody of [false, true]) {
+    async function expire(screen) {
+      const { state, settle } = screen;
+      assert.equal(state.signal.aborted, false);
+      state.stall = null;
+      state.deadline();
+      await settle();
+      assert.equal(state.signal.aborted, true);
+      assert.equal(state.deadline, null);
+      state.finishBody?.();
+      await settle();
+    }
+    for (const setup of [true, false]) {
+      const screen = setup ? fixture(true) : loginFixture();
+      const { auth, state, settle, press, find, contains, shows } = screen;
+      state.partialBody = partialBody;
+      await settle();
+      await press(setup ? 'Add backup email' : 'Use my backup email');
+      find('Code', 'Backup email').onChangeText('backup@example.org');
+      await settle();
+      state.stall = setup ? 'send-backup-setup' : 'send-backup-email';
+      await press(setup ? 'Send verification code' : 'Send sign-in code');
+      const back = setup ? 'Cancel' : 'Back to sign-in';
+      assert.ok(find('Button', back).disabled);
+      await expire(screen);
+      assert.ok(!find('Button', back).disabled && contains('couldn’t confirm delivery'));
+      find('Code', 'Backup email code').onChangeText('abcd-ef01 2345');
+      await settle();
+      state.stall = setup ? 'verify-backup-setup' : 'verify-backup-email';
+      state.backupStatus = { data: { status: 'configured', revision } };
+      state.remaining = 27000;
+      auth.refreshSession = async () => {
+        state.session = { ...state.session, access_token: 'sfu' };
+        return auth.getSession();
+      };
+      await press(setup ? 'Verify backup email' : 'Verify code and sign in');
+      await expire(screen);
+      assert.ok(setup ? find('Button', 'Change backup email') : shows('Temporary email sign-in'));
+      assert.equal(state.recovery.length, 0, 'No extra send or verify call');
+    }
+
+    const screen = fixture(true);
+    const { state, settle, press, find } = screen;
+    state.partialBody = partialBody;
+    state.stall = 'backup-status';
+    await settle();
+    await expire(screen);
+    state.backupStatus = { data: { status: 'configured', revision } };
+    await press('Check backup email again');
+    await press('Remove backup email');
+    state.stall = 'remove-backup-email';
+    await press('Confirm email removal');
+    await expire(screen);
+    assert.ok(!find('Button', 'Confirm email removal'));
+    state.backupStatus = { data: { status: 'empty', revision: 'none' } };
+    await press('Check backup email again');
+    assert.ok(find('Button', 'Add backup email'));
   }
 });
 
@@ -633,6 +711,22 @@ test('replace and remove backup email only with the displayed revision, rechecki
   assert.deepEqual(state.recovery.at(-1), { action: 'remove-backup-email', revision: updated });
   assert.ok(find('Button', 'Add backup email') && find('Button', 'Remove authenticator'));
   assert.equal(state.enrollments + state.removals, 0);
+});
+
+test('an inactive backup can be removed without creating another one on Android and web', async () => {
+  for (const platform of ['android', 'web']) {
+    const { state, settle, press, find, contains } = fixture(true, platform);
+    state.backupStatus = { data: { status: 'inactive', revision } };
+    await settle();
+    assert.ok(contains('inactive') && !contains('Your backup email is verified'));
+    assert.ok(!find('Button', 'Change backup email') && !find('Button', 'Add backup email'));
+    await press('Remove backup email');
+    state.response = { data: { status: 'removed' } };
+    state.backupStatus = { data: { status: 'empty', revision: 'none' } };
+    await press('Confirm email removal');
+    assert.deepEqual(state.recovery, [{ action: 'remove-backup-email', revision }]);
+    assert.ok(find('Button', 'Add backup email') && find('Button', 'Remove authenticator'));
+  }
 });
 
 test('disabled or missing email recovery never hides existing authenticator removal', async () => {

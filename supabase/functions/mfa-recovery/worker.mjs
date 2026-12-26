@@ -119,7 +119,8 @@ async function settingsOutcome(input, result, send, mailKey, code) {
   if (status === 'conflict') return reply(409, { error: 'Your backup email settings changed. Refresh and try again.' });
   if (input.action === 'backup-status') {
     if (status === 'ineligible') return reply(200, { status, revision: 'none' });
-    if ((status === 'configured' && uuid(result.revision)) || (status === 'empty' && validRevision(result.revision))) {
+    if (((status === 'configured' || status === 'inactive') && uuid(result.revision)) ||
+        (status === 'empty' && result.revision === 'none')) {
       return reply(200, { status, revision: result.revision });
     }
     return unavailable();
@@ -158,7 +159,7 @@ export async function handleMfaRecoveryRequest(request, config, send) {
   const configured = config.backend && config.publicKey && config.serviceKey && config.mailKey;
   if (request.method === 'HEAD') return new Response(null, {
     status: configured ? 204 : 503,
-    headers: configured ? { ...headers, 'X-Clu-Backup-Email': '1' } : headers,
+    headers: configured ? { ...headers, 'X-Clu-Backup-Email': '2' } : headers,
   });
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (request.method !== 'POST') return reply(405, { error: 'Use POST.' });

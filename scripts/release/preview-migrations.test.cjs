@@ -41,7 +41,7 @@ test('backup email setup and the shared mail limits must roll out in order toget
   const first = '20261224070500_verified_backup_email.sql';
   const second = '20261224075501_unify_recovery_mail_limits.sql';
   for (const name of [first, second]) fs.writeFileSync(migration(name), 'SELECT 1;\n');
-  for (const names of [[first], [second], [second, first]]) {
+  for (const names of [[first], [second, first]]) {
     result.stderr = list(...names);
     const approval = snapshotPlan(project, root, names).digest;
     for (const mode of ['check', 'apply']) {
@@ -54,6 +54,61 @@ test('backup email setup and the shared mail limits must roll out in order toget
   result.stderr = notice;
   guard('apply');
   assert.ok(calls.every(args => !args.includes('--yes')));
+});
+
+test('only a verified, empty partial rollout can resume with fresh owner approval and a locked recheck', t => {
+  const { root, migration, result, guard, cli } = setup(t);
+  const first = '20261224070500_verified_backup_email.sql';
+  const second = '20261224075501_unify_recovery_mail_limits.sql';
+  const next = '20261224094539_protect_backup_mail_capacity.sql';
+  const names = [second, next];
+  result.stderr = list(...names);
+  for (const file of names) fs.copyFileSync(path.join(process.cwd(), 'supabase/migrations', file), migration(file));
+  assert.throws(() => guard('apply'), /Split backup email rollout/);
+  fs.writeFileSync(migration(first), 'SELECT 1;');
+  const original = fs.readFileSync(migration(second));
+  const fresh = snapshotPlan(project, root, names, true);
+  const old = snapshotPlan(project, root, [first, ...names]);
+  const unguarded = snapshotPlan(project, root, names);
+  const safe = { rows: [{ safe_to_resume: true }] };
+  let pushes = 0;
+  let inspections = 0;
+  function run(reply) {
+    return args => {
+      if (args[1] === 'query') {
+        inspections++;
+        assert.deepEqual(args.slice(0, -1), ['db', 'query', '--linked', '--workdir', root, '--output', 'json']);
+        assert.match(args.at(-1), /schema_migrations[\s\S]*verified_backup_email/);
+        assert.match(args.at(-1), /not exists \(select from mfa_private.backup_emails\)/);
+        assert.match(args.at(-1), /not exists \(select from mfa_private.backup_email_attempts\)/);
+        return { stdout: JSON.stringify(reply) };
+      }
+      if (!args.includes('--yes')) return cli(args);
+      pushes++;
+      const dest = path.join(args.at(-1), 'supabase/migrations');
+      assert.deepEqual(fs.readFileSync(path.join(dest, second)), fresh.files[0].sql);
+      assert.match(fresh.files[0].sql.toString(), /begin;[\s\S]*lock table[\s\S]*raise exception[\s\S]*create function/);
+      assert.deepEqual(fs.readFileSync(path.join(dest, next)), fs.readFileSync(migration(next)));
+      assert.match(fs.readFileSync(path.join(dest, first), 'utf8'), /RAISE EXCEPTION/);
+    };
+  }
+  for (const mode of ['check', 'apply']) {
+    for (const answer of [{}, { rows: [] }, { rows: [{ safe_to_resume: false }] },
+      { rows: [{ safe_to_resume: 'true' }] }, { rows: [...safe.rows, ...safe.rows] }]) {
+      assert.throws(() => guard(mode, fresh.digest, run(answer)), /Split backup email rollout/);
+    }
+    for (const digest of [undefined, old.digest, unguarded.digest]) {
+      assert.throws(() => guard(mode, digest, run(safe)), /approve-preview-migration/);
+    }
+  }
+  const before = inspections;
+  guard('check', fresh.digest, run(safe));
+  assert.equal(pushes, 0);
+  assert.throws(() => guard('apply', fresh.digest, run({ rows: [] })), /Split backup email rollout/);
+  guard('apply', fresh.digest, run(safe));
+  assert.equal(inspections, before + 3);
+  assert.equal(pushes, 1);
+  assert.deepEqual(fs.readFileSync(migration(second)), original);
 });
 
 test('reads the pinned remote dry-run contract and rejects ambiguous or unknown output', () => {

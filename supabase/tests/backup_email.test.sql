@@ -143,6 +143,19 @@ select is(pg_temp.act(1,201,'send-backup-setup','changed@example.test','b','none
   'A stale registration cannot replace the verified mailbox');
 select is(pg_temp.act(1,201,'remove-backup-email',null,null,'none')->>'status','conflict',
   'A stale screen cannot remove the verified mailbox');
+-- Compare identical guesses for a configured account, an SFU-only account
+-- and one without either destination. Keep the later quota fixtures intact.
+savepoint compare_guesses;
+select is(pg_temp.act(n,100+n,'send-backup-email','unknown@example.test','c'),
+  '{"status":"ignored"}'::jsonb,'First wrong address is silent for student '||n)
+  from unnest(array[1,2,5]) n;
+select is(pg_temp.act(n,100+n,'send-backup-email','unknown@example.test','c'),
+  '{"status":"limited"}'::jsonb,'Same retry cooldown for student '||n)
+  from unnest(array[1,2,5]) n;
+select is_empty('select from mfa_private.backup_email_attempts where purpose=''signin''
+  and (recipient is not null or binding is not null or proof is not null)',
+  'Wrong guesses reserve no recipient and cannot grant access');
+rollback to compare_guesses;
 select is(pg_temp.act(1,101,'send-backup-email','unknown@example.test','c')->>'status','ignored',
   'An arbitrary address is never mailed from a locked session');
 select is(pg_temp.act(1,101,'send-backup-email','first@example.test','c')->>'status','limited',
@@ -194,10 +207,23 @@ select is(pg_temp.act(1,201,'remove-backup-email',null,null,result->>'revision')
   'An earlier settings page cannot remove the replacement') from saved;
 update auth.identities set identity_data=jsonb_set(identity_data,'{email}','"changed@example.test"')
   where id=pg_temp.uid(690);
-select is(pg_temp.act(1,201,'backup-status')->>'status','empty',
-  'A newly linked login matching the backup invalidates its earlier enrollment');
+create temporary table inactive as select pg_temp.act(1,201,'backup-status') as result;
+select is(result - 'revision','{"status":"inactive"}'::jsonb,
+  'An identity change leaves a removable record without exposing its address') from inactive;
+select is(pg_temp.act(1,301,'backup-status')->>'status','denied','A locked session cannot inspect inactive settings');
+update mfa_private.backup_email_attempts set requested_at=now()-interval '61 minutes' where user_id=pg_temp.uid(1);
 select is(pg_temp.act(1,301,'send-backup-email','changed@example.test','d')->>'status','ignored',
   'The former backup is no longer a recovery destination');
+select is(pg_temp.act(1,301,'remove-backup-email',null,null,result->>'revision')->>'status','denied',
+  'A locked session cannot remove the inactive backup') from inactive;
+select is(pg_temp.act(1,201,'remove-backup-email',null,null,result->>'revision')->>'status','conflict',
+  'Removal still checks the exact revision after an identity change') from saved;
+select is(pg_temp.act(1,201,'remove-backup-email',null,null,result->>'revision')->>'status','removed',
+  'The verified owner can remove the inactive backup without enrolling a replacement') from inactive;
+select is_empty('select from mfa_private.backup_emails where user_id=pg_temp.uid(1)',
+  'No saved fingerprints or factors remain for the former enrollment');
+select is(pg_temp.act(1,201,'backup-status'),'{"status":"empty","revision":"none"}'::jsonb,
+  'The settings screen can now offer a fresh enrollment');
 select set_config('request.jwt.claim.sub','',true);
 select set_config('request.jwt.claims','{}',true);
 select set_config('clu.mfa_checked_user','',true);
@@ -279,7 +305,7 @@ select ok(exists(select from auth.users where id=pg_temp.uid(6))
   and not exists(select from mfa_private.backup_emails where user_id=pg_temp.uid(6))
   and not exists(select from mfa_private.backup_email_attempts where user_id=pg_temp.uid(6)),
   'Account deletion clears backup data even when the Auth row remains');
-select ok(exists(select from mfa_private.backup_emails where user_id=pg_temp.uid(1))
+select ok(exists(select from mfa_private.backup_emails where user_id=pg_temp.uid(8))
   and exists(select from mfa_private.backup_email_attempts where user_id=pg_temp.uid(5)),
   'Deletion leaves other accounts and mail reservations alone');
 

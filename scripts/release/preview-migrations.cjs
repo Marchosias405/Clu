@@ -13,6 +13,43 @@ const dryNotice = 'DRY RUN: migrations will *not* be pushed to the database.';
 const listHeading = 'Would push these migrations:';
 const stopSql = "DO $$ BEGIN RAISE EXCEPTION 'Unapproved migration became pending. Review a fresh Preview migration plan.'; END $$;\n";
 const sha256 = input => createHash('sha256').update(input).digest('hex');
+const setupFile = '20261224070500_verified_backup_email.sql';
+const limitsFile = '20261224075501_unify_recovery_mail_limits.sql';
+const splitError = 'Split backup email rollout. Check existing records before continuing. See docs/account-security.md#split-upgrades.';
+// The legacy setup writer used a different opaque recipient key. Only a
+// provably empty, interrupted rollout can resume without data reconciliation.
+const safeResume = `exists (select from supabase_migrations.schema_migrations
+    where version='20261224070500' and name='verified_backup_email')
+  and not exists (select from supabase_migrations.schema_migrations where version>'20261224070500')
+  and not row_security_active('mfa_private.backup_emails'::regclass)
+  and not row_security_active('mfa_private.backup_email_attempts'::regclass)
+  and not exists (select from mfa_private.backup_emails)
+  and not exists (select from mfa_private.backup_email_attempts)`;
+
+function verifyResume(cli, workdir) {
+  const result = cli(['db', 'query', '--linked', '--workdir', workdir, '--output', 'json',
+    'select (' + safeResume + ') as safe_to_resume']);
+  const { rows } = JSON.parse(result.stdout);
+  assert.ok(Array.isArray(rows) && rows.length === 1 && rows[0]?.safe_to_resume === true, splitError);
+}
+
+// Include the transaction-time recheck in the exact bytes the owner approves.
+// Lock out concurrent writers before inspecting the tables again.
+function guardResume(sql) {
+  const header = /^--[^\n]*\n--[^\n]*\nbegin;\r?\nset local lock_timeout = '5s';\r?\nset local statement_timeout = '60s';\r?\n/;
+  const match = header.exec(sql.toString('utf8'));
+  assert.ok(match, splitError);
+  const offset = Buffer.byteLength(match[0]);
+  return Buffer.concat([sql.subarray(0, offset), Buffer.from(`
+lock table mfa_private.backup_emails, mfa_private.backup_email_attempts in share mode;
+do $resume$
+begin
+  if not (${safeResume}) then
+    raise exception 'Unsafe backup email rollout. Review migration history and records.';
+  end if;
+end $resume$;
+`), sql.subarray(offset)]);
+}
 
 function parsePlan(stdout, stderr) {
   const status = stripVTControlCharacters(stdout).trim();
@@ -35,13 +72,14 @@ function parsePlan(stdout, stderr) {
   return names;
 }
 
-function snapshotPlan(projectRef, workdir, names) {
+function snapshotPlan(projectRef, workdir, names, resume = false) {
   const config = fs.readFileSync(path.join(workdir, 'supabase', 'config.toml'));
   const configHash = sha256(config);
   const files = names.map(name => {
     const file = path.join(workdir, 'supabase', 'migrations', name);
     assert.ok(fs.lstatSync(file).isFile(), 'Expected a regular migration file: ' + name);
-    const sql = fs.readFileSync(file);
+    const original = fs.readFileSync(file);
+    const sql = resume && name === limitsFile ? guardResume(original) : original;
     return { name, sql, hash: sha256(sql) };
   });
   const manifest = ['clu-preview-migrations-v1', projectRef, configHash, files.map(({ name, hash }) => [name, hash])];
@@ -103,13 +141,18 @@ function guardMigrations(mode, workdir, isApproved, cli, report) {
   // writer on its own, or assume an interrupted rollout has no old keys.
   const setup = names.findIndex(name => name.startsWith('20261224070500_'));
   const limits = names.findIndex(name => name.startsWith('20261224075501_'));
-  assert.ok((setup === -1 && limits === -1) || (setup >= 0 && limits > setup),
-    'Split backup email rollout. Check existing records before continuing. See docs/account-security.md#split-upgrades.');
+  assert.ok(setup < 0 || (names[setup] === setupFile && names[limits] === limitsFile && limits > setup), splitError);
+  const resume = setup < 0 && limits >= 0;
+  if (resume) {
+    assert.ok(names[limits] === limitsFile && fs.existsSync(path.join(db, 'migrations', setupFile)), splitError);
+    verifyResume(cli, workdir);
+    report('Resuming an empty backup email rollout. The limits file hash includes the transaction guard in guardResume.');
+  }
   if (!names.length) {
     report('No pending migrations for Preview ' + linked + '.');
     return;
   }
-  const { config, configHash, files, digest } = snapshotPlan(linked, workdir, names);
+  const { config, configHash, files, digest } = snapshotPlan(linked, workdir, names, resume);
   report(['Preview migration plan for ' + linked, 'supabase/config.toml  ' + configHash, ...files.map(file => file.name + '  ' + file.hash), 'Plan SHA-256: ' + digest].join('\n'));
   const requireApproval = () => assert.ok(isApproved(digest) === true,
     'After reviewing the SQL, the repository owner must comment on the tested commit: approve-preview-migration ' + digest);

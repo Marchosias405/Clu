@@ -143,7 +143,7 @@ type BackupAction =
   | { action: 'send-backup-email'; email: string }
   | { action: 'verify-backup-email'; email: string; code: string };
 
-export type BackupStatus = { status: 'configured' | 'empty' | 'ineligible'; revision: string };
+export type BackupStatus = { status: 'configured' | 'inactive' | 'empty' | 'ineligible'; revision: string };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // Only a definite rejection leaves an email setup proof safe to retry.
@@ -218,14 +218,23 @@ async function requestBackup(client: SupabaseClient, accountId: string, body: Ba
     const sending = body.action === 'send-backup-setup' || body.action === 'send-backup-email';
     const deliverySession = sending ? sessionIdFor(token, accountId) : undefined;
     if (deliverySession === null) throw new SetupError('Your sign-in changed. Reopen Clu.');
+    // Race the entire invocation, including JSON parsing. Some native fetch
+    // implementations don't settle after aborting a partially received body.
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<null>(resolve => {
+      timer = setTimeout(() => { resolve(null); controller.abort(); }, 15000);
+    });
     let response;
     try {
-      response = await client.functions.invoke('mfa-recovery', {
-        body, headers: { Authorization: 'Bearer ' + token },
-      });
+      response = await Promise.race([deadline, client.functions.invoke('mfa-recovery', {
+        body, headers: { Authorization: 'Bearer ' + token }, signal: controller.signal,
+      })]);
     } catch {
       // A transport or response parsing error leaves the outcome unknown.
       response = null;
+    } finally {
+      clearTimeout(timer);
     }
     switch (response?.error?.context?.status) {
       case 400: throw new BackupCodeRejected('Check the address and newest code. It may have expired.');
@@ -256,8 +265,9 @@ async function requestBackup(client: SupabaseClient, accountId: string, body: Ba
 export async function getBackupStatus(client: SupabaseClient, accountId: string): Promise<BackupStatus> {
   const result = await requestBackup(client, accountId, { action: 'backup-status' });
   if (result?.status === 'ineligible') return { status: 'ineligible', revision: 'none' };
-  if ((result?.status === 'configured' || result?.status === 'empty') && typeof result.revision === 'string' &&
-      (uuid.test(result.revision) || (result.status === 'empty' && result.revision === 'none'))) {
+  if (result?.status === 'empty' && result.revision === 'none') return { status: 'empty', revision: 'none' };
+  if ((result?.status === 'configured' || result?.status === 'inactive') &&
+      typeof result.revision === 'string' && uuid.test(result.revision)) {
     return { status: result.status, revision: result.revision };
   }
   throw new SetupError(recoveryUnavailable);

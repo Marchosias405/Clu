@@ -140,6 +140,7 @@ test('the Preview bundle includes every required pilot and backup email migratio
     '20261207072715', '20261210093000', '20261210094651', '20261211025931',
     '20261214052151', '20261214052152',
     '20261223064000', '20261223074500', '20261223081000', '20261224070500', '20261224075501', '20261224094539',
+    '20261226071604',
   ]) {
     assert.equal(versions.filter(v => v === version).length, 1, 'Missing or duplicate Preview migration ' + version);
   }
@@ -375,7 +376,7 @@ test('Android and web promotion both check the hosted Preview gates', async () =
     if (url.endsWith('/functions/v1/mfa-recovery')) {
       assert.equal(options.method, 'HEAD');
       assert.equal(options.body, undefined);
-      if (bad === 'old-worker') return new Response(null, { status: 204 });
+      if (bad === 'old-worker') return new Response(null, { status: 204, headers: { 'X-Clu-Backup-Email': '1' } });
       if (bad === 'missing-worker') return new Response(null, { status: 404 });
       return handleMfaRecoveryRequest(new Request(url, options), {
         backend: env.EXPO_PUBLIC_SUPABASE_URL, publicKey: 'public', serviceKey: 'private',
@@ -417,7 +418,7 @@ test('promotion rejects an SFU receipt that turns 24 hours old during the hosted
     if (options.method === 'HEAD') {
       if (url.endsWith('/mfa-recovery')) {
         now += 1;
-        return new Response(null, { status: 204, headers: { 'X-Clu-Backup-Email': '1' } });
+        return new Response(null, { status: 204, headers: { 'X-Clu-Backup-Email': '2' } });
       }
       return new Response(null, { status: 204 });
     }
