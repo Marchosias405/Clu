@@ -1,19 +1,5 @@
 module.exports = function (api) {
   api.cache(true);
-  return {
-    presets: ['babel-preset-expo'],
-    plugins: [
-      [
-        'module-resolver',
-        {
-          root: ['./src'],
-          extensions: ['.ios.js', '.android.js', '.js', '.jsx', '.ts', '.tsx', '.json', '.svg'],
-          alias: {
-            '@': './src',
-            'src': './src',
-          },
-        },
-      ],
-    ],
-  };
+  // Expo resolves @/* and src/* from tsconfig.json on all platforms.
+  return { presets: ['babel-preset-expo'] };
 };
