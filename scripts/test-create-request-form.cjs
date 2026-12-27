@@ -207,8 +207,9 @@ const categories = {
 };
 
 function relativeDay(offset) {
-  const date = new Date();
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset, 12);
+  const date = campusTime.campusPickerDay(Date.now());
+  date.setDate(date.getDate() + offset);
+  return date;
 }
 
 function fillCommon(form) {
