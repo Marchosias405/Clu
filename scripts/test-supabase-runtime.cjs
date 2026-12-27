@@ -250,7 +250,7 @@ async function syntheticSignIn(client) {
       Date: class extends Date { static now() { return Date.now() + 86400000; } },
       fetch: async (url, options) => {
         calls.push({ url, options });
-        if (url.startsWith(origin)) throw Error('Web clock down');
+        if (url === origin + '/?clu-clock=1') throw Error('Web clock down');
         return new Response(null, { headers: tick ? { Date: new Date().toUTCString() } : {} });
       },
     });
