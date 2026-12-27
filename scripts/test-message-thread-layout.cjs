@@ -110,7 +110,7 @@ function harness(initialMessages = [message(1)], options = {}) {
     getSnapshot: () => state,
     setActive() {},
     setDraft(value) { mutations.push('setDraft'); state = { ...state, draft: value }; subscribers.forEach(listener => listener()); },
-    observe() {},
+    observe(sequence) { mutations.push(['observe', sequence]); },
     refresh() {},
     loadOlder() {},
     send() { mutations.push('send'); },
@@ -384,6 +384,21 @@ test('initial history layout does not issue a spurious scroll', () => {
   app.initialLayout();
   assert.deepEqual(app.scrolls, []);
   assert.equal(app.offset(), 0);
+});
+
+test('only the newest visible incoming sequence is observed, regardless of row order', () => {
+  const app = harness();
+  const changed = app.flatList().props.onViewableItemsChanged;
+  changed({ viewableItems: [
+    { item: message(9), isViewable: true },
+    { item: message(12, A), isViewable: true },
+    { item: message(11), isViewable: false },
+    { item: message(10), isViewable: true },
+    { item: message(8), isViewable: true },
+  ] });
+  changed({ viewableItems: [] });
+  app.patchState({ messages: [] });
+  assert.deepEqual(app.mutations, [['observe', '10']]);
 });
 
 test('outgoing bubbles distinguish sent time, dated reads and undated legacy reads', () => {

@@ -59,6 +59,10 @@ function mount(script, mocks, draw, timers = {}) {
   const element = (type, props) => renderedComponents.has(type) ? type(props) : ({ type, props });
   const modules = { '@/context/AccountDeletionProvider': { DeleteAccountButton: 'DeleteAccountButton', AccountDeletionProvider: 'AccountDeletionProvider' }, ...mocks, react, 'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' } };
   function requireModule(name) {
+    if (name === '@/hooks/useProfileAvatar' && !(name in modules)) {
+      modules[name] = {};
+      compile('hooks/useProfileAvatar.ts').runInNewContext({ exports: modules[name], require: requireModule });
+    }
     if (name.endsWith('/ProfileActionRow') && !(name in modules)) {
       const row = {};
       compile('components/ProfileActionRow.tsx').runInNewContext({ exports: row, require: requireModule });
@@ -574,6 +578,35 @@ test('Profile shows the student name, visibility, own interests and rating, and 
     settings.props.onPress();
     assert.deepEqual(app.navigation, ['/profile/settings']);
   }
+});
+
+test('a late photo response cannot replace a newer photo or restore a removed one', async () => {
+  const profile = { ...alice, avatarPath: 'a/first' };
+  const first = deferred(), last = deferred();
+  const calls = [];
+  const app = ownTab(profile, { user: { id: alice.id } }, async path => {
+    calls.push(path);
+    if (path === 'a/first') return first.promise;
+    if (path === 'a/last') return last.promise;
+    return 'second-url';
+  });
+  const image = () => nodes(app.render()).find(n => n.type === 'Image')?.props.source.uri;
+  assert.equal(image(), undefined);
+  profile.avatarPath = 'a/second';
+  assert.equal(image(), undefined);
+  await tick();
+  assert.equal(image(), 'second-url');
+  first.resolve('first-url');
+  await tick();
+  assert.equal(image(), 'second-url');
+  profile.avatarPath = 'a/last';
+  assert.equal(image(), undefined);
+  profile.avatarPath = null;
+  assert.equal(image(), undefined);
+  last.resolve('last-url');
+  await tick();
+  assert.equal(image(), undefined);
+  assert.deepEqual(calls, ['a/first', 'a/second', 'a/last']);
 });
 
 test('a failed avatar request falls back from the spinner to the student’s initials', async () => {

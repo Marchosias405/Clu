@@ -88,9 +88,13 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
   const [newMessages, setNewMessages] = useState(false);
   const viewabilityConfig = useRef({ viewAreaCoveragePercentThreshold: 60, minimumViewTime: 500 }).current;
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken<ConversationMessage>[] }) => {
-    const sequences = viewableItems.filter(item => item.isViewable && item.item.sender_id !== userId).map(item => item.item.sequence);
-    visibleSequence.current = sequences.sort((a, b) => compareSequences(b, a))[0] ?? null;
-    if (visibleSequence.current) void model.observe(visibleSequence.current);
+    let newest: string | null = null;
+    for (const { item, isViewable } of viewableItems) {
+      if (!isViewable || item.sender_id === userId) continue;
+      if (!newest || compareSequences(item.sequence, newest) > 0) newest = item.sequence;
+    }
+    visibleSequence.current = newest;
+    if (newest) void model.observe(newest);
   }).current;
 
   const updateActivity = useCallback(() => {
@@ -122,6 +126,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
     previousNewest.current = newest?.id;
   }, [state.messages, userId]);
 
+  const time = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const presentation = state.summary ? getConversationThreadPresentation(state.summary) : null;
   const name = presentation?.title ?? 'Conversation';
   const initials = name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
@@ -245,13 +250,9 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
               <View style={[styles.bubble, mine ? styles.bubbleMe : styles.bubbleThem]}>
                 <Text selectable style={[styles.messageText, mine && styles.textMe]}>{item.body}</Text>
               </View>
-              <Text style={[styles.timeLabel, mine && styles.timeRight]}>{mine ? 'Sent ' : ''}{new Date(item.created_at).toLocaleString([], {
-                month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-              })}</Text>
+              <Text style={[styles.timeLabel, mine && styles.timeRight]}>{mine ? 'Sent ' : ''}{time.format(new Date(item.created_at))}</Text>
               {receipt?.is_read && <Text style={[styles.timeLabel, styles.timeRight]}>
-                Read{receipt.read_at ? ` ${new Date(receipt.read_at).toLocaleString([], {
-                  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-                })}` : ''}
+                Read{receipt.read_at ? ` ${time.format(new Date(receipt.read_at))}` : ''}
               </Text>}
               {canReportMessage(item, state.summary, userId, conversationId) && <Pressable
                 accessibilityRole="button" accessibilityLabel="Report message" testID={`report-message-${item.id}`}

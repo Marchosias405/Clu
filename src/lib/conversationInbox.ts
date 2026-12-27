@@ -48,31 +48,29 @@ export function createConversationInbox(
     try {
       let page = await fetchPage(before);
       if (!active || ticket !== epoch) return;
-      let fresh = page.items;
+      const unique = new Map<string, ConversationSummary>();
+      if (append) previous.items.forEach(item => unique.set(item.id, item));
+      page.items.forEach(item => unique.set(item.id, item));
       const priorHead = preserveHistory && previous.items.length ? cursorFor(previous.items[0]) : null;
       // A burst can push every cached conversation beyond page one. Fill that
       // gap before retaining the old pagination cursor, or those rows are skipped.
       while (priorHead && page.hasMore && page.nextCursor && compareCursors(page.nextCursor, priorHead) < 0) {
         page = await fetchPage(page.nextCursor);
         if (!active || ticket !== epoch) return;
-        fresh = [...fresh, ...page.items];
+        page.items.forEach(item => unique.set(item.id, item));
       }
-      let items: ConversationSummary[];
+      const items = [...unique.values()];
       let cursor = page.nextCursor;
       if (priorHead && page.hasMore && cursor) {
-        fresh = [...new Map(fresh.map(item => [item.id, item])).values()];
-        const freshIds = new Set(fresh.map(item => item.id));
         // Only retain rows older than the fetched range. An absent row inside
         // that range is authoritatively gone; an exhausted page covers all rows.
-        const older = previous.items.filter(item => !freshIds.has(item.id) && compareCursors(cursorFor(item), cursor!) > 0);
-        items = [...fresh, ...older].sort((a, b) => compareCursors(cursorFor(a), cursorFor(b)));
+        for (const item of previous.items) {
+          if (!unique.has(item.id) && compareCursors(cursorFor(item), cursor) > 0) items.push(item);
+        }
+        items.sort((a, b) => compareCursors(cursorFor(a), cursorFor(b)));
         // Keep the deepest confirmed boundary, including a previously exhausted
         // inbox. The catch-up may itself have reached farther than the old page.
         if (!previous.cursor || compareCursors(previous.cursor, cursor) > 0) cursor = previous.cursor;
-      } else {
-        const unique = new Map((append ? previous.items : []).map(item => [item.id, item]));
-        fresh.forEach(item => unique.set(item.id, item));
-        items = [...unique.values()];
       }
       update({ items, loaded: true, cursor });
     } catch {

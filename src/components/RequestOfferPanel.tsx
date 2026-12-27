@@ -67,14 +67,9 @@ export default function RequestOfferPanel({ request, owner, rows, ready, hasMore
   const taking = isTakingOffers(request);
   const round = request.offerRound ?? 1;
   const selectedCount = request.selectedHelperCount ?? (request.status === 'accepted' ? 1 : 0);
-  const atCapacity = request.peopleNeeded != null && selectedCount >= request.peopleNeeded;
   const progress = request.peopleNeeded == null ? null : `${selectedCount} of ${request.peopleNeeded} selected`;
-  const current = rows.filter(o => o.request_id === request.id && o.offer_round === round && o.request_points === request.points);
-  const selected = current.filter(o => o.status === 'accepted');
-  const pending = current.filter(o => o.status === 'pending');
   const price = request.points;
   const version = `${round}:${request.status}:${request.teamRevision}:${revision}`;
-  const teamEnabled = request.teamRevision !== undefined && (request.status === 'open' || request.teamRevision != null);
   const running = request.status === 'accepted' && request.teamRevision != null;
 
   if (!owner) {
@@ -119,8 +114,16 @@ export default function RequestOfferPanel({ request, owner, rows, ready, hasMore
     </>;
   }
 
+  const atCapacity = request.peopleNeeded != null && selectedCount >= request.peopleNeeded;
+  const teamEnabled = request.teamRevision !== undefined && (request.status === 'open' || request.teamRevision != null);
+  const selected: RequestOffer[] = [], pending: RequestOffer[] = [];
+  for (const offer of rows) {
+    if (offer.request_id !== request.id || offer.offer_round !== round || offer.request_points !== price) continue;
+    if (offer.status === 'accepted') selected.push(offer);
+    else if (offer.status === 'pending') pending.push(offer);
+  }
   const matches = selected.length === selectedCount;
-  const chosen = [...selected, ...pending].find(o => o.id === choice);
+  const chosen = choice === null ? undefined : selected.find(o => o.id === choice) ?? pending.find(o => o.id === choice);
   const confirmReplace = (incoming: RequestOffer, outgoing: RequestOffer) => {
     close();
     confirm(`Replace ${fullName(outgoing)}?`, `${fullName(incoming)} takes their place. The same ${price} points stay reserved. ${fullName(outgoing)} returns to the offer list.`,

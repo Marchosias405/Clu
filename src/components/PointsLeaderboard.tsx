@@ -18,7 +18,7 @@ import { TabRaccoon } from './TabRaccoon';
 
 const red = '#9B1C31', ink = '#2B2525', muted = '#635C5C', edge = '#ECE3E3', blush = '#FBECEC';
 const anonymous = 'Anonymous User';
-const format = (points: number) => points.toLocaleString('en-CA');
+const format = new Intl.NumberFormat('en-CA').format;
 
 function Portrait({ name, url, size }: { name: string | null; url?: string; size: number }) {
   const [failed, setFailed] = useState<string>();
@@ -33,22 +33,22 @@ function Portrait({ name, url, size }: { name: string | null; url?: string; size
   );
 }
 
-function Standing({ entry, url, width, busy, open }: {
-  entry: LeaderboardEntry; url?: string; width: number; busy: boolean; open: (id: string) => void;
+function Standing({ entry, url, width, fontScale, busy, open }: {
+  entry: LeaderboardEntry; url?: string; width: number; fontScale: number; busy: boolean; open: (id: string) => void;
 }) {
   const { rank, profile_id: id, display_name: name, major, points, is_sfu_verified: verified } = entry;
   const winner = rank === 1;
-  const { fontScale } = useWindowDimensions();
   const narrow = width / fontScale < (winner ? 335 : 163);
   const label = name || anonymous;
   const program = major || 'Major not listed';
-  const text = 'Rank ' + rank + ', ' + label + (verified ? ', SFU verified' : '') + ', ' + program + ', ' + format(points) + ' points';
+  const total = format(points);
+  const text = 'Rank ' + rank + ', ' + label + (verified ? ', SFU verified' : '') + ', ' + program + ', ' + total + ' points';
   const content = <>
     {!winner && <View style={[s.tag, rank === 2 && s.silver, rank === 3 && s.bronze]}>
       <Text style={s.number}>#{rank}</Text>
     </View>}
     {!winner && id && <View style={s.arrow}><Ionicons name="chevron-forward" color={muted} size={16} /></View>}
-    <Portrait name={id ? name : null} url={url} size={winner ? (narrow ? 46 : 65) : (narrow ? 46 : 56)} />
+    <Portrait name={id ? name : null} url={url} size={narrow ? 46 : winner ? 65 : 56} />
     <View style={[s.identity, winner && s.winnerIdentity]}>
       {winner && <Text style={s.first}>1ST PLACE</Text>}
       <View style={s.nameRow}>
@@ -58,7 +58,7 @@ function Standing({ entry, url, width, busy, open }: {
       <Text style={[s.major, winner && s.left]}>{program}</Text>
       <View style={s.points}>
         <View style={s.coin}><Ionicons name="sparkles" color="#8C4D08" size={11} /></View>
-        <Text style={[s.total, winner && s.winnerTotal]}>{format(points)} <Text style={s.units}>pts</Text></Text>
+        <Text style={[s.total, winner && s.winnerTotal]}>{total} <Text style={s.units}>pts</Text></Text>
       </View>
     </View>
     {winner && <View style={s.mascot}><LeaderboardRaccoon size={narrow ? 80 : Math.min(125, width * 0.31)} /></View>}
@@ -232,7 +232,7 @@ export function PointsLeaderboard({ userId, onBack }: { userId: string; onBack: 
         {rows.map(row => (
           <View key={row[0].rank} style={s.gridRow}
             onLayout={e => rowPositions.current.set(row[0].rank, e.nativeEvent.layout.y)}>
-            {row.map(item => <Standing key={item.rank} entry={item} busy={busy}
+            {row.map(item => <Standing key={item.rank} entry={item} busy={busy} fontScale={fontScale}
               url={item.avatar_path ? photos.get(item.avatar_path) : undefined}
               width={(innerWidth - (row.length - 1) * 12) / row.length}
               open={profileId => { void run({ kind: 'open', profileId }); }} />)}

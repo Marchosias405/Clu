@@ -105,8 +105,10 @@ async function test(name, run) { await run(); count++; console.log('PASS ' + nam
       assert.equal(actor, A); assert.equal(chat, C); assert.deepEqual(plain(ids), [own.id]); calls++;
       return [{ message_id: own.id, is_read: read, read_at: read ? TIME : null }];
     };
-    const model = f.create(); await ready(model); model.setDraft('Keep this draft');
+    const model = f.create(), empty = model.getSnapshot().readReceipts;
+    await ready(model); model.setDraft('Keep this draft');
     assert.deepEqual(plain(model.getSnapshot().readReceipts), {});
+    assert.equal(model.getSnapshot().readReceipts, empty, 'an unread batch keeps the same list extraData');
     read = true; model.invalidate(); await until(() => !!model.getSnapshot().readReceipts[own.id]);
     assert.equal(model.getSnapshot().readReceipts[own.id].read_at, TIME);
     assert.equal(model.getSnapshot().draft, 'Keep this draft');
@@ -195,6 +197,20 @@ async function test(name, run) { await run(); count++; console.log('PASS ' + nam
     pending.resolve(JSON.stringify({ version: 1, draft: 'Recovered draft', pending: null }));
     await until(() => model.getSnapshot().restored && !model.getSnapshot().loading);
     assert.equal(model.getSnapshot().draft, 'Recovered draft'); model.setActive(false);
+  });
+
+  await test('a draft edit publishes once, and storage failures and recovery still surface', async () => {
+    const f = fixture(), model = f.create(); await ready(model);
+    let updates = 0;
+    model.subscribe(() => ++updates);
+    model.setDraft('Hello'); await tick();
+    assert.equal(updates, 1);
+    assert.equal(JSON.parse([...f.data.values()][0]).draft, 'Hello');
+    f.state.failStorage = true; model.setDraft('Hello!'); await tick();
+    assert.ok(model.getSnapshot().storageError);
+    f.state.failStorage = false; model.setDraft('Hello!!'); await tick();
+    assert.equal(model.getSnapshot().storageError, '');
+    model.setActive(false);
   });
 
   await test('draft writes survive immediate navigation and remain scoped to backend, account and conversation', async () => {

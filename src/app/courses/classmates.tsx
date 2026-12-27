@@ -3,7 +3,6 @@ import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, {
   useCallback,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -183,36 +182,18 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
           );
         if (!isCurrent()) return;
 
-        const displayClassmates =
-          await Promise.all(
-            result.map(async (classmate) => {
-              if (!showProfiles || !classmate.canViewProfile || !classmate.avatarPath) {
-                return {
-                  ...classmate,
-                  avatarSignedUrl: null,
-                };
-              }
-
-              try {
-                const signedUrl =
-                  await getProfileAvatarSignedUrl(
-                    classmate.avatarPath
-                  );
-
-                return {
-                  ...classmate,
-                  avatarSignedUrl: signedUrl,
-                };
-              } catch {
-                return {
-                  ...classmate,
-                  avatarSignedUrl: null,
-                };
-              }
-            })
-          );
-
-        if (isCurrent()) setClassmates(displayClassmates);
+        const displayClassmates = await Promise.all(result.map(async classmate => {
+          const avatarSignedUrl = showProfiles && classmate.canViewProfile && classmate.avatarPath
+            ? await getProfileAvatarSignedUrl(classmate.avatarPath).catch(() => null)
+            : null;
+          return { ...classmate, avatarSignedUrl };
+        }));
+        if (!isCurrent()) return;
+        displayClassmates.sort((a, b) =>
+          b.sharedInterestCount - a.sharedInterestCount ||
+          (showProfiles && a.canViewProfile && b.canViewProfile ? a.displayName.localeCompare(b.displayName) : 0)
+        );
+        setClassmates(displayClassmates);
       } catch (error) {
         if (!isCurrent()) return;
 
@@ -264,15 +245,6 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
       clearRoster();
     };
   }, [loadClassmates]));
-
-  const visibleClassmates = useMemo(() => {
-    return [...classmates].sort(
-      (a, b) =>
-        b.sharedInterestCount -
-          a.sharedInterestCount ||
-        (showProfiles && a.canViewProfile && b.canViewProfile ? a.displayName.localeCompare(b.displayName) : 0)
-    );
-  }, [classmates, showProfiles]);
 
   const openStudent = (
     profileId: string
@@ -341,7 +313,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
           <View />
         </ScreenHeader>
 
-        {isLoading && visibleClassmates.length === 0 && !loadError ? (
+        {isLoading && classmates.length === 0 && !loadError ? (
           <ScrollView nativeID="clu-course-scroll-people" contentContainerStyle={styles.scrollContent}>
             <LoadingSkeleton variant="people" label="Loading classmates…" />
           </ScrollView>
@@ -396,7 +368,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
             </Text>
 
             <Text style={[styles.subtitle, { marginBottom: 16 }]}>Sorted by shared interests</Text>
-            {verificationStatus !== "loading" && (!showProfiles || visibleClassmates.some(item => !item.canViewProfile)) && (
+            {verificationStatus !== "loading" && (!showProfiles || classmates.some(item => !item.canViewProfile)) && (
               <View style={styles.privacyNote}>
                 <Text style={styles.privacyText}>{duringBreak
                   ? "During the break, you can message classmates here only if you’re SFU verified and you both share your profiles."
@@ -410,7 +382,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
             )}
             {isLoading && <LoadingNotice label="Refreshing classmates…" />}
 
-            {visibleClassmates.length === 0 ? (
+            {classmates.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <Ionicons
                   name="people-outline"
@@ -428,7 +400,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
               </View>
             ) : (
               <View nativeID="clu-classmate-cards" style={styles.studentsList}>
-                {visibleClassmates.map(
+                {classmates.map(
                   (item) => {
                     const identified = showProfiles && item.canViewProfile;
                     const showMessage = verificationStatus === "verified" && canContact(item) && item.profileId.toLowerCase() !== viewerId?.toLowerCase();

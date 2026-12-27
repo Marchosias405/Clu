@@ -6,11 +6,11 @@ import { useAuth } from "@/context/AuthContext";
 import { useProfile } from "@/context/ProfileContext";
 import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { SfuVerificationBadge } from "@/components/SfuVerificationBadge";
-import { getProfileAvatarSignedUrl } from "@/lib/avatars";
+import { useProfileAvatar } from "@/hooks/useProfileAvatar";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -43,10 +43,7 @@ export default function ProfileScreen() {
   const { signOut, user } = useAuth();
   const { profile } = useProfile();
   const { status: sfuStatus } = useSfuVerification();
-  const [avatarSignedUrl, setAvatarSignedUrl] = useState<string | null>(null);
-  const [isLoadingAvatar, setIsLoadingAvatar] = useState(
-    Boolean(profile?.avatarPath)
-  );
+  const { avatarSignedUrl, isLoadingAvatar } = useProfileAvatar(profile?.avatarPath);
 
   const displayName = profile?.displayName ?? "Student";
   const major = profile?.major ?? "Major not added";
@@ -57,47 +54,6 @@ export default function ProfileScreen() {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join("");
-
-  useEffect(() => {
-    let isActive = true;
-
-    const loadAvatar = async () => {
-      if (!profile?.avatarPath) {
-        if (isActive) {
-          setAvatarSignedUrl(null);
-          setIsLoadingAvatar(false);
-        }
-
-        return;
-      }
-
-      setIsLoadingAvatar(true);
-
-      try {
-        const signedUrl = await getProfileAvatarSignedUrl(
-          profile.avatarPath
-        );
-
-        if (isActive) {
-          setAvatarSignedUrl(signedUrl);
-        }
-      } catch {
-        if (isActive) {
-          setAvatarSignedUrl(null);
-        }
-      } finally {
-        if (isActive) {
-          setIsLoadingAvatar(false);
-        }
-      }
-    };
-
-    void loadAvatar();
-
-    return () => {
-      isActive = false;
-    };
-  }, [profile?.avatarPath]);
 
   const signingOut = useRef(false);
   const [isSigningOut, setIsSigningOut] = useState(false);

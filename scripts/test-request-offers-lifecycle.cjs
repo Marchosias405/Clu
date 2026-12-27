@@ -7,10 +7,15 @@ const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const ts = require(path.join(root, 'node_modules/typescript'));
-const source = fs.readFileSync(path.join(root, 'src/components/RequestOffers.tsx'), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: {
+const compile = file => ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), { fileName: file, compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true,
 } }).outputText;
+const compiled = compile('src/components/RequestOffers.tsx');
+const requests = {};
+vm.runInNewContext(compile('src/lib/requests.ts'), { exports: requests, require(name) {
+  assert.ok(['./supabase', './serverClock', './profiles', './points', './offers'].includes(name), name);
+  return {};
+} });
 
 function deferred() {
   let resolve, reject;
@@ -62,8 +67,8 @@ function harness() {
     async loadOfferPage(expectedUser, requestId, offset) {
       calls.push({ kind: 'read', userId: expectedUser, requestId, offset });
       if (readOffline) throw Error('Network request failed');
-      const items = rows.get(expectedUser).map(row => ({ ...row }));
-      return { items, hasMore: false, nextOffset: items.length };
+      const items = rows.get(expectedUser).slice(offset, offset + 20).map(row => ({ ...row }));
+      return { items, hasMore: items.length === 20, nextOffset: offset + items.length };
     },
     decideOffer(expectedUser, offerId, action, round, points) {
       const pending = deferred();
@@ -103,6 +108,7 @@ function harness() {
     '../context/AuthContext': { useAuth: () => ({ user: { id: userId } }) },
     '../context/RequestsContext': { useRequests: () => ({ invalidate: () => { invalidations += 1; } }) },
     '../lib/offers': api,
+    '../lib/requests': requests,
     './RequestOfferPanel': { default: 'RequestOfferPanel', __esModule: true },
   };
   vm.runInNewContext(compiled, { exports, require: name => {
@@ -179,8 +185,7 @@ function pass(message) { checks++; console.log('PASS ' + message); }
 (async () => {
   {
     // Exercise the real transport separately from the hook fixtures below.
-    const client = fs.readFileSync(path.join(root, 'src/lib/offers.ts'), 'utf8');
-    const js = ts.transpileModule(client, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+    const js = compile('src/lib/offers.ts');
     const methods = {}, calls = [];
     let actor = 'poster', visible = true;
     let pageError, changeAccount = false;
@@ -307,6 +312,18 @@ function pass(message) { checks++; console.log('PASS ' + message); }
       assert.equal(calls[0].name, notice);
     }
     pass('uncertain writes, unrelated errors and session changes never retry through a legacy mutation');
+  }
+  {
+    const app = harness();
+    await app.settle();
+    const rows = app.rows.get('helper-a');
+    for (let i = 1; i <= 20; i++) rows.push({ ...offer('helper-a'), id: 'offer-' + i, request_title: 'Post #' + i });
+    app.press('Refresh offers'); await app.settle();
+    rows.unshift(offer('latest'));
+    app.press('Load more offers'); await app.settle();
+    assert.equal(app.calls.at(-1).offset, 20);
+    assert.deepEqual(app.content().match(/Post #\d+/g), Array.from({ length: 20 }, (_, i) => 'Post #' + (i + 1)));
+    pass('overlapping offer pages retain the original order and show each offer only once');
   }
   for (const fails of [false, true]) {
     const app = harness();
@@ -453,8 +470,7 @@ function pass(message) { checks++; console.log('PASS ' + message); }
   }
   {
     // Request detail reads must not retry an access error through a legacy reader.
-    const client = fs.readFileSync(path.join(root, 'src/lib/ratings.ts'), 'utf8');
-    const js = ts.transpileModule(client, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+    const js = compile('src/lib/ratings.ts');
     const methods = {}, calls = [];
     const current = 'get_my_request_rating_contexts_v2', previous = 'get_my_request_rating_contexts';
     const missing = { status: 404, error: { code: 'PGRST202', message: 'Could not find the function public.' + current + '(...)' } };

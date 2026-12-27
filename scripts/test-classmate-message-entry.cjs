@@ -153,6 +153,17 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(app.navigation[0].pathname, '/students/[id]');
     pass('Identified classmates display their own verification status and unknown status has no badge');
   }
+  {
+    const app = harness({ rows: [
+      classmate(C), classmate(B, { avatarPath: 'missing-avatar' }), classmate(A, { sharedInterestCount: 2 }),
+    ] });
+    const pending = deferred();
+    app.avatarQueue.push(pending); await app.settle();
+    pending.reject(Error('Photo unavailable')); await app.settle();
+    assert.match(app.content(), /Student a.*Student b.*Student c/s);
+    assert.equal(app.allNodes().some(node => node.type === 'Image'), false);
+    pass('A missing photo keeps classmates ordered by shared interests and then name');
+  }
   for (const [isDiscoverable, canViewProfile, isVerified] of [[false, true, true], [true, false, true], [true, true, false]]) {
     const app = harness({ isDiscoverable, isVerified, rows: [classmate(B, { canViewProfile, isSfuVerified: true, avatarPath: 'private/face.jpg' })] });
     await app.settle();

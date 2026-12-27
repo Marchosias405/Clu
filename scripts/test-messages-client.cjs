@@ -113,6 +113,17 @@ const codeIs = code => error => error.code === code;
     }
     assert.equal(state.calls.length, before);
   });
+  await test('receipt batches allow reordered results but require each requested ID exactly once', async () => {
+    const first = { message_id: MESSAGE, is_read: true, read_at: TIME };
+    const second = { message_id: EARLIER_MESSAGE, is_read: false, read_at: null };
+    const { api, state } = client([second, first]);
+    const load = () => api.loadMessageReadReceipts(A, CHAT, [MESSAGE, EARLIER_MESSAGE]);
+    assert.deepEqual(plain(await load()), [second, first]);
+    for (const response of [[first], [first, first], [second, { ...first, message_id: CLIENT }]]) {
+      state.response = response;
+      await assert.rejects(load(), codeIs('INVALID_RESPONSE'));
+    }
+  });
   await test('receipt results cannot cross an account switch during the RPC', async () => {
     const { api, state } = client([{ message_id: MESSAGE, is_read: true, read_at: TIME }]);
     state.onExecute = async () => { state.session = session(B); return { data: state.response, error: null }; };

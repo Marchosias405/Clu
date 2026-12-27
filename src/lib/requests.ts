@@ -6,6 +6,11 @@ import { assertOfferSession } from './offers';
 import type { CampusRequest, RequestCategory } from '../types';
 
 const categories = { DELIVERY: 'delivery', PICKUP: 'pickup', 'EVENT HELP': 'event_help', 'STUDY HELP': 'study_help', OTHER: 'other' } as const;
+const categoryBySlug = new Map<string, string>(Object.entries(categories).map(([label, slug]) => [slug, label]));
+const campusTime = new Intl.DateTimeFormat(undefined, {
+  timeZone: 'America/Vancouver', year: 'numeric', month: 'numeric', day: 'numeric',
+  hour: 'numeric', minute: 'numeric', second: 'numeric',
+});
 type Related<T> = T | T[] | null;
 const one = <T,>(value: Related<T>): T | null => Array.isArray(value) ? value[0] ?? null : value;
 type Row = {
@@ -22,6 +27,7 @@ type Row = {
 };
 const selection = '*,campuses(display_name,slug),delivery_request_details(*),pickup_request_details(*),event_help_request_details(*),study_help_request_details(*)';
 function mapRow(row: Row): CampusRequest {
+  const deadline = Date.parse(row.deadline_at);
   const delivery = one(row.delivery_request_details);
   const pickup = one(row.pickup_request_details);
   const event = one(row.event_help_request_details);
@@ -30,13 +36,13 @@ function mapRow(row: Row): CampusRequest {
     teamRevision: row.team_revision,
     selectedHelperCount: row.selected_helper_count ?? (row.status === 'accepted' ? 1 : 0),
     id: row.id, ownerId: row.owner_id, offerRound: row.offer_round, ownerArchivedAt: row.owner_archived_at, campusId: row.campus_id ?? undefined,
-    category: Object.keys(categories).find(key => categories[key as keyof typeof categories] === row.category) as CampusRequest['category'],
+    category: categoryBySlug.get(row.category) as CampusRequest['category'],
     title: row.title, description: row.description, campus: row.campuses ? row.campuses.slug[0].toUpperCase() + row.campuses.slug.slice(1) : undefined,
     roomLocation: row.room_location, location: [row.campuses?.display_name, row.room_location].filter(Boolean).join(', '),
-    deadlineAt: row.deadline_at, timeLabel: new Date(row.deadline_at).toLocaleString(undefined, { timeZone: 'America/Vancouver' }),
+    deadlineAt: row.deadline_at, timeLabel: Number.isFinite(deadline) ? campusTime.format(deadline) : 'Invalid Date',
     points: row.points, peopleNeeded: row.people_needed ?? undefined,
     itemSize: row.item_size ? (row.item_size[0].toUpperCase() + row.item_size.slice(1)) as CampusRequest['itemSize'] : undefined,
-    status: row.status === 'open' && Date.parse(row.deadline_at) <= serverNow() ? 'expired' : row.status,
+    status: row.status === 'open' && deadline <= serverNow() ? 'expired' : row.status,
     createdAt: row.created_at, isUrgent: row.is_urgent, secondaryCategory: row.is_urgent ? 'URGENT' : undefined,
     pickupLocation: delivery?.pickup_location ?? pickup?.pickup_location,
     dropoffLocation: delivery?.dropoff_location ?? pickup?.destination,
@@ -56,6 +62,11 @@ export function isTakingOffers(request: CampusRequest): boolean {
     && Date.parse(request.deadlineAt ?? '') > serverNow();
 }
 
+export function appendRequestPage<T extends { id: string }>(previous: T[], page: T[]) {
+  const seen = new Set(previous.map(item => item.id));
+  return [...previous, ...page.filter(item => !seen.has(item.id))];
+}
+
 export async function loadRequest(id: string): Promise<CampusRequest | null> {
   const { data, error } = await supabase.from('requests').select(selection).eq('id', id).maybeSingle();
   if (error) throw error;
@@ -72,13 +83,12 @@ export async function loadRequests(category: RequestCategory, ownerId: string | 
     const { data, error } = await query;
     if (error) throw error;
     const items = (data as unknown as Row[]).map(mapRow);
-    const openIds = items.filter(r => r.teamRevision !== undefined && isTakingOffers(r)).map(r => r.id);
-    if (openIds.length) {
+    const open = items.filter(r => r.teamRevision !== undefined && isTakingOffers(r));
+    if (open.length) {
       // A count is optional. A failed secondary read must never look like zero offers.
-      const { data: totals, error: countError } = await supabase.rpc('my_pending_offer_counts', { p_ids: openIds });
+      const { data: totals, error: countError } = await supabase.rpc('my_pending_offer_counts', { p_ids: open.map(r => r.id) });
       if (!countError && Array.isArray(totals)) {
-        for (const item of items) {
-          if (!openIds.includes(item.id)) continue;
+        for (const item of open) {
           const total = totals.find(row => row?.request_id === item.id);
           if (Number.isSafeInteger(total?.pending_count) && total.pending_count >= 0) item.pendingOfferCount = total.pending_count;
         }

@@ -366,9 +366,14 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     app.searches[1].reject(Error('offline')); await app.settle();
     assert.match(app.content(), /Introduction to Computing/);
     app.press('Retry course search'); assert.deepEqual(app.searches[2].args[2], cursor);
-    app.searches[2].resolve(page([course(), course('course-2', fall, { code: 'MATH 150' })])); await app.settle();
+    app.searches[2].resolve(page([
+      course('course-1', fall, { title: 'Repeated page boundary' }),
+      course('course-2', fall, { code: 'MATH 150', title: 'Calculus' }),
+      course('course-2', fall, { title: 'Repeated on same page' }),
+    ])); await app.settle();
     assert.equal(app.allNodes().filter(node => node.props.accessibilityLabel?.startsWith('Read reviews for ')).length, 2);
-    assert.doesNotMatch(app.content(), /Load more courses/);
+    assert.match(app.content(), /Introduction to Computing.*Calculus/s);
+    assert.doesNotMatch(app.content(), /Repeated|Load more courses/);
   });
   await test('an unfinished previous-term search cannot overwrite Spring results or cursor', async () => {
     const app = await ready(); app.press('Spring 2027'); app.advance();
@@ -423,6 +428,17 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     app.searches[1].resolve(page([course('b', fall, { title: 'Account B result' })])); await app.settle();
     app.searches[0].resolve(page([course('a', fall, { title: 'Old account result' })])); await app.settle();
     assert.match(app.content(), /Account B result/); assert.doesNotMatch(app.content(), /Old account result/);
+  });
+  await test('My Courses searches code, title and term within the selected list', async () => {
+    const app = harness('mine', { memberships: [course(), course('future', spring, { code: 'MATH 150' })] });
+    await app.settle();
+    for (const query of [' cmpt ', 'COMPUTING', 'Fall 2026']) {
+      app.query(query);
+      assert.match(app.content(), /CMPT 120/);
+      assert.doesNotMatch(app.content(), /MATH 150/);
+    }
+    app.query('math'); assert.match(app.content(), /Course not found/);
+    app.press('Upcoming'); assert.match(app.content(), /MATH 150/);
   });
   await test('My Courses shows persisted Upcoming memberships with metadata and no classmates action', async () => {
     const app = harness('mine', { memberships: [course('future', spring)] }); await app.settle(); app.press('Upcoming');

@@ -81,6 +81,7 @@ function AccountNotifications({ userId }: { userId: string }) {
     void refreshUnread();
   };
   const busy = state.markingAllRead || state.mutatingIds.length > 0;
+  const time = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
   return <NotificationPage nativeID="clu-notifications" style={styles.screen}>
     <ScreenHeader rowID="clu-notifications-header">
@@ -140,7 +141,7 @@ function AccountNotifications({ userId }: { userId: string }) {
         <View testID="notification-content" style={styles.body}>
           <Text testID="notification-title" style={styles.rowTitle}>{item.title}</Text>
           <Text testID="notification-description" style={styles.bodyText}>{item.body}</Text>
-          <Text testID="notification-time" style={styles.time}>{new Date(item.created_at.replace(/\.\d+/, fraction => fraction.slice(0, 4))).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</Text>
+          <Text testID="notification-time" style={styles.time}>{time.format(new Date(item.created_at.replace(/\.\d+/, fraction => fraction.slice(0, 4))))}</Text>
           <Text testID="notification-destination" style={styles.actionHint}>{item.navigation_key === 'account_notice' ? 'View decision & warning count'
             : !getNotificationTarget(item) ? 'No longer available' : item.navigation_key === 'conversation' ? 'Open conversation' : 'View request'}</Text>
         </View>

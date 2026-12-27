@@ -30,6 +30,7 @@ function harness(file, options = {}) {
       return [slots[i].value, next => { const value = typeof next === 'function' ? next(slots[i].value) : next;
         if (!Object.is(value, slots[i].value)) { slots[i].value = value; dirty = true; } }]; },
     useRef(value) { const i = cursor++; if (!slots[i]) slots[i] = { current: value }; return slots[i]; },
+    useMemo(factory, deps) { const i = cursor++; if (!slots[i] || !equal(slots[i].deps, deps)) slots[i] = { value: factory(), deps }; return slots[i].value; },
     useCallback(callback, deps) { const i = cursor++; if (!slots[i] || !equal(slots[i].deps, deps)) slots[i] = { callback, deps }; return slots[i].callback; },
     useEffect(callback, deps) { const i = cursor++; if (!slots[i]) slots[i] = {};
       const slot = slots[i]; if (!equal(slot.deps, deps)) effects.push(() => { slot.cleanup?.(); slot.deps = deps; slot.cleanup = callback(); }); },
@@ -173,6 +174,19 @@ async function visibilityForm(file, isDiscoverable, hideAvailableAt = null) {
   unknown.changeInput('Search interests', 'future'); unknown.press('Future interest');
   assert.ok(unknown.content().includes('More interests')); assert.ok(unknown.content().includes('1 selected'));
   pass('future catalog additions remain selectable in a fallback category');
+
+  const retired = { id: 'former', slug: 'former', displayName: 'Old club', isActive: false };
+  const saved = harness('src/components/InterestPicker.tsx', { props: {
+    interests: [retired, ...all], selectedIds: ['coding', 'former', 'unknown'],
+  } });
+  assert.match(saved.content(), /2 selected.*Coding.*Old club \(retired\)/);
+  saved.changeInput('Search interests', 'old club');
+  assert.match(saved.content(), /No interests found/);
+  saved.change({ interests: [{ ...retired, isActive: true }, ...all] });
+  assert.doesNotMatch(saved.content(), /retired|No interests found/);
+  saved.press('Remove Old club');
+  assert.match(saved.content(), /1 selected/);
+  pass('saved interests keep selection order and catalog changes refresh the current search');
 
   const card = harness('src/components/ProfileInterests.tsx', { props: { profileId: 'account-a' } });
   assert.equal(card.find(n => n.type === 'LoadingSkeleton').props.variant, 'interests');

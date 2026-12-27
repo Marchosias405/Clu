@@ -364,17 +364,18 @@ export async function loadMessageReadReceipts(userId: string, conversationId: st
   const id = uuid(conversationId, 'conversation');
   if (!Array.isArray(messageIds) || messageIds.length < 1 || messageIds.length > 50) invalid('Choose 1 to 50 messages.');
   const ids = messageIds.map(value => uuid(value, 'message'));
-  if (new Set(ids).size !== ids.length) invalid('Choose distinct messages.');
+  const remaining = new Set(ids);
+  if (remaining.size !== ids.length) invalid('Choose distinct messages.');
   const data = await call(userId, 'get_message_read_receipts', { p_conversation_id: id, p_message_ids: ids });
   return parse(() => {
     const receipts = rows(data, ids.length).map(value => {
       const row = record(value), messageId = uuid(row.message_id, 'message');
-      if (!ids.includes(messageId) || typeof row.is_read !== 'boolean') throw new Error();
+      if (!remaining.delete(messageId) || typeof row.is_read !== 'boolean') throw new Error();
       const readAt = row.read_at === null ? null : timestamp(row.read_at);
       if (!row.is_read && readAt !== null) throw new Error();
       return { message_id: messageId, is_read: row.is_read, read_at: readAt };
     });
-    if (receipts.length !== ids.length || new Set(receipts.map(row => row.message_id)).size !== ids.length) throw new Error();
+    if (remaining.size) throw new Error();
     return receipts;
   });
 }

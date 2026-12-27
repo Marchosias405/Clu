@@ -343,6 +343,14 @@ test('owner history expires an open request at its exact deadline and displays t
   for (const item of page.items) assert.equal(item.timeLabel, localTime.format(new Date(item.deadlineAt)));
 });
 
+test('an invalid deadline does not break owner history or open a request for offers', async () => {
+  const api = client([[row('invalid', { deadline_at: 'not a time' }), row('valid')]]);
+  const page = await api.loadRequests('ALL', 'poster', 0);
+  assert.deepEqual(ids(page), ['invalid', 'valid']);
+  assert.equal(page.items[0].timeLabel, 'Invalid Date');
+  assert.equal(api.isTakingOffers(page.items[0]), false);
+});
+
 test('a failed public feed, detail read, or owner history rejects instead of reporting an empty page', async () => {
   const denied = () => Response.json({ code: '42501', message: 'Test denial' }, { status: 403 });
   for (const [replies, owner] of [[[denied()], null], [[[{ id: 'r1' }], denied()], null], [[denied()], 'poster']]) {
@@ -385,6 +393,7 @@ function feedText(node) {
 }
 
 function feedScreen({ platform = 'android', fontScale = 1, width = 390 } = {}) {
+  const { appendRequestPage, isTakingOffers } = client([]);
   const reads = [], routes = [], snapshots = [], timers = new Set(), slots = [];
   const effects = [], cleanups = [], nextEffects = [];
   let user = { id: 'poster' }, tree, cursor, dirty = true, back, keydown;
@@ -428,7 +437,7 @@ function feedScreen({ platform = 'android', fontScale = 1, width = 390 } = {}) {
     '../../components/ScreenHeader': 'ScreenHeader',
     '../../components/NotificationBell': 'NotificationBell',
     '../../lib/requests': {
-      isTakingOffers: client([]).isTakingOffers,
+      appendRequestPage, isTakingOffers,
       loadRequests: (...args) => new Promise((resolve, reject) => reads.push({ args, resolve, reject })),
       requestError: error => error.message,
     },

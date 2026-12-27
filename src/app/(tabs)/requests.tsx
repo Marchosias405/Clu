@@ -11,7 +11,7 @@ import {
 import ScreenHeader from '../../components/ScreenHeader';
 import NotificationBell from '../../components/NotificationBell';
 import { useAuth } from '../../context/AuthContext';
-import { isTakingOffers, loadRequests, requestError } from '../../lib/requests';
+import { appendRequestPage, isTakingOffers, loadRequests, requestError } from '../../lib/requests';
 import type { CampusRequest, RequestCategory } from '../../types';
 
 const COLORS = {
@@ -121,7 +121,7 @@ export default function RequestsFeedScreen() {
       const result = await loadRequests(selectedFilter, mine ? userId : null, append ? offset.current : 0, archived);
       if (ticket !== generation.current) return;
       setLoadedFor(scope);
-      setRequests(previous => append ? [...previous, ...result.items.filter(item => !previous.some(old => old.id === item.id))] : result.items);
+      setRequests(previous => append ? appendRequestPage(previous, result.items) : result.items);
       offset.current = result.nextOffset;
       expanded.current = append;
       setHasMore(result.hasMore);
@@ -176,7 +176,7 @@ export default function RequestsFeedScreen() {
   const more = loadedFor === scope && hasMore;
   const count = total === 1 ? '1 request' : `${total} requests`;
   const heading = !mine ? 'Around campus' : archived ? 'Archived requests' : 'My requests';
-  const subtitle = total && !more && visibleRequests.every(isTakingOffers)
+  const subtitle = !mine && total && !more && visibleRequests.every(isTakingOffers)
     ? `${count} open for offers` : total ? `Showing ${count}` : '';
 
   const tab = (label: string, selected: boolean, action: () => void) => (

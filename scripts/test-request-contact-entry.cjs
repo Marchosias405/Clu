@@ -250,7 +250,10 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     pass('students can see and message the poster before offering help');
   }
   {
-    const app = harness('offers', { userId: B, props: { request: team }, rows: [kai, sam] });
+    const app = harness('offers', { userId: B, props: { request: team }, rows: [
+      { ...kai, request_id: C }, { ...sam, offer_round: 2 }, { ...sam, request_points: 40 },
+      { ...sam, status: 'withdrawn' }, sam, kai,
+    ] });
     await app.settle();
     const contacts = app.nodes().filter(node => node.type === 'RequestContact');
     assert.deepEqual(contacts.map(node => node.props.profileId), [C, A]);

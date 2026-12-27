@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { useRequests } from '../context/RequestsContext';
+import { appendRequestPage } from '../lib/requests';
 import { changeRequestTeam, type TeamAction, decideOffer, loadOfferPage, offerError, renewOffer, submitOffer, type OfferAction, type RequestOffer } from '../lib/offers';
 import type { CampusRequest } from '../types';
 import RequestLayout from "@/components/RequestLayout";
@@ -50,7 +51,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
       const result = await loadOfferPage(userId, requestId ?? null, append ? offset.current : 0);
       if (ticket !== generation.current || currentScope.current !== scope || !active.current) return false;
       setLoadedScope(scope);
-      setItems(previous => append ? [...previous, ...result.items.filter(row => !previous.some(old => old.id === row.id))] : result.items);
+      setItems(previous => append ? appendRequestPage(previous, result.items) : result.items);
       offset.current = result.nextOffset; setHasMore(result.hasMore); setError('');
       return true;
     } catch (failure) {

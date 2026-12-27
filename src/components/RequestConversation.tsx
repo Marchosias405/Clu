@@ -44,9 +44,8 @@ function AssignmentChats({ userId, requestId, disabled, collapsible }: Props & {
     try {
       const page = await loadRequestConversationAssignments(userId, requestId, append ? nextRound.current : null);
       if (!active.current || ticket !== generation.current) return;
-      setItems(previous => append
-        ? [...previous, ...page.items.filter(row => !previous.some(old => old.offer_round === row.offer_round))]
-        : page.items);
+      // The client rejects any round at or above the previous page's cursor.
+      setItems(previous => append ? [...previous, ...page.items] : page.items);
       setLoaded(true); setHasMore(page.hasMore); nextRound.current = page.nextRound; setError('');
     } catch {
       if (active.current && ticket === generation.current) setError('Unable to load assignment chats. Check your connection and refresh.');

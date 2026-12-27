@@ -1,8 +1,8 @@
 import { MotionPressable as Pressable } from '@/components/motion';
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { groupInterestChoices } from '@/lib/interestChoices';
+import { filterInterestChoices, groupInterestChoices } from '@/lib/interestChoices';
 import type { Interest } from '@/types';
 
 type Props = { interests: Interest[]; selectedIds: string[]; onToggle: (id: string) => void; disabled?: boolean };
@@ -12,13 +12,14 @@ export default function InterestPicker({ interests, selectedIds, onToggle, disab
   const [category, setCategory] = useState('all');
   const [expanded, setExpanded] = useState<string[]>([]);
   const [showAllSelected, setShowAllSelected] = useState(false);
-  const categories = groupInterestChoices(interests, '', 'all');
-  const groups = groupInterestChoices(interests, query, category);
-  const selected = selectedIds.flatMap(id => interests.find(item => item.id === id) ?? []);
+  const { categories, byId } = useMemo(() => groupInterestChoices(interests), [interests]);
+  const groups = useMemo(() => filterInterestChoices(categories, query, category), [categories, query, category]);
+  const selected = selectedIds.flatMap(id => byId.get(id) ?? []);
+  const selectedSet = new Set(selectedIds);
   const hasQuery = query.trim().length > 0;
 
   const chip = (interest: Interest, removable = false) => {
-    const isSelected = selectedIds.includes(interest.id);
+    const isSelected = selectedSet.has(interest.id);
     return <Pressable key={interest.id} accessibilityRole={removable ? 'button' : 'checkbox'}
       accessibilityLabel={`${removable ? 'Remove ' : ''}${interest.displayName}`}
       accessibilityState={removable ? { disabled } : { checked: isSelected, disabled }}
