@@ -3,10 +3,11 @@ const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { target, assertPilotPermissions } = require('./preview.cjs');
+const { target, assertPilotPermissions, assertBadgeFreeReads } = require('./preview.cjs');
 const { checkTeamClient } = require('./request-team-client.cjs');
 
-const output = '.expo/clu-web-pilot';
+const recovery = process.argv.includes('--recovery');
+const output = recovery ? '.expo/clu-web-recovery' : '.expo/clu-web-pilot';
 target(process.env);
 execFileSync(process.execPath, [
   require.resolve('expo/bin/cli'), 'export', '--platform', 'web', '--max-workers', '2', '--output-dir', output,
@@ -17,6 +18,7 @@ const entries = fs.readdirSync(scripts).filter(file => /^entry-.*\.js$/.test(fil
 assert.equal(entries.length, 1, 'Expected one web entry bundle');
 const bundle = fs.readFileSync(path.join(scripts, entries[0]), 'utf8');
 checkTeamClient({ [entries[0]]: bundle });
+if (recovery) assertBadgeFreeReads(bundle);
 for (const name of ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY']) {
   assert.ok(bundle.includes(JSON.stringify(process.env[name])), 'Export must contain the Preview value for ' + name);
 }

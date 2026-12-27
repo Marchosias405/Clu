@@ -84,7 +84,7 @@ jobs:
         run: node --test scripts/test-build-dependencies.cjs
 
       - name: Test Preview deployment safeguards
-        run: node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs
+        run: node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs scripts/release/preview-reader-proof.test.cjs
 
       - name: Check public build settings and private file exclusions
         run: node --test scripts/test-public-client-security.cjs
@@ -190,6 +190,13 @@ jobs:
 
       - name: Run database tests
         run: ./node_modules/.bin/supabase test db --local
+
+      - name: Verify the recovery checks against the installed schema
+        shell: bash
+        run: |
+          node -e "process.stdout.write(require('./scripts/release/preview-reader-proof.cjs').recoveryQuery())" |
+            docker exec -i supabase_db_CampusClutch psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d postgres |
+            grep -Fx t
 
       - name: Test protected extension relocation on the local database
         run: docker exec -i supabase_db_CampusClutch psql -Xq -U supabase_admin -d postgres < scripts/test-database-guard-extension.sql

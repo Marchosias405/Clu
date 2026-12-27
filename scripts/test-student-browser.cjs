@@ -363,14 +363,16 @@ async function run() {
   const folder = path.resolve(process.argv[2] || '.expo/task12-web');
   assert.ok(fs.existsSync(path.join(folder, 'index.html')), 'Export the local web app before running the browser test');
   const files = serveStatic(folder, { extensions: ['html'] });
-  const server = http.createServer((req, res) => files(req, res, () => {
+  const serveApp = (req, res) => files(req, res, () => {
     // Match the exported dynamic route template when a test reloads a concrete
     // student, request or conversation URL (a production host needs this too).
     const match = /^\/(students|requests|messages)\/[0-9a-f-]{36}\/?$/.exec(new URL(req.url, 'http://localhost').pathname);
     if (!match) { res.writeHead(404).end(); return; }
     req.url = '/' + match[1] + '/%5Bid%5D.html';
     files(req, res, () => res.writeHead(404).end());
-  }));
+  });
+  const server = http.createServer(serveApp);
+  const recovery = http.createServer(serveApp);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -533,11 +535,17 @@ async function run() {
     await require('./browser-content-safety-reports.cjs').checkContentSafetyReports({
       poster, helper, origin, authOrigin: backend.url, accounts, conversationUrl, body, offering,
     });
+    // A second origin has no access to the original site's saved sessions.
+    recovery.listen(0, '127.0.0.1');
+    await once(recovery, 'listening');
+    await require('./browser-team-recovery.cjs').checkTeamRecovery(
+      browser, 'http://127.0.0.1:' + recovery.address().port, students);
   } finally {
     try {
       if (browser) await browser.close();
     } finally {
       await new Promise(resolve => server.close(resolve));
+      if (recovery.listening) await new Promise(resolve => recovery.close(resolve));
       cleanupStudentFixtures(accounts);
     }
   }

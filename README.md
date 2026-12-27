@@ -8,6 +8,8 @@ Find classmates, compare course reviews and trade help for points. Clu is piloti
 
 The [web pilot](https://clu--pilot.expo.app/) and Android Preview share accounts, messages and points. Use the same login on both. Production accounts and points are separate.
 
+**Can’t finish a request on an older Android build?** [Sign in to the web pilot](https://clu--pilot.expo.app/sign-in) with the same account. Posters can complete or cancel under **Requests → My requests**. Helpers can leave under **My offers → View request**. If the pilot is down, ask the release owner for the [verified backup link](docs/preview-deployment.md#keep-a-second-way-to-reach-accepted-requests).
+
 [Android Preview v42](#android-preview-v42) · [Project milestones](#project-milestones) · [Release status](#release-status) · [Remaining tests](#manual-phone-tests) · [Developer setup](#develop-and-verify)
 
 ## Inside Clu

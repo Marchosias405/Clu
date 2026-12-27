@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight,
   assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient, checkTeamRecovery,
-  verifyPilotRestore } = require('./preview.cjs');
+  verifyPilotRestore, verifyStandby, assertBadgeFreeReads } = require('./preview.cjs');
 const { checkVersions, submitOrResume, waitForApk } = require('./preview-apk.cjs');
 const { checkTeamClient, checkTeamSource } = require('./request-team-client.cjs');
 
@@ -78,7 +78,7 @@ test('the live fallback serves the same Preview team client on sign-in and all r
   ]) await assert.rejects(checkServedTeamClient(serve(override)), error);
 });
 
-test('pilot restoration verifies the approved entry on both clients without backend or alias changes', async () => {
+test('pilot restoration verifies the approved entry on both clients without backend or alias changes', async t => {
   const digest = body => require('node:crypto').createHash('sha256').update(body).digest('hex');
   const entry = '/_expo/static/js/web/entry-' + 'a'.repeat(32) + '.js';
   const bundle = 'const backend=' + JSON.stringify(env.EXPO_PUBLIC_SUPABASE_URL) + ';' + teamFixture +
@@ -104,14 +104,37 @@ test('pilot restoration verifies the approved entry on both clients without back
     assert.equal(await verifyPilotRestore(id, digest(bundle), serve()), entry);
   }
   assert.equal(seen.size, 4);
+  const record = 'or1170q9ix.' + digest(bundle);
+  assert.equal(await verifyStandby(record, serve()), 'https://clu--or1170q9ix.expo.app/sign-in');
+  for (const value of ['', 'pilot', 'account', 'external.test', 'bad/path']) {
+    await assert.rejects(verifyStandby(value + '.' + digest(bundle), assert.fail), /independently tested/);
+  }
+  await assert.rejects(verifyStandby(record, serve(bundle + ' ')), /digest/);
+  await assert.rejects(verifyStandby(record, (url, options) =>
+    url.endsWith('/auth/social-callback') && options.headers['User-Agent']?.includes('Android')
+      ? new Response(null, { status: 503 }) : serve()(url, options)), /Unavailable/);
   await assert.rejects(verifyPilotRestore('bad.example', digest(bundle), assert.fail), /deployment ID/);
   await assert.rejects(verifyPilotRestore('pilot', undefined, assert.fail), /SHA-256/);
   await assert.rejects(verifyPilotRestore('pilot', digest(bundle), serve(bundle, false)), /Permissions-Policy/);
   await assert.rejects(verifyPilotRestore('pilot', digest(bundle), serve(bundle + ' ')), /digest/);
-  const legacy = bundle.replace('get_request_offer_page_v4', 'get_request_offer_page_v5');
-  await assert.rejects(verifyPilotRestore('pilot', digest(legacy), async (url, options) =>
+  const legacy = bundle.replace('get_request_offer_page_v4', 'get_request_offer_page_v5')
+    .replace("'get_request_contact'", "'get_request_contact_v2'");
+  const oldClient = async (url, options) =>
     url.endsWith('.js') ? new Response(legacy, { headers: { 'Content-Type': 'application/javascript' } })
-      : serve()(url, options)), /badge-free/);
+      : serve()(url, options);
+  assert.throws(() => assertBadgeFreeReads(legacy), /badge-free/);
+  assert.throws(() => assertBadgeFreeReads(bundle + "contact('get_request_contact_v2');"), /badge-free/);
+  await assert.rejects(verifyPilotRestore('pilot', digest(legacy), oldClient), /badge-free/);
+  const proof = t.mock.method(require('./preview-reader-proof.cjs'), 'assertRecoveryBackend', async dir => {
+    assert.equal(dir, 'verified-workdir', 'Unsafe reader definitions');
+  });
+  await assert.rejects(verifyPilotRestore('pilot', digest(bundle), oldClient, 'verified-workdir'), /digest/);
+  assert.equal(proof.mock.callCount(), 0);
+  for (const id of ['or1170q9ix', 'pilot']) {
+    assert.equal(await verifyPilotRestore(id, digest(legacy), oldClient, 'verified-workdir'), entry);
+  }
+  assert.equal(proof.mock.callCount(), 2, 'Recheck the installed functions after an alias switch');
+  await assert.rejects(verifyPilotRestore('pilot', digest(legacy), oldClient, 'pre-notice'), /Unsafe reader/);
 });
 
 test('the EAS Preview hook refuses a source tree missing team support', t => {
@@ -503,6 +526,12 @@ test('Preview requires successful smoke and APK verification before sharing the 
   // A missing fallback must stop normal deployment without blocking the
   // approved badge repair needed to restore the pilot itself.
   const recovery = steps.find(step => step.includes('id: recovery'));
+  const standby = steps.find(step => step.startsWith('Recheck the independently tested team client'));
+  assert.ok(standby.includes("if: steps.recovery.outputs.available == 'yes'"));
+  assert.ok(standby.includes('node scripts/release/preview.cjs verify-standby'));
+  assert.ok(steps.indexOf(standby) > steps.indexOf(recovery));
+  assert.ok(steps.indexOf(standby) < steps.findIndex(step => step.includes('id: backend')));
+  assert.doesNotMatch(standby, /secrets\.|continue-on-error/);
   const lines = step => step.split('        run: |\n')[1].trim().split('\n').map(line => line.trim());
   assert.deepEqual(lines(recovery), [
     'if node scripts/release/preview.cjs verify-team-pilot; then',
@@ -541,6 +570,8 @@ test('Preview requires successful smoke and APK verification before sharing the 
   assert.match(workflow, /if: failure\(\) && \(steps\.backend\.outcome == 'failure' \|\| steps\.backend\.outcome == 'success'\)/);
   assert.match(workflow.slice(workflow.indexOf('id: publish')),
     /if node scripts\/release\/preview\.cjs verify-team-pilot; then/);
+  assert.match(workflow.slice(workflow.indexOf('id: publish')),
+    /standby=\$\(node scripts\/release\/preview\.cjs verify-standby\); then/);
 });
 
 test('terminal receipts can be replaced and mismatched builds fail closed', async () => {
@@ -573,7 +604,7 @@ test('the pre-deployment SFU receipt check works before backup email is deployed
   ]);
 });
 
-test('Android and web promotion both check the hosted Preview gates', async () => {
+test('Android and web promotion both check the hosted Preview gates', async t => {
   const { handleMfaRecoveryRequest } = await import('../../supabase/functions/mfa-recovery/worker.mjs');
   const now = Date.now();
   const env = { EXPO_PUBLIC_APP_ENV: 'preview', EXPO_PUBLIC_SUPABASE_URL: 'https://' + project + '.supabase.co',
@@ -605,6 +636,33 @@ test('Android and web promotion both check the hosted Preview gates', async () =
     return Response.json({ code: '42501' }, { status: 401 });
   };
   await requireReadiness(env, send(), () => now);
+  await t.test('only a verified interrupted install can stage web recovery without changing an alias', async t => {
+    const readers = ['get_request_contact_v3', 'get_request_offer_page_v6'];
+    const interrupted = (fail, status = 404, code = 'PGRST202') => (url, options) => {
+      if (readers.includes(url.split('/').pop())) return Response.json({ code }, { status });
+      return send(fail)(url, options);
+    };
+    const proof = t.mock.method(require('./preview-reader-proof.cjs'), 'assertRecoveryBackend', async (dir, options) => {
+      assert.deepEqual(options, { interruptedWeb: true });
+      assert.equal(dir, 'linked', 'Wrong Preview database');
+    });
+    const stage = (client, workdir = 'linked', settings = env) => requireReadiness(settings, client, () => now, workdir);
+    await assert.rejects(requireReadiness(env, interrupted(), () => now), /RPC/);
+    assert.equal(proof.mock.callCount(), 0);
+    await stage(interrupted());
+    assert.equal(proof.mock.callCount(), 1);
+    await assert.rejects(stage(interrupted(), ''), /Wrong Preview/);
+    await assert.rejects(stage(interrupted(), 'linked', { ...env, CLU_PREVIEW_SFU_CHECK: '' }), /delivery check/);
+    for (const rpc of ['get_request_contact', 'get_request_offer_page_v4', 'get_request_contact_v2',
+      'get_request_offer_page_v5', 'submit_my_request_offer_with_notice', 'change_request_team',
+      'worker', 'old-worker', 'exposed']) {
+      await assert.rejects(stage(interrupted(rpc)), /worker|RPC/);
+    }
+    for (const client of [send(), send(readers[0]), send(readers[1]), interrupted('', 404, '42501'),
+      interrupted('', 503), interrupted('', 200)]) await assert.rejects(stage(client), /RPC/);
+    const recovery = require('../../package.json').scripts['web:stage-recovery'];
+    assert.equal(recovery, 'node scripts/release/web-pilot.cjs --recovery && node scripts/release/preview.cjs recovery-smoke && eas deploy --export-dir .expo/clu-web-recovery --environment preview');
+  });
   for (const bad of ['worker', 'is_my_sfu_verified', 'confirm_my_sfu_email', 'process_backup_email',
     'get_request_contact_v3', 'get_request_offer_page_v6', 'submit_my_request_offer_with_notice', 'change_request_team',
     'exposed', 'old-worker', 'missing-worker', 'no-mail']) {

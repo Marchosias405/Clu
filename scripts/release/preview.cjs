@@ -131,7 +131,7 @@ async function checkServedPilotPermissions(send = fetch) {
 // A local export or an old APK receipt says nothing about what students can
 // still open. Check the live alias, including a direct request link. Never
 // execute remote JavaScript or follow an asset URL to a different host.
-async function checkServedTeamClient(send = fetch, mobile = false, expectedDigest) {
+async function checkServedTeamClient(send = fetch, mobile = false, expectedDigest, verifyNotice) {
   async function read(route, type, limit) {
     const response = await send(pilot + route, {
       method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store',
@@ -154,7 +154,9 @@ async function checkServedTeamClient(send = fetch, mobile = false, expectedDiges
     }
   }
   const entries = new Set();
-  for (const route of ['/sign-in', '/requests', '/requests/offers', '/requests/00000000-0000-4000-8000-000000000001']) {
+  const routes = ['/sign-in', '/requests', '/requests/offers', '/requests/00000000-0000-4000-8000-000000000001'];
+  if (expectedDigest) routes.push('/auth/social-callback');
+  for (const route of routes) {
     const html = (await read(route, /^text\/html(?:\s*;|$)/i, 1024 * 1024)).toString('utf8');
     const scripts = [...html.matchAll(/<script src="(\/_expo\/static\/js\/web\/entry-[a-f0-9]{32}\.js)" defer>/g)];
     assert.equal(scripts.length, 1, 'Expected one Expo entry on pilot ' + route);
@@ -166,9 +168,12 @@ async function checkServedTeamClient(send = fetch, mobile = false, expectedDiges
   const bundle = bytes.toString('utf8');
   if (expectedDigest) {
     assert.equal(createHash('sha256').update(bytes).digest('hex'), expectedDigest, 'Unapproved pilot entry digest');
-    assert.ok(/['"]get_request_offer_page_v4['"]/.test(bundle) && /['"]get_request_contact['"]/.test(bundle) &&
-      !/['"](?:get_request_offer_page_v5|get_request_contact_v2)['"]/.test(bundle),
-    'Restore a reviewed client with badge-free reads on older servers');
+    if (/['"](?:get_request_offer_page_v5|get_request_contact_v2)['"]/.test(bundle)) {
+      assert.ok(verifyNotice && /['"]get_request_offer_page_v[45]['"]/.test(bundle) &&
+        /['"]get_request_contact(?:_v2)?['"]/.test(bundle),
+      'Use a badge-free client or verify the installed notice-aware readers with a linked Preview workdir');
+      await verifyNotice();
+    } else assertBadgeFreeReads(bundle);
   }
   assert.ok(bundle.includes(JSON.stringify(origin)), 'Pilot bundle missing the Clu Preview backend');
   require('./request-team-client.cjs').checkTeamClient({ [entry]: bundle });
@@ -176,16 +181,16 @@ async function checkServedTeamClient(send = fetch, mobile = false, expectedDiges
 }
 
 // A desktop-only fallback leaves Android users stranded if an update fails.
-async function checkTeamRecovery(send = fetch, expectedDigest) {
-  const desktop = await checkServedTeamClient(send, false, expectedDigest);
-  const android = await checkServedTeamClient(send, true, expectedDigest);
+async function checkTeamRecovery(send = fetch, expectedDigest, verifyNotice) {
+  const desktop = await checkServedTeamClient(send, false, expectedDigest, verifyNotice);
+  const android = await checkServedTeamClient(send, true, expectedDigest, verifyNotice);
   assert.equal(android, desktop, 'Android and desktop received different team clients');
   return desktop;
 }
 
 // Read only. A reviewer supplies an existing deployment ID and the entry hash
 // saved at approval. No publication, alias change or relaxed promotion check.
-async function verifyPilotRestore(id, digest, send = fetch) {
+async function verifyPilotRestore(id, digest, send = fetch, workdir) {
   assert.ok(typeof id === 'string' && /^[a-z0-9]{1,58}$/.test(id) && id !== 'account',
     'Expected a Clu deployment ID or pilot');
   assert.ok(typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest), 'Expected the approved entry SHA-256');
@@ -194,7 +199,28 @@ async function verifyPilotRestore(id, digest, send = fetch) {
     return send('https://clu--' + id + '.expo.app' + new URL(url).pathname, options);
   };
   await checkServedPilotPermissions(read);
-  return checkTeamRecovery(read, digest);
+  // Both device checks are pinned to the same approved bytes. Never infer
+  // that a v2/v5 reader respects offer notices from its name or migration ID.
+  let proof;
+  const verifyNotice = workdir && (() => proof ??= require('./preview-reader-proof.cjs').assertRecoveryBackend(workdir));
+  return checkTeamRecovery(read, digest, verifyNotice);
+}
+
+function assertBadgeFreeReads(bundle) {
+  assert.ok(/['"]get_request_offer_page_v4['"]/.test(bundle) && /['"]get_request_contact['"]/.test(bundle) &&
+    !/['"](?:get_request_offer_page_v5|get_request_contact_v2)['"]/.test(bundle),
+  'Restore a reviewed client with badge-free reads on older servers');
+}
+
+// The release owner records this pair only after both participants have
+// signed in and exercised the team actions at the independent deployment.
+// The fallback must also work if the database is unavailable for inspection.
+async function verifyStandby(record, send = fetch) {
+  const match = /^([a-z0-9]{1,58})\.([a-f0-9]{64})$/.exec(record ?? '');
+  assert.ok(match && !['pilot', 'account'].includes(match[1]),
+    'Expected an independently tested Clu deployment ID and approved SHA-256');
+  await verifyPilotRestore(match[1], match[2], send);
+  return 'https://clu--' + match[1] + '.expo.app/sign-in';
 }
 
 // An Android check or a healthy scheduled worker won't catch a blocked browser.
@@ -226,24 +252,27 @@ async function main() {
       target(process.env);
       require('./request-team-client.cjs').checkTeamSource();
     }
+  } else if (command === 'verify-standby') {
+    console.log(await verifyStandby(process.env.CLU_PREVIEW_TEAM_STANDBY));
   } else if (command === 'verify-restore') {
-    assert.equal(args.length, 2, 'Expected deployment ID and approved entry SHA-256');
-    console.log('Verified team recovery entry', await verifyPilotRestore(args[0], args[1]));
+    assert.ok(args.length === 2 || args.length === 3, 'Expected deployment ID, approved entry SHA-256 and optional linked Preview workdir');
+    console.log('Verified team recovery entry', await verifyPilotRestore(args[0], args[1], fetch, args[2]));
   } else if (command === 'verify-pilot' || command === 'verify-team-pilot') {
     if (command === 'verify-pilot') {
       await checkServedPilotPermissions();
       console.log('Verified Permissions-Policy on the published pilot authentication pages.');
     }
     console.log('Verified Preview sign-in, request routes and team controls for Android browsers and desktop in', await checkTeamRecovery());
-  } else if (command === 'target' || command === 'smoke') {
+  } else if (['target', 'smoke', 'recovery-smoke'].includes(command)) {
     target(process.env);
     const response = await fetch(origin + '/auth/v1/settings', {
       headers: { apikey: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }, redirect: 'error', signal: AbortSignal.timeout(20000),
     });
     assert.ok(response.ok && (await response.json()).external?.email === true, 'Preview email Auth check failed');
-    if (command === 'smoke') {
+    if (command !== 'target') {
       await checkDeletionPreflight();
-      await require('./preview-sfu.cjs').requireReadiness(process.env);
+      const workdir = command === 'recovery-smoke' ? process.env.CLU_PREVIEW_WORKDIR ?? '' : undefined;
+      await require('./preview-sfu.cjs').requireReadiness(process.env, fetch, Date.now, workdir);
       const callback = await fetch(origin + '/functions/v1/email-verified', { redirect: 'error', signal: AbortSignal.timeout(20000) });
       assert.ok(callback.ok && (await callback.text()).startsWith('Clu\n'), 'Preview email callback check failed');
     }
@@ -251,6 +280,6 @@ async function main() {
 }
 
 module.exports = { project, expoProject, eligible, target, prepare, deferred, badgeFile, noticeFile, endpointFile, stagedBadges,
-  checkDeletionPreflight, checkTeamRecovery, verifyPilotRestore,
+  checkDeletionPreflight, checkTeamRecovery, verifyPilotRestore, verifyStandby, assertBadgeFreeReads,
   assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -143,6 +143,16 @@ jobs:
           else
             echo 'available=no' >> "$GITHUB_OUTPUT"
           fi
+      - name: Recheck the independently tested team client
+        if: steps.recovery.outputs.available == 'yes'
+        env:
+          CLU_PREVIEW_TEAM_STANDBY: ${{ vars.CLU_PREVIEW_TEAM_STANDBY }}
+        run: |
+          if [[ -n "$CLU_PREVIEW_TEAM_STANDBY" ]]; then
+            node scripts/release/preview.cjs verify-standby
+          else
+            echo '::warning::Only the pilot is available. Record a signed-in team recovery deployment before retiring any working client.'
+          fi
       - name: Deploy Preview migrations and Edge Functions
         id: backend
         env:
@@ -210,12 +220,18 @@ jobs:
         if: failure() && (steps.backend.outcome == 'failure' || steps.backend.outcome == 'success')
         env:
           RECEIPT_ONLY: ${{ steps.source.outputs.reuse }}
+          CLU_PREVIEW_TEAM_STANDBY: ${{ vars.CLU_PREVIEW_TEAM_STANDBY }}
         run: |
           echo 'The backend may have changed. Pause releases and inspect the migration history. Do not assume the previous APK can settle active teams.' >> "$GITHUB_STEP_SUMMARY"
           if node scripts/release/preview.cjs verify-team-pilot; then
             echo 'The [web pilot](https://clu--pilot.expo.app/sign-in) serves team controls. Confirm sign-in and all three actions on disposable requests before directing students there.' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo 'No compatible web fallback verified. Check a previously approved deployment with `node scripts/release/preview.cjs verify-restore DEPLOYMENT_ID SHA256` before restoring the pilot. Follow docs/preview-deployment.md and repeat signed-in team checks before resuming.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Pilot unavailable. Follow docs/preview-deployment.md to restore an approved client or stage a web recovery for an interrupted reader install.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -n "$CLU_PREVIEW_TEAM_STANDBY" ]] && standby=$(node scripts/release/preview.cjs verify-standby); then
+            printf 'Recheck sign-in, completion, cancellation and departure on the [independent team client](%s) before sharing it.\n' "$standby" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No independent client verified. Keep any working build available and pause distribution.' >> "$GITHUB_STEP_SUMMARY"
           fi
           if [[ "$RECEIPT_ONLY" == true ]]; then
             echo 'This run reuses a fixed APK. If superseded, start a new eligible release. A retry cannot replace this APK.' >> "$GITHUB_STEP_SUMMARY"

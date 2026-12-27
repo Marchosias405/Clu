@@ -25,7 +25,7 @@ function backendDigest() {
   return hash.digest('hex');
 }
 
-async function checkHosted(env, send = fetch, { afterDeployment = false } = {}) {
+async function checkHosted(env, send = fetch, { afterDeployment = false, interruptedWeb = false } = {}) {
   target(env);
   const headers = { apikey: env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' };
   const rpcs = [['is_my_sfu_verified', {}], ['confirm_my_sfu_email', { p_code: '' }]];
@@ -37,8 +37,14 @@ async function checkHosted(env, send = fetch, { afterDeployment = false } = {}) 
       p_backup_email: null, p_action: 'backup-status', p_digest: null, p_revision: null,
     }]);
     // Do not promote a partial rollout that still exposes the old badge readers.
-    rpcs.push(['get_request_contact_v3', { p_request_id: null, p_other_profile_id: null }],
-      ['get_request_offer_page_v6', { p_request_id: null, p_limit: 1, p_offset: 0 }],
+    const contact = { p_request_id: null, p_other_profile_id: null };
+    const offers = { p_request_id: null, p_limit: 1, p_offset: 0 };
+    if (interruptedWeb) {
+      rpcs.push(['get_request_contact', contact], ['get_request_offer_page_v4', offers],
+        ['get_request_contact_v2', contact], ['get_request_offer_page_v5', offers]);
+    }
+    rpcs.push(['get_request_contact_v3', contact, interruptedWeb],
+      ['get_request_offer_page_v6', offers, interruptedWeb],
       ['submit_my_request_offer_with_notice', {
         p_action: null, p_target_id: null, p_expected_round: null, p_expected_points: null, p_message: null,
       }],
@@ -47,13 +53,15 @@ async function checkHosted(env, send = fetch, { afterDeployment = false } = {}) 
         p_expected_revision: null, p_offer_id: null, p_replace_id: null,
       }]);
   }
-  // Missing RPCs give PGRST202. Every entry point must reject anonymous callers.
-  for (const [rpc, body] of rpcs) {
+  // Only a web recovery export for the known interrupted install expects
+  // BOTH new readers to be absent. Any other failure must stop the release.
+  for (const [rpc, body, missing] of rpcs) {
     const response = await send(origin + '/rest/v1/rpc/' + rpc, {
       method: 'POST', redirect: 'error', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
     });
-    assert.ok(response.status === 401 && (await response.json()).code === '42501',
-      'Missing or incorrectly exposed Preview RPC ' + rpc);
+    const [status, code] = missing ? [404, 'PGRST202'] : [401, '42501'];
+    assert.ok(response.status === status && (await response.json()).code === code,
+      'Unexpected availability or access for Preview RPC ' + rpc);
   }
   const worker = await send(origin + '/functions/v1/sfu-verification', {
     method: 'HEAD', redirect: 'error', headers, signal: AbortSignal.timeout(15000),
@@ -68,8 +76,10 @@ async function checkHosted(env, send = fetch, { afterDeployment = false } = {}) 
   }
 }
 
-async function requireReadiness(env, send = fetch, clock = Date.now) {
-  await checkHosted(env, send, { afterDeployment: true });
+async function requireReadiness(env, send = fetch, clock = Date.now, recoveryWorkdir) {
+  const interruptedWeb = recoveryWorkdir !== undefined;
+  if (interruptedWeb) await require('./preview-reader-proof.cjs').assertRecoveryBackend(recoveryWorkdir, { interruptedWeb });
+  await checkHosted(env, send, { afterDeployment: true, interruptedWeb });
   const now = clock();
   const match = /^(\d{13})\.([a-f0-9]{64})$/.exec(env.CLU_PREVIEW_SFU_CHECK || '');
   assert.ok(match && match[2] === backendDigest() && Number(match[1]) <= now && now - Number(match[1]) < day,

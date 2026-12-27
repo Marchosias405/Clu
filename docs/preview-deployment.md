@@ -42,16 +42,35 @@ Keep a signed, team-capable APK and its checksum available independently of the 
 - If the pilot is unavailable, CI allows only an owner-approved plan containing a subset of the offer notice, legacy request compatibility and versioned badge endpoint repairs. Any other pending migration blocks the whole plan. The outage path stops before Edge deployment or an APK build, even after a successful repair. Check the actual history before retrying. Restore the previous compatible web build or, once hosted checks pass, run `npm run web:publish-pilot` from the tested revision. Repeat the signed-in checks before restarting normal delivery.
 - If a check fails, pause distribution and restore a compatible pilot. Keep the working client accessible until its replacement passes. Never roll back the team RPC to work around a failed client.
 
+### Keep a second way to reach accepted requests
+
+Use an approved, team-capable [immutable Expo deployment](https://docs.expo.dev/eas/hosting/deployments-and-aliases/) as a spare. Its URL keeps working independently of the `pilot` alias. It still depends on Expo Hosting and Preview Auth.
+
+1. In the Clu Hosting dashboard, match the deployment ID and URL to the approved release. Choose a client that skips contact v2 and offer page v5. Run `node scripts/release/preview.cjs verify-restore DEPLOYMENT_ID SHA256` using the saved entry hash. Keep the old client available throughout.
+2. Open `https://clu--DEPLOYMENT_ID.expo.app/sign-in` in fresh Android and desktop browsers. Use the same Preview accounts. Never transfer sessions between origins. Before promising social sign-in, have the owner approve the exact `/auth/social-callback` URL on this origin in Preview Auth and test both providers. Never add a wildcard. Check MFA and the exact deletion-status CORS origin too.
+3. Run the two-account checks above from this URL, switching roles. Record date, source revision, login methods, completion, cancellation, departure and both balances. Save no passwords, codes or tokens. CI rehearses the three actions on a separate local origin with both new badge readers unavailable. These local tests cannot verify hosted logins.
+4. Only after those checks pass, record `DEPLOYMENT_ID.SHA256` as `CLU_PREVIEW_TEAM_STANDBY` in the GitHub `preview` environment. Use the actual ID and 64-character hash. The workflow checks that deployment before normal changes and checks it again after a failed deployment. If no record is configured it warns that only the pilot is available. A failed check of a configured spare stops normal changes.
+5. During an outage, run `node scripts/release/preview.cjs verify-standby` with the recorded value in the environment. Recheck both sign-ins and all three actions before sharing the returned URL. Keep the deployment and callback available until every affected user has another tested route. Never use the old single-helper controls to settle a team.
+
 ### Restore an approved web pilot
 
 Use this only to recover a previously approved client. New releases still require the normal backend checks, SFU receipt and owner approvals.
 
 1. At a successful rollout, save the immutable Expo deployment ID, source commit and **Pilot entry SHA-256** printed by `npm run web:pilot` with the signed-in test results. Record the previous working deployment too. Keep this evidence outside the affected site.
 2. During an outage, confirm the saved ID belongs to the Clu project in Expo Hosting. Recheck that the team RPC is still installed. Use the saved hash from the approved release. Never learn the expected hash from a candidate during an outage.
-3. Run `node scripts/release/preview.cjs verify-restore DEPLOYMENT_ID SHA256` with those two values. The command only reads public files. It checks auth-page permissions, the same approved entry bytes on desktop and Android, team controls and support for older servers that return no badge. It needs no new badge RPC, email or build. It cannot confirm sign-in or the state of a wallet.
-4. Stop if the ID, prior approval, digest, test record or check is missing or inconsistent. Keep any working client accessible. Complete the approved repair and use the normal publish procedure if there is no suitable prior deployment.
+3. Run `node scripts/release/preview.cjs verify-restore DEPLOYMENT_ID SHA256`. It checks auth-page permissions, the same approved entry on desktop and Android, team controls and badge-free reads. A client that uses contact v2 or offer page v5 needs one more argument, the absolute path to a separate Supabase workdir linked to Clu Preview. The pinned CLI compares the installed readers, offer notice checks, grants and team functions to the reviewed source using a read-only catalog query. A version number alone cannot establish compatibility. Unverified or older unprotected readers stop the restore.
+4. Stop if the ID, prior approval, digest, test record or check is missing or inconsistent. Keep any working client accessible. If no deployment qualifies, complete the approved repair or use the interrupted-install procedure below.
 5. With release-owner approval, use [Expo’s existing deployment alias procedure](https://docs.expo.dev/eas/hosting/deployments-and-aliases/) from the Clu project. Run `eas deploy:alias --id=DEPLOYMENT_ID --alias=pilot` for that exact deployment only. Keep the production and recovery aliases unchanged.
-6. Run `node scripts/release/preview.cjs verify-restore pilot SHA256` with the same digest. Repeat the signed-in checks above on disposable requests before sending users back to the pilot. Stop distribution if either device fails. Restoring the client does not repair previously installed database readers.
+6. Run `node scripts/release/preview.cjs verify-restore pilot SHA256` with the same digest and, for v2/v5, the same workdir so the database is checked again. Repeat the signed-in checks above on disposable requests before sending users back to the pilot. Stop distribution if either device fails. Restoring the client does not repair previously installed database readers.
+
+### Stage a web client for an interrupted install
+
+Use this only if the earlier offer notice migration is already installed and **both** contact v3 and offer page v6 are missing. Normal web and APK releases still require both endpoints.
+
+1. Use a reviewed checkout and the normal Preview settings, including a fresh `CLU_PREVIEW_SFU_CHECK`. Set `CLU_PREVIEW_WORKDIR` locally to a separate CLI workdir linked only to `udbijakeasbvoycjyghe`. Keep administrative credentials out of app settings and the export.
+2. With release approval, run `npm run web:stage-recovery`. The command exports the current client separately, checks the installed privacy rules, older readers, Auth, team operations, workers and email receipt, then uploads an independent web deployment. It changes no alias, schema or Android build. A partial reader pair, unexpected API response or failed check stops the upload.
+3. Match the new deployment to the local entry hash. Verify it on both platforms using the steps above. Check that the older offer and contact reads work without badges. Obtain approval for this exact candidate before switching `pilot`, then repeat the checks on the alias.
+4. Complete the approved endpoint repair separately. Return to `npm run web:publish-pilot` after normal smoke passes. Never change migration history to work around a failed check.
 
 ### Offer badges during a partial deployment
 
@@ -96,7 +115,7 @@ The final check runs after the database, Edge Functions and smoke tests. A compe
 
 ## Browser deletion status
 
-Set the Preview Edge Function variable `DELETION_ALLOWED_WEB_ORIGINS` to `https://clu--pilot.expo.app`. Use the exact origin of the app that stores the receipt. Keep other environments separate. The Android client and the scheduled worker can both work while a missing web origin blocks every browser status check.
+Keep `https://clu--pilot.expo.app` in the Preview Edge Function variable `DELETION_ALLOWED_WEB_ORIGINS`. For an approved independent deployment, append its exact HTTPS origin separated by a comma. Never use a wildcard or include other environments. A browser can only check a receipt saved on its own origin. Test each origin separately.
 
 The Preview smoke test sends an OPTIONS request with the pilot origin, POST method and the two headers used by the browser. To repeat just that check, run `node -e "require('./scripts/release/preview.cjs').checkDeletionPreflight()"` from the project root. It sends no receipt and starts no deletion.
 
