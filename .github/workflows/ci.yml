@@ -191,6 +191,9 @@ jobs:
       - name: Run database tests
         run: ./node_modules/.bin/supabase test db --local
 
+      - name: Verify catalog import atomicity and enrollment preservation
+        run: node scripts/test-sfu-catalog-import.cjs --local
+
       - name: Verify the recovery checks against the installed schema
         shell: bash
         run: |

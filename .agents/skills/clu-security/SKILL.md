@@ -26,7 +26,7 @@ Record skipped cases separately. Only the two database-backed catalog checks are
 | `requests` | Offers, contact cards, points and team decisions respect participant roles. |
 | `messages` | Chats, notification state and realtime subscriptions stay with the correct account. |
 | `admin` | Moderation, appeals and reports keep role checks and retry behavior. |
-| `catalog` | Course selection, imports and worker operations respect identity, source and admin rules. The two database import tests require the separate local SQL job. |
+| `catalog` | Course selection, imports and worker operations respect identity, source and admin rules. In PR CI, the `Database migrations and pgTAP` job runs both SQL cases against its disposable stack after pgTAP. |
 | `interface` | Confirmation, navigation, email callbacks, message layout and policy links respect privacy and account state. |
 | `release` | Bundles exclude private data, Edge workers enforce boundaries and release safeguards stay intact. |
 
