@@ -53,6 +53,21 @@ test('an interrupted rollout preserves legacy reads without disclosing badges an
   assert.match(bridge, /grant execute on function messaging_private\.request_contact_v2/);
   assert.match(bridge, /public\.get_request_offer_page_v5\(uuid,integer,integer\) to authenticated/);
   assert.doesNotMatch(plan.files[1].sql.toString(), /get_request_contact_v3|get_request_offer_page_v6/);
+  // The later repair must not mask an earlier outage in a migration that
+  // replaced the functions while their EXECUTE grants were still withheld.
+  for (const file of plan.files.slice(1)) {
+    const sql = file.sql.toString().replace(/\s+/g, ' ').trim();
+    const grant = sql.lastIndexOf('grant execute on function ');
+    const revoke = sql.lastIndexOf('revoke all on function ');
+    assert.ok(revoke > sql.lastIndexOf('create or replace function ') && grant > revoke);
+    assert.match(sql.slice(grant), / to authenticated; notify pgrst, 'reload schema'; commit;$/);
+    assert.match(sql.slice(revoke, grant), / from public, anon, authenticated, service_role; $/);
+    assert.doesNotMatch(sql.slice(0, grant), /commit;/);
+    for (const signature of ['messaging_private.request_contact_v2(uuid,uuid)', 'public.get_request_contact_v2(uuid,uuid)',
+      'request_private.offer_page_v5(uuid,integer,integer)', 'public.get_request_offer_page_v5(uuid,integer,integer)']) {
+      assert.ok(sql.slice(revoke, grant).includes(signature) && sql.slice(grant).includes(signature), signature);
+    }
+  }
   assert.match(plan.files[2].sql.toString(), /create or replace function public\.get_request_contact_v3/);
   assert.match(plan.files[2].sql.toString(), /create or replace function public\.get_request_offer_page_v6/);
   for (const names of [[badgeFile], [noticeFile, badgeFile], [badgeFile, noticeFile], [endpointFile, noticeFile]]) {
@@ -75,6 +90,32 @@ test('an interrupted rollout preserves legacy reads without disclosing badges an
     result.stderr = list(...remaining);
     guard('check', snapshotPlan(project, root, remaining).digest);
   }
+});
+
+test('a pilot outage allows only approved request repairs, never a mixed or expanded rollout', t => {
+  const { root, result, migration, guard, cli } = setup(t);
+  const team = '20261227021000_request_teams.sql';
+  const repairs = [noticeFile, '20261227064831_legacy_request_compatibility.sql', endpointFile];
+  for (const name of [team, ...repairs]) fs.copyFileSync(path.join('supabase/migrations', name), migration(name));
+  result.stderr = list(...repairs);
+  const { digest } = snapshotPlan(project, root, repairs);
+  assert.throws(() => guard('repair-only'), /approve-preview-migration/);
+  let pushes = 0;
+  guard('repair-only', digest, args => {
+    if (!args.includes('--yes')) return cli(args);
+    const dir = path.join(args.at(-1), 'supabase/migrations');
+    for (const file of repairs) assert.deepEqual(fs.readFileSync(path.join(dir, file)), fs.readFileSync(migration(file)));
+    assert.notDeepEqual(fs.readFileSync(path.join(dir, team)), fs.readFileSync(migration(team)));
+    pushes++;
+  });
+  assert.equal(pushes, 1);
+  for (const extra of [team, current]) {
+    const mixed = [extra, ...repairs];
+    result.stderr = list(...mixed);
+    assert.throws(() => guard('repair-only', snapshotPlan(project, root, mixed).digest), /Restore the team-capable pilot/);
+  }
+  result.stderr = list(endpointFile);
+  assert.throws(() => guard('repair-only', digest), /approve-preview-migration/);
 });
 
 test('backup email setup and the shared mail limits must roll out in order together', t => {

@@ -130,10 +130,11 @@ async function checkServedPilotPermissions(send = fetch) {
 // A local export or an old APK receipt says nothing about what students can
 // still open. Check the live alias, including a direct request link. Never
 // execute remote JavaScript or follow an asset URL to a different host.
-async function checkServedTeamClient(send = fetch) {
+async function checkServedTeamClient(send = fetch, mobile = false) {
   async function read(route, type, limit) {
     const response = await send(pilot + route, {
       method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store',
+      headers: { 'User-Agent': mobile ? 'Mozilla/5.0 (Linux; Android 14) Chrome/130.0 Mobile' : 'Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0' },
       signal: AbortSignal.timeout(30000),
     });
     try {
@@ -164,6 +165,14 @@ async function checkServedTeamClient(send = fetch) {
   assert.ok(bundle.includes(JSON.stringify(origin)), 'Pilot bundle missing the Clu Preview backend');
   require('./request-team-client.cjs').checkTeamClient({ [entry]: bundle });
   return entry;
+}
+
+// A desktop-only fallback leaves Android users stranded if an update fails.
+async function checkTeamRecovery(send = fetch) {
+  const desktop = await checkServedTeamClient(send);
+  const android = await checkServedTeamClient(send, true);
+  assert.equal(android, desktop, 'Android and desktop received different team clients');
+  return desktop;
 }
 
 // An Android check or a healthy scheduled worker won't catch a blocked browser.
@@ -200,7 +209,7 @@ async function main() {
       await checkServedPilotPermissions();
       console.log('Verified Permissions-Policy on the published pilot authentication pages.');
     }
-    console.log('Verified live Preview sign-in, request routes and team controls in', await checkServedTeamClient());
+    console.log('Verified Preview sign-in, request routes and team controls for Android browsers and desktop in', await checkTeamRecovery());
   } else if (command === 'target' || command === 'smoke') {
     target(process.env);
     const response = await fetch(origin + '/auth/v1/settings', {
@@ -217,6 +226,6 @@ async function main() {
 }
 
 module.exports = { project, expoProject, eligible, target, prepare, deferred, badgeFile, noticeFile, endpointFile, stagedBadges,
-  checkDeletionPreflight,
+  checkDeletionPreflight, checkTeamRecovery,
   assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

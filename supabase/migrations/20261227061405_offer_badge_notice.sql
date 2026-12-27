@@ -118,5 +118,14 @@ begin
 end;
 $$;
 
+-- Earlier staging withheld these grants. Restore legacy reads atomically
+-- with both notice-aware bodies, even if the next migration never starts.
+revoke all on function messaging_private.request_contact_v2(uuid,uuid),
+  public.get_request_contact_v2(uuid,uuid), request_private.offer_page_v5(uuid,integer,integer),
+  public.get_request_offer_page_v5(uuid,integer,integer) from public, anon, authenticated, service_role;
+grant execute on function messaging_private.request_contact_v2(uuid,uuid),
+  public.get_request_contact_v2(uuid,uuid), request_private.offer_page_v5(uuid,integer,integer),
+  public.get_request_offer_page_v5(uuid,integer,integer) to authenticated;
+
 notify pgrst, 'reload schema';
 commit;

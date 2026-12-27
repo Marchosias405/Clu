@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight,
-  assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient } = require('./preview.cjs');
+  assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient, checkTeamRecovery } = require('./preview.cjs');
 const { checkVersions, submitOrResume, waitForApk } = require('./preview-apk.cjs');
 const { checkTeamClient, checkTeamSource } = require('./request-team-client.cjs');
 
@@ -61,6 +61,11 @@ test('the live fallback serves the same Preview team client on sign-in and all r
   };
   assert.equal(await checkServedTeamClient(serve()), path);
   assert.deepEqual(seen, ['/sign-in', '/requests', '/requests/offers', '/requests/00000000-0000-4000-8000-000000000001', path]);
+  assert.equal(await checkTeamRecovery(serve()), path);
+  const androidOnly = overrides => (url, options) =>
+    serve(options.headers['User-Agent'].includes('Android') ? overrides : {})(url, options);
+  await assert.rejects(checkTeamRecovery(androidOnly({ '/requests/offers': { status: 503 } })), /Unavailable/);
+  await assert.rejects(checkTeamRecovery(androidOnly({ [path]: { body: bundle.replace("'leave'", "'quit'") } })), /team support/);
   for (const [override, error] of [
     [{ '/sign-in': { status: 503 } }, /Unavailable/],
     [{ '/requests': { body: tag.replace(path, 'https://outside.invalid' + path) } }, /Expo entry/],
@@ -458,13 +463,31 @@ test('Preview requires successful smoke and APK verification before sharing the 
     'TESTED_SHA="$APK_SHA" node scripts/release/preview-apk.cjs verify "$RUNNER_TEMP/apk-receipt/build.json"',
     "printf 'Preview deployed at `%s`. [Install the Android APK](%s) built from `%s`.\\n' \"$TESTED_SHA\" \"$APK_PAGE\" \"$APK_SHA\" >> \"$GITHUB_STEP_SUMMARY\"",
   ]);
-  // The old alias may lack team controls while its replacement needs new
-  // RPCs. Never require the alias to work before the approved backend repair.
+  // A missing fallback must stop normal deployment without blocking the
+  // approved badge repair needed to restore the pilot itself.
+  const recovery = steps.find(step => step.includes('id: recovery'));
+  const lines = step => step.split('        run: |\n')[1].trim().split('\n').map(line => line.trim());
+  assert.deepEqual(lines(recovery), [
+    'if node scripts/release/preview.cjs verify-team-pilot; then',
+    "echo 'available=yes' >> \"$GITHUB_OUTPUT\"", 'else', "echo 'available=no' >> \"$GITHUB_OUTPUT\"", 'fi',
+  ]);
+  assert.doesNotMatch(recovery, /secrets\.|continue-on-error/);
+  const backend = steps.find(step => step.includes('id: backend'));
+  assert.ok(backend.includes('TEAM_RECOVERY: ${{ steps.recovery.outputs.available }}'));
+  const deploy = lines(backend);
+  assert.deepEqual(deploy.slice(deploy.indexOf('if [[ "$TEAM_RECOVERY" == no ]]; then'), -1)
+    .filter(line => !line.startsWith('echo ')), [
+    'if [[ "$TEAM_RECOVERY" == no ]]; then',
+    'node scripts/release/preview-migrations.cjs repair-only "$RUNNER_TEMP/preview-db"',
+    'exit 1', 'fi', 'test "$TEAM_RECOVERY" = yes',
+    'node scripts/release/preview-migrations.cjs apply "$RUNNER_TEMP/preview-db"',
+  ]);
+  assert.match(deploy.at(-1), /^"\$cli" functions deploy /);
   const main = 'test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TESTED_SHA"';
   const live = 'run: node scripts/release/preview.cjs verify-team-pilot';
   const hosted = 'run: ' + commands[0];
   const order = [
-    'preview-migrations.cjs check', 'request-team-client.cjs "$APK_SHA"', main,
+    'preview-migrations.cjs check', 'request-team-client.cjs "$APK_SHA"', 'id: recovery', main,
     'preview-migrations.cjs apply', '"$cli" functions deploy', hosted, live,
     'preview-apk.cjs submit', 'preview-apk.cjs wait', main, live, 'id: publish',
   ];
@@ -474,7 +497,6 @@ test('Preview requires successful smoke and APK verification before sharing the 
     assert.ok(position > previous, 'Missing or out of order: ' + command);
     previous = position;
   }
-  assert.doesNotMatch(workflow.slice(0, workflow.indexOf(hosted)), /verify-(team-)?pilot/);
   for (const step of steps.filter(step => step.includes(live) || step.includes(hosted))) {
     assert.doesNotMatch(step, /continue-on-error|^        if:/m);
     assert.ok(step.trimEnd().endsWith(live) || step.trimEnd().endsWith(hosted));

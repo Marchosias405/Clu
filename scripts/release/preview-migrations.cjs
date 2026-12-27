@@ -135,8 +135,12 @@ function readOwnerApproval(digest) {
   return hasOwnerApproval(JSON.parse(result.stdout), sha, digest);
 }
 
+// An unavailable pilot may itself need the badge repair before it can be
+// republished. Never install team support or unrelated SQL in recovery mode.
+const pilotRepairs = new Set([noticeFile, '20261227064831_legacy_request_compatibility.sql', endpointFile]);
+
 function guardMigrations(mode, workdir, isApproved, cli, report) {
-  assert.ok(['check', 'apply'].includes(mode), 'Expected check or apply');
+  assert.ok(['check', 'apply', 'repair-only'].includes(mode), 'Expected check, apply or repair-only');
   const db = path.join(workdir, 'supabase');
   const linked = fs.readFileSync(path.join(db, '.temp', 'project-ref'), 'utf8').trim();
   assert.equal(linked, project, 'Unexpected linked Supabase Preview project');
@@ -144,6 +148,10 @@ function guardMigrations(mode, workdir, isApproved, cli, report) {
   const args = ['db', 'push', '--linked', '--include-all'];
   const dry = cli([...args, '--dry-run', '--workdir', workdir]);
   const names = parsePlan(dry.stdout, dry.stderr);
+  if (mode === 'repair-only') {
+    assert.ok(names.every(name => pilotRepairs.has(name)),
+      'Restore the team-capable pilot first. Only an approved request repair plan can run during an outage.');
+  }
   // The first release used a different SFU quota key. Never enable its
   // writer on its own, or assume an interrupted rollout has no old keys.
   const setup = names.findIndex(name => name.startsWith('20261224070500_'));
