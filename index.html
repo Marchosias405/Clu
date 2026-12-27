@@ -2,7 +2,7 @@
 <html lang="en-CA">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; script-src 'self'; connect-src https://ncinkovzwdwkxphkohzl.supabase.co/rest/v1/rpc/ios_launch_count; form-action https://clu--pilot.expo.app">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com; font-src 'self'; script-src 'self' https://www.googletagmanager.com/gtag/js; connect-src https://ncinkovzwdwkxphkohzl.supabase.co/rest/v1/rpc/ios_launch_count https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com; form-action https://clu--pilot.expo.app">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Clu — Campus life is better together</title>
@@ -21,6 +21,8 @@
   <link rel="stylesheet" href="landing.css?v=695c6f56c48e">
   <script defer src="landing.js?v=9139acecb3d4"></script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Clu","url":"https://joinclu.app/"}</script>
+  <link rel="stylesheet" href="/visits.css?v=d05c012adf61">
+  <script defer src="/visits.js?v=09bd4bc7b686" data-measurement="G-R523J9X78C"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to main content</a>
@@ -206,5 +208,26 @@
   </form>
   <a class="directory" href="https://clu--pilot.expo.app/courses/review-directory">All course reviews in the web pilot <svg aria-hidden="true"><use href="#open"/></svg></a>
 </dialog>
+<div class="visit-settings wrap" hidden>
+  <button type="button" aria-controls="visit-choice" aria-expanded="false">Cookie settings</button>
+  <p role="status"></p>
+</div>
+<aside class="visit-choice" id="visit-choice" aria-labelledby="visit-title" hidden>
+  <div>
+    <strong id="visit-title">Help us improve Clu?</strong>
+    <p>Allow Google Analytics cookies to count visits to our public pages. Clu works either way.</p>
+    <details>
+      <summary>What gets shared?</summary>
+      <p>With your permission, Google receives the public page, browser and device information, a cookie ID and the time of your visit. It uses your IP address to estimate your region. Advertising features are off.</p>
+      <p>This setting covers this website only. Your Clu profile, messages and course searches stay out of Analytics. We remember your choice in this browser for 90 days. You can change it under Cookie settings at the bottom of any page.</p>
+      <p><a href="https://policies.google.com/technologies/partner-sites" rel="noreferrer">How Google uses site data</a> or <a href="mailto:support@joinclu.app">contact Clu</a>.</p>
+    </details>
+  </div>
+  <div class="visit-buttons">
+    <button type="button" value="no">Decline</button>
+    <button type="button" value="yes">Allow</button>
+  </div>
+</aside>
+
 </body>
 </html>
