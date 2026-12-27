@@ -147,12 +147,7 @@ jobs:
         if: steps.recovery.outputs.available == 'yes'
         env:
           CLU_PREVIEW_TEAM_STANDBY: ${{ vars.CLU_PREVIEW_TEAM_STANDBY }}
-        run: |
-          if [[ -n "$CLU_PREVIEW_TEAM_STANDBY" ]]; then
-            node scripts/release/preview.cjs verify-standby
-          else
-            echo '::warning::Only the pilot is available. Record a signed-in team recovery deployment before retiring any working client.'
-          fi
+        run: node scripts/release/preview.cjs require-standby
       - name: Deploy Preview migrations and Edge Functions
         id: backend
         env:
@@ -166,7 +161,7 @@ jobs:
           test "$(cat "$RUNNER_TEMP/preview-db/supabase/.temp/project-ref")" = "$PREVIEW_REF"
           if [[ "$TEAM_RECOVERY" == no ]]; then
             node scripts/release/preview-migrations.cjs repair-only "$RUNNER_TEMP/preview-db"
-            echo 'Team recovery unavailable. Only approved request repairs were eligible. Restore the web pilot before continuing.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Team recovery unavailable. Only approved request repairs were eligible. For a stale MFA worker, follow the separate repair procedure in docs/preview-deployment.md before restoring the pilot.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           test "$TEAM_RECOVERY" = yes
@@ -178,7 +173,9 @@ jobs:
           CLU_PREVIEW_SFU_CHECK: ${{ vars.CLU_PREVIEW_SFU_CHECK }}
         run: eas env:exec preview 'node scripts/release/preview.cjs smoke' --non-interactive
       - name: Check the live team recovery route before building
-        run: node scripts/release/preview.cjs verify-team-pilot
+        env:
+          CLU_PREVIEW_TEAM_STANDBY: ${{ vars.CLU_PREVIEW_TEAM_STANDBY }}
+        run: node scripts/release/preview.cjs verify-team-pilot && node scripts/release/preview.cjs require-standby
       - name: Submit or resume this workflow's signed Preview APK
         if: steps.source.outputs.reuse == 'false'
         env:
@@ -203,7 +200,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TESTED_SHA"
       - name: Recheck the live team recovery route after the build wait
-        run: node scripts/release/preview.cjs verify-team-pilot
+        env:
+          CLU_PREVIEW_TEAM_STANDBY: ${{ vars.CLU_PREVIEW_TEAM_STANDBY }}
+        run: node scripts/release/preview.cjs verify-team-pilot && node scripts/release/preview.cjs require-standby
       - name: Verify Preview and publish the install link
         id: publish
         shell: bash

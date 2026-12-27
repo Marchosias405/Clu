@@ -5,6 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const project = 'udbijakeasbvoycjyghe';
+// The CLI resolves an inherited project ID ahead of the linked workdir.
+const previewCliTarget = Object.freeze({
+  SUPABASE_PROJECT_ID: project, SUPABASE_PROFILE: 'supabase', SUPABASE_API_URL: 'https://api.supabase.com',
+});
 const origin = 'https://' + project + '.supabase.co';
 const pilot = 'https://clu--pilot.expo.app';
 const expoProject = 'a5524197-aec7-42b0-a8ea-37d5fe714c68';
@@ -215,12 +219,30 @@ function assertBadgeFreeReads(bundle) {
 // The release owner records this pair only after both participants have
 // signed in and exercised the team actions at the independent deployment.
 // The fallback must also work if the database is unavailable for inspection.
-async function verifyStandby(record, send = fetch) {
-  const match = /^([a-z0-9]{1,58})\.([a-f0-9]{64})$/.exec(record ?? '');
+async function verifyStandby(record, send = fetch, { requireTest = false, clock = Date.now } = {}) {
+  const match = /^([a-z0-9]{1,58})\.([a-f0-9]{64})(?:\.(\d{13}))?$/.exec(record ?? '');
   assert.ok(match && !['pilot', 'account'].includes(match[1]),
     'Expected an independently tested Clu deployment ID and approved SHA-256');
   await verifyPilotRestore(match[1], match[2], send);
+  // An old record can still locate a recovery candidate during an outage.
+  // Only the maintainer's fresh signed-in test record qualifies for release.
+  if (requireTest) {
+    const age = clock() - Number(match[3]);
+    assert.ok(age >= 0 && age < 86400000,
+      'Confirm both signed-in team roles on this standby within the last 24 hours. See docs/preview-deployment.md.');
+  }
   return 'https://clu--' + match[1] + '.expo.app/sign-in';
+}
+
+async function recordStandby(id, digest, ask, send = fetch, clock = Date.now) {
+  const record = id + '.' + digest;
+  assert.match(digest, /^[a-f0-9]{64}$/);
+  const url = await verifyStandby(record, send);
+  for (const device of ['Android Chrome', 'desktop']) {
+    const answer = await ask(`On ${device} at ${url}, did you sign in as both roles, complete and cancel as poster, leave as helper and verify both wallets? Type yes to confirm. `);
+    assert.ok(answer.trim() === 'yes', 'Both signed-in tests must pass before recording this standby.');
+  }
+  return record + '.' + clock();
 }
 
 // An Android check or a healthy scheduled worker won't catch a blocked browser.
@@ -252,8 +274,15 @@ async function main() {
       target(process.env);
       require('./request-team-client.cjs').checkTeamSource();
     }
-  } else if (command === 'verify-standby') {
-    console.log(await verifyStandby(process.env.CLU_PREVIEW_TEAM_STANDBY));
+  } else if (command === 'record-standby') {
+    assert.ok(process.stdin.isTTY && args.length === 2, 'Run interactively with deployment ID and approved entry SHA-256');
+    const input = require('node:readline/promises').createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      const record = await recordStandby(args[0], args[1], prompt => input.question(prompt));
+      console.log('CLU_PREVIEW_TEAM_STANDBY=' + record);
+    } finally { input.close(); }
+  } else if (command === 'verify-standby' || command === 'require-standby') {
+    console.log(await verifyStandby(process.env.CLU_PREVIEW_TEAM_STANDBY, fetch, { requireTest: command === 'require-standby' }));
   } else if (command === 'verify-restore') {
     assert.ok(args.length === 2 || args.length === 3, 'Expected deployment ID, approved entry SHA-256 and optional linked Preview workdir');
     console.log('Verified team recovery entry', await verifyPilotRestore(args[0], args[1], fetch, args[2]));
@@ -263,7 +292,7 @@ async function main() {
       console.log('Verified Permissions-Policy on the published pilot authentication pages.');
     }
     console.log('Verified Preview sign-in, request routes and team controls for Android browsers and desktop in', await checkTeamRecovery());
-  } else if (['target', 'smoke', 'recovery-smoke'].includes(command)) {
+  } else if (['target', 'smoke', 'recovery-smoke', 'check-mfa-repair'].includes(command)) {
     target(process.env);
     const response = await fetch(origin + '/auth/v1/settings', {
       headers: { apikey: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }, redirect: 'error', signal: AbortSignal.timeout(20000),
@@ -271,15 +300,21 @@ async function main() {
     assert.ok(response.ok && (await response.json()).external?.email === true, 'Preview email Auth check failed');
     if (command !== 'target') {
       await checkDeletionPreflight();
-      const workdir = command === 'recovery-smoke' ? process.env.CLU_PREVIEW_WORKDIR ?? '' : undefined;
-      await require('./preview-sfu.cjs').requireReadiness(process.env, fetch, Date.now, workdir);
       const callback = await fetch(origin + '/functions/v1/email-verified', { redirect: 'error', signal: AbortSignal.timeout(20000) });
       assert.ok(callback.ok && (await callback.text()).startsWith('Clu\n'), 'Preview email callback check failed');
+      const sfu = require('./preview-sfu.cjs');
+      if (command === 'check-mfa-repair') {
+        await sfu.checkMfaRepair(process.env);
+        console.log('Stale mfa-recovery worker confirmed on ' + project + '. No changes made. See docs/preview-deployment.md#restore-the-mfa-worker.');
+        return;
+      }
+      const workdir = command === 'recovery-smoke' ? process.env.CLU_PREVIEW_WORKDIR ?? '' : undefined;
+      await sfu.requireReadiness(process.env, fetch, Date.now, workdir);
     }
   } else throw Error('Unknown Preview release command');
 }
 
-module.exports = { project, expoProject, eligible, target, prepare, deferred, badgeFile, noticeFile, endpointFile, stagedBadges,
-  checkDeletionPreflight, checkTeamRecovery, verifyPilotRestore, verifyStandby, assertBadgeFreeReads,
+module.exports = { project, previewCliTarget, expoProject, eligible, target, prepare, deferred, badgeFile, noticeFile, endpointFile, stagedBadges,
+  checkDeletionPreflight, checkTeamRecovery, verifyPilotRestore, verifyStandby, recordStandby, assertBadgeFreeReads,
   assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

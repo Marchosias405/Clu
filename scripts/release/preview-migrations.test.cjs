@@ -188,7 +188,7 @@ test('only a verified, empty partial rollout can resume with fresh owner approva
     return args => {
       if (args[1] === 'query') {
         inspections++;
-        assert.deepEqual(args.slice(0, -1), ['db', 'query', '--linked', '--workdir', root, '--output', 'json']);
+        assert.deepEqual(args.slice(0, -1), ['db', 'query', '--linked', '--workdir', root, '--output', 'json', '--agent', 'yes']);
         assert.match(args.at(-1), /schema_migrations[\s\S]*verified_backup_email/);
         assert.match(args.at(-1), /not exists \(select from mfa_private.backup_emails\)/);
         assert.match(args.at(-1), /not exists \(select from mfa_private.backup_email_attempts\)/);
@@ -204,7 +204,7 @@ test('only a verified, empty partial rollout can resume with fresh owner approva
     };
   }
   for (const mode of ['check', 'apply']) {
-    for (const answer of [{}, { rows: [] }, { rows: [{ safe_to_resume: false }] },
+    for (const answer of [{}, safe.rows, { ...safe, error: 'failed' }, { rows: [] }, { rows: [{ safe_to_resume: false }] },
       { rows: [{ safe_to_resume: 'true' }] }, { rows: [...safe.rows, ...safe.rows] }]) {
       assert.throws(() => guard(mode, fresh.digest, run(answer)), /Split backup email rollout/);
     }

@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight,
   assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient, checkTeamRecovery,
-  verifyPilotRestore, verifyStandby, assertBadgeFreeReads } = require('./preview.cjs');
+  verifyPilotRestore, verifyStandby, recordStandby, assertBadgeFreeReads } = require('./preview.cjs');
 const { checkVersions, submitOrResume, waitForApk } = require('./preview-apk.cjs');
 const { checkTeamClient, checkTeamSource } = require('./request-team-client.cjs');
 
@@ -106,6 +106,24 @@ test('pilot restoration verifies the approved entry on both clients without back
   assert.equal(seen.size, 4);
   const record = 'or1170q9ix.' + digest(bundle);
   assert.equal(await verifyStandby(record, serve()), 'https://clu--or1170q9ix.expo.app/sign-in');
+  const now = Date.now();
+  const checks = [];
+  const tested = await recordStandby('or1170q9ix', digest(bundle), question => {
+    checks.push(question);
+    return 'yes';
+  }, serve(), () => now);
+  assert.match(checks[0], /Android Chrome.*both roles.*wallets/);
+  assert.match(checks[1], /desktop.*both roles.*wallets/);
+  assert.equal(tested, record + '.' + now);
+  await assert.rejects(recordStandby('or1170q9ix', digest(bundle),
+    question => question.includes('desktop') ? 'no' : 'yes', serve()), /Both signed-in/);
+  const release = (value, at = now) => verifyStandby(value, serve(), { requireTest: true, clock: () => at });
+  await release(tested);
+  await assert.rejects(release(undefined), /independently tested/);
+  await assert.rejects(release(record), /signed-in/);
+  await assert.rejects(release(tested, now - 1), /signed-in/);
+  await assert.rejects(release(tested, now + 86400000), /signed-in/);
+  await assert.rejects(release('or1170q9ix.' + digest(bundle + ' ') + '.' + now), /digest/);
   for (const value of ['', 'pilot', 'account', 'external.test', 'bad/path']) {
     await assert.rejects(verifyStandby(value + '.' + digest(bundle), assert.fail), /independently tested/);
   }
@@ -528,7 +546,8 @@ test('Preview requires successful smoke and APK verification before sharing the 
   const recovery = steps.find(step => step.includes('id: recovery'));
   const standby = steps.find(step => step.startsWith('Recheck the independently tested team client'));
   assert.ok(standby.includes("if: steps.recovery.outputs.available == 'yes'"));
-  assert.ok(standby.includes('node scripts/release/preview.cjs verify-standby'));
+  assert.ok(standby.includes('CLU_PREVIEW_TEAM_STANDBY: ${{ vars.CLU_PREVIEW_TEAM_STANDBY }}'));
+  assert.ok(standby.trimEnd().endsWith('run: node scripts/release/preview.cjs require-standby'));
   assert.ok(steps.indexOf(standby) > steps.indexOf(recovery));
   assert.ok(steps.indexOf(standby) < steps.findIndex(step => step.includes('id: backend')));
   assert.doesNotMatch(standby, /secrets\.|continue-on-error/);
@@ -550,7 +569,7 @@ test('Preview requires successful smoke and APK verification before sharing the 
   ]);
   assert.match(deploy.at(-1), /^"\$cli" functions deploy /);
   const main = 'test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TESTED_SHA"';
-  const live = 'run: node scripts/release/preview.cjs verify-team-pilot';
+  const live = 'run: node scripts/release/preview.cjs verify-team-pilot && node scripts/release/preview.cjs require-standby';
   const hosted = 'run: ' + commands[0];
   const order = [
     'preview-migrations.cjs check', 'request-team-client.cjs "$APK_SHA"', 'id: recovery', main,
@@ -590,7 +609,7 @@ test('terminal receipts can be replaced and mismatched builds fail closed', asyn
   await assert.rejects(waitForApk(receipt, expoFixture([{ ...built, status:'ERRORED' }]).eas));
 });
 
-const { checkHosted, requireReadiness, backendDigest, verifyDelivery } = require('./preview-sfu.cjs');
+const { checkHosted, requireReadiness, backendDigest, checkMfaRepair, verifyDelivery } = require('./preview-sfu.cjs');
 
 test('the pre-deployment SFU receipt check works before backup email is deployed', async () => {
   const calls = [];
@@ -636,6 +655,39 @@ test('Android and web promotion both check the hosted Preview gates', async t =>
     return Response.json({ code: '42501' }, { status: 401 });
   };
   await requireReadiness(env, send(), () => now);
+  await t.test('the read-only MFA repair check isolates a stale worker before or after the reader repair', async t => {
+    const settings = { ...env, CLU_PREVIEW_WORKDIR: 'linked' };
+    const proof = require('./preview-reader-proof.cjs');
+    let state = { prerequisites: true, contact: true, offers: true };
+    t.mock.method(proof, 'readPreviewRows', async (directory, query) => {
+      assert.equal(directory, 'linked');
+      assert.match(query, /^select/);
+      assert.match(query, /supabase_migrations\.schema_migrations/);
+      assert.match(query, /20261226071604/);
+      return [state];
+    });
+    t.mock.method(proof, 'assertRecoveryBackend', async (directory, { interruptedWeb }) => {
+      assert.equal(directory, 'linked');
+      assert.equal(interruptedWeb, !state.contact);
+    });
+    const inspect = (bad, config = settings) => checkMfaRepair(config, send(bad), () => now);
+    await inspect('old-worker');
+    await assert.rejects(inspect('old-worker', { ...settings, CLU_PREVIEW_SFU_CHECK: '' }), /delivery check/);
+    await assert.rejects(inspect(''), /already current/);
+    for (const bad of ['missing-worker', 'no-mail', 'worker', 'exposed', 'get_request_contact_v3']) {
+      await assert.rejects(inspect(bad), /worker|RPC/);
+    }
+    state = { prerequisites: false, contact: true, offers: true };
+    await assert.rejects(inspect('old-worker'), /migration history/);
+    state = { prerequisites: true, contact: true, offers: false };
+    await assert.rejects(inspect('old-worker'), /reader pair/);
+    state = { prerequisites: true, contact: false, offers: false };
+    await assert.rejects(inspect('old-worker'), /RPC/);
+    await checkMfaRepair(settings, (url, options) =>
+      /\/(get_request_contact_v3|get_request_offer_page_v6)$/.test(url)
+        ? Response.json({ code: 'PGRST202' }, { status: 404 }) : send('old-worker')(url, options), () => now);
+    assert.doesNotMatch(JSON.stringify(require('../../package.json').scripts), /check-mfa-repair/);
+  });
   await t.test('only a verified interrupted install can stage web recovery without changing an alias', async t => {
     const readers = ['get_request_contact_v3', 'get_request_offer_page_v6'];
     const interrupted = (fail, status = 404, code = 'PGRST202') => (url, options) => {
@@ -673,7 +725,9 @@ test('Android and web promotion both check the hosted Preview gates', async t =>
     await assert.rejects(requireReadiness({ ...env, CLU_PREVIEW_SFU_CHECK: stamp }, send(), () => now), /delivery check/);
   }
   const publish = require('../../package.json').scripts['web:publish-pilot'];
-  assert.match(publish, /^npm run web:pilot && node scripts\/release\/preview\.cjs smoke && eas deploy .*--alias pilot && npm run web:verify-pilot$/);
+  assert.match(publish, /^npm run web:pilot && node scripts\/release\/preview\.cjs smoke && node scripts\/release\/preview\.cjs require-standby && eas deploy .*--alias pilot && npm run web:verify-pilot$/);
+  assert.equal(require('../../package.json').scripts['web:stage-pilot'],
+    'npm run web:pilot && node scripts/release/preview.cjs smoke && eas deploy --export-dir .expo/clu-web-pilot --environment preview');
   assert.equal(require('../../package.json').scripts['web:verify-pilot'], 'node scripts/release/preview.cjs verify-pilot');
   const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/deploy-preview.yml'), 'utf8');
   assert.match(workflow, /functions deploy[^]*CLU_PREVIEW_SFU_CHECK[^]*preview\.cjs smoke[^]*Install the Android APK/);

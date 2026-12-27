@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { promisify } = require('node:util');
-const { project, badgeFile, noticeFile } = require('./preview.cjs');
+const { project, previewCliTarget, badgeFile, noticeFile } = require('./preview.cjs');
 
 // Compare the installed bodies, including their guards, against the reviewed
 // checkout. Never accept the original unfiltered readers or the null bridge.
@@ -116,14 +116,14 @@ select (
 ) is true as ready`;
 }
 
-async function runCli(args) {
+async function runCli(args, target) {
   const cli = require.resolve('supabase/dist/supabase.js');
   const { stdout } = await promisify(execFile)(process.execPath, [cli, ...args],
-    { timeout: 30000, windowsHide: true, maxBuffer: 1024 * 1024 });
+    { env: { ...process.env, ...target }, timeout: 30000, windowsHide: true, maxBuffer: 1024 * 1024 });
   return stdout;
 }
 
-async function assertRecoveryBackend(directory, { interruptedWeb = false, cli = runCli } = {}) {
+async function readPreviewRows(directory, sql, cli = runCli) {
   assert.ok(typeof directory === 'string' && directory.trim(), 'Supply the linked Preview workdir');
   assert.ok(!process.env.SUPABASE_CLI_BINARY_OVERRIDE, 'Use the pinned Supabase CLI binary');
   const workdir = path.resolve(directory);
@@ -131,15 +131,21 @@ async function assertRecoveryBackend(directory, { interruptedWeb = false, cli = 
   assert.ok(linked === project, 'Expected a workdir linked to Clu Preview');
   // Neither CLI errors nor malformed JSON are safe to print verbatim.
   async function read(args) {
-    try { return await cli(args); } catch { throw new Error('Supabase CLI failed to verify Preview'); }
+    try { return await cli(args, previewCliTarget); } catch { throw new Error('Supabase CLI failed to verify Preview'); }
   }
   assert.ok((await read(['--version'])).trim() === '2.109.1', 'Unexpected Supabase CLI version');
-  const output = await read(['db', 'query', '--linked', '--workdir', workdir, '--output', 'json', recoveryQuery({ interruptedWeb })]);
+  // Force the rows envelope. Auto detection returns a bare array in a human shell.
+  const output = await read(['db', 'query', '--linked', '--workdir', workdir, '--output', 'json', '--agent', 'yes', sql]);
   let result;
   try { result = JSON.parse(output); } catch { throw new Error('Invalid Supabase CLI response'); }
-  const rows = result?.rows;
-  assert.ok(!result?.error && Array.isArray(rows) && rows.length === 1 && rows[0]?.ready === true,
+  assert.ok(!result?.error && Array.isArray(result?.rows), 'Invalid Supabase CLI response');
+  return result.rows;
+}
+
+async function assertRecoveryBackend(directory, { interruptedWeb = false, cli = runCli } = {}) {
+  const rows = await readPreviewRows(directory, recoveryQuery({ interruptedWeb }), cli);
+  assert.ok(rows.length === 1 && rows[0]?.ready === true,
     'Could not verify Preview team access and notice-aware request readers');
 }
 
-module.exports = { assertRecoveryBackend, recoveryQuery };
+module.exports = { assertRecoveryBackend, recoveryQuery, readPreviewRows };

@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { badgeFile, noticeFile, project, stagedBadges } = require('./preview.cjs');
-const { recoveryQuery, assertRecoveryBackend } = require('./preview-reader-proof.cjs');
+const { recoveryQuery, assertRecoveryBackend, readPreviewRows } = require('./preview-reader-proof.cjs');
 
 test('only reviewed notice bodies qualify, including an installation before v3/v6', () => {
   const query = recoveryQuery();
@@ -47,6 +47,25 @@ function linkedWorkdir(t, ref = project) {
   return directory;
 }
 
+test('the linked CLI pins the Preview project, Management API and agent JSON format', async t => {
+  const directory = linkedWorkdir(t);
+  const sql = 'select true as ready';
+  const rows = [{ ready: true }];
+  const calls = [];
+  const result = await readPreviewRows(directory, sql, (args, target) => {
+    calls.push({ args, target });
+    return args[0] === '--version' ? '2.109.1\n' : JSON.stringify({ boundary: 'fixture', rows, warning: 'fixture' });
+  });
+  assert.deepEqual(result, rows);
+  const target = {
+    SUPABASE_PROJECT_ID: project, SUPABASE_PROFILE: 'supabase', SUPABASE_API_URL: 'https://api.supabase.com',
+  };
+  assert.deepEqual(calls, [
+    { args: ['--version'], target },
+    { args: ['db', 'query', '--linked', '--workdir', directory, '--output', 'json', '--agent', 'yes', sql], target },
+  ]);
+});
+
 test('the pinned Preview CLI runs only a single metadata query and needs a definite yes', async t => {
   const directory = linkedWorkdir(t);
   const calls = [];
@@ -56,15 +75,17 @@ test('the pinned Preview CLI runs only a single metadata query and needs a defin
   } });
   await check(JSON.stringify({ rows: [{ ready: true }] }));
   assert.deepEqual(calls, [['--version'], [
-    'db', 'query', '--linked', '--workdir', directory, '--output', 'json', recoveryQuery(),
+    'db', 'query', '--linked', '--workdir', directory, '--output', 'json', '--agent', 'yes', recoveryQuery(),
   ]]);
   await check(JSON.stringify({ rows: [{ ready: true }] }), true);
   assert.match(calls.at(-1).at(-1), /and not exists \([^]*'get_request_contact_v3', 'get_request_offer_page_v6'/);
-  for (const rows of [undefined, [], [{ ready: false }], [{ ready: null }], [{ ready: 'true' }],
+  for (const rows of [[], [{ ready: false }], [{ ready: null }], [{ ready: 'true' }],
     [{ ready: true }, { ready: true }]]) {
     await assert.rejects(check(JSON.stringify({ rows })), /notice-aware/);
   }
-  await assert.rejects(check(JSON.stringify({ error: 'failed', rows: [{ ready: true }] })), /notice-aware/);
+  for (const result of [{}, [{ ready: true }], { error: 'failed', rows: [{ ready: true }] }]) {
+    await assert.rejects(check(JSON.stringify(result)), { message: 'Invalid Supabase CLI response' });
+  }
   await assert.rejects(check('sensitive CLI output'), { message: 'Invalid Supabase CLI response' });
   await assert.rejects(assertRecoveryBackend(directory, { cli: () => { throw new Error('sensitive CLI failure'); } }),
     { message: 'Supabase CLI failed to verify Preview' });

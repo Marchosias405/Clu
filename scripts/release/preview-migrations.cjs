@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { stripVTControlCharacters } = require('node:util');
-const { project, badgeFile, noticeFile, endpointFile, stagedBadges } = require('./preview.cjs');
+const { project, previewCliTarget, badgeFile, noticeFile, endpointFile, stagedBadges } = require('./preview.cjs');
 
 const version = '2.109.1'; // Its dry-run stdout and stderr contracts are tested below.
 const filename = /^\d{14}_[A-Za-z0-9_-]+\.sql$/;
@@ -27,10 +27,10 @@ const safeResume = `exists (select from supabase_migrations.schema_migrations
   and not exists (select from mfa_private.backup_email_attempts)`;
 
 function verifyResume(cli, workdir) {
-  const result = cli(['db', 'query', '--linked', '--workdir', workdir, '--output', 'json',
+  const result = cli(['db', 'query', '--linked', '--workdir', workdir, '--output', 'json', '--agent', 'yes',
     'select (' + safeResume + ') as safe_to_resume']);
-  const { rows } = JSON.parse(result.stdout);
-  assert.ok(Array.isArray(rows) && rows.length === 1 && rows[0]?.safe_to_resume === true, splitError);
+  const { rows, error } = JSON.parse(result.stdout);
+  assert.ok(!error && Array.isArray(rows) && rows.length === 1 && rows[0]?.safe_to_resume === true, splitError);
 }
 
 // The CLI recomputes its plan during push. Even a paired plan may run only
@@ -201,8 +201,11 @@ function guardMigrations(mode, workdir, isApproved, cli, report) {
 module.exports = { parsePlan, snapshotPlan, guardMigrations, hasOwnerApproval };
 if (require.main === module) {
   try {
+    assert.ok(!process.env.SUPABASE_CLI_BINARY_OVERRIDE, 'Use the pinned Supabase CLI binary');
     const cli = args => {
-      const result = spawnSync('./node_modules/.bin/supabase', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+      const result = spawnSync(process.execPath, [require.resolve('supabase/dist/supabase.js'), ...args], {
+        env: { ...process.env, ...previewCliTarget }, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, windowsHide: true,
+      });
       if (result.error) throw result.error;
       if (result.status !== 0) throw Error('Supabase CLI failed: ' + (result.stderr || result.stdout).trim());
       return result;

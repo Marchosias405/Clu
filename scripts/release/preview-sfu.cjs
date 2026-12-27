@@ -9,6 +9,7 @@ const { project, target } = require('./preview.cjs');
 
 const origin = 'https://' + project + '.supabase.co';
 const day = 24 * 60 * 60 * 1000;
+class StaleMfaWorker extends Error {}
 
 // The release operator records the result in the protected Preview environment.
 // Scope their attestation to the tested backend sources across OS line endings.
@@ -71,7 +72,11 @@ async function checkHosted(env, send = fetch, { afterDeployment = false, interru
     const recovery = await send(origin + '/functions/v1/mfa-recovery', {
       method: 'HEAD', redirect: 'error', headers, signal: AbortSignal.timeout(15000),
     });
-    assert.ok(recovery.status === 204 && recovery.headers.get('X-Clu-Backup-Email') === '2',
+    const version = recovery.headers.get('X-Clu-Backup-Email');
+    if (recovery.status === 204 && version === '1') {
+      throw new StaleMfaWorker('Outdated mfa-recovery worker. See docs/preview-deployment.md#restore-the-mfa-worker.');
+    }
+    assert.ok(recovery.status === 204 && version === '2',
       'Check the deployed mfa-recovery worker for backup email support and its Resend secret');
   }
 }
@@ -80,10 +85,43 @@ async function requireReadiness(env, send = fetch, clock = Date.now, recoveryWor
   const interruptedWeb = recoveryWorkdir !== undefined;
   if (interruptedWeb) await require('./preview-reader-proof.cjs').assertRecoveryBackend(recoveryWorkdir, { interruptedWeb });
   await checkHosted(env, send, { afterDeployment: true, interruptedWeb });
+  requireDelivery(env, clock);
+}
+
+function requireDelivery(env, clock) {
   const now = clock();
   const match = /^(\d{13})\.([a-f0-9]{64})$/.exec(env.CLU_PREVIEW_SFU_CHECK || '');
   assert.ok(match && match[2] === backendDigest() && Number(match[1]) <= now && now - Number(match[1]) < day,
     'Run the Preview SFU delivery check and record its fresh result before promotion. See docs/preview-deployment.md');
+}
+
+// Diagnose an interrupted worker upgrade without opening a path around smoke.
+// Only the operator can deploy the one worker after separate release approval.
+async function checkMfaRepair(env, send = fetch, clock = Date.now) {
+  target(env);
+  const { readPreviewRows, assertRecoveryBackend } = require('./preview-reader-proof.cjs');
+  const directory = env.CLU_PREVIEW_WORKDIR;
+  const rows = await readPreviewRows(directory, `select
+    (select count(*) = 7 from supabase_migrations.schema_migrations where (version, name) in (
+      ('20261223074500','mfa_recovery'), ('20261223081000','sfu_recovery'),
+      ('20261223083000','sfu_recovery_standing'), ('20261224070500','verified_backup_email'),
+      ('20261224075501','unify_recovery_mail_limits'), ('20261224094539','protect_backup_mail_capacity'),
+      ('20261226071604','backup_email_state_and_retries')
+    )) as prerequisites,
+    to_regprocedure('public.get_request_contact_v3(uuid,uuid)') is not null as contact,
+    to_regprocedure('public.get_request_offer_page_v6(uuid,integer,integer)') is not null as offers`);
+  assert.ok(rows.length === 1 && rows[0]?.prerequisites === true && typeof rows[0].contact === 'boolean' &&
+    rows[0].contact === rows[0].offers, 'Check the Preview MFA migration history and request reader pair.');
+  const interruptedWeb = !rows[0].contact;
+  await assertRecoveryBackend(directory, { interruptedWeb });
+  try {
+    await checkHosted(env, send, { afterDeployment: true, interruptedWeb });
+  } catch (error) {
+    if (!(error instanceof StaleMfaWorker)) throw error;
+    requireDelivery(env, clock);
+    return;
+  }
+  throw new Error('The Preview MFA worker is already current.');
 }
 
 async function verifyDelivery(client, email, readCode, repeat) {
@@ -135,7 +173,7 @@ async function main() {
   }
 }
 
-module.exports = { backendDigest, checkHosted, requireReadiness, verifyDelivery };
+module.exports = { backendDigest, checkHosted, requireReadiness, checkMfaRepair, verifyDelivery };
 if (require.main === module) main().catch(error => {
   console.error(error.code === 'ERR_ASSERTION' ? error.message : 'Preview verification check failed');
   process.exitCode = 1;
