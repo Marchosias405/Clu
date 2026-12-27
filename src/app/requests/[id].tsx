@@ -381,9 +381,9 @@ const styles = StyleSheet.create({
   notFoundTitle: { fontSize: 22, fontWeight: '800', color: COLORS.textDark },
   notFoundText: { fontSize: 16, lineHeight: 23, marginVertical: 12, color: COLORS.mutedText },
   ownerActions: { marginTop: 24, gap: 10 },
-  backButton: { padding: 14, alignItems: 'center', borderWidth: 1, borderColor: '#d9b3b9', borderRadius: 14 },
+  backButton: { minHeight: 48, padding: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#d9b3b9', borderRadius: 14 },
   backButtonText: { fontSize: 16, fontWeight: '700', color: COLORS.primary },
   links: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap' },
-  reportButton: { minHeight: 46, padding: 12, alignItems: 'center', justifyContent: 'center' },
+  reportButton: { minHeight: 48, padding: 12, alignItems: 'center', justifyContent: 'center' },
   reportText: { fontSize: 13, color: COLORS.mutedText, textDecorationLine: 'underline' },
 });

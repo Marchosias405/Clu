@@ -19,6 +19,9 @@ type Props = {
   hasMore: boolean;
   userId: string;
   revision: number;
+  disclosure: string;
+  draft: string;
+  setDraft: (value: string) => void;
   decide: (action: OfferAction, offer: RequestOffer) => void;
   team: (action: TeamAction, offer?: RequestOffer, outgoing?: RequestOffer) => void;
   submit: (message: string, previous?: RequestOffer) => void;
@@ -52,16 +55,15 @@ function Sheet({ title, close, children }: { title: string; close: () => void; c
   </Modal>;
 }
 
-export default function RequestOfferPanel({ request, owner, rows, ready, hasMore, userId, revision, decide, team, submit }: Props) {
+export default function RequestOfferPanel({ request, owner, rows, ready, hasMore, userId, revision, disclosure, draft, setDraft, decide, team, submit }: Props) {
   const confirm = useConfirmation();
   const { width, fontScale } = useWindowDimensions();
   const small = width / fontScale < 340;
   const [choice, setChoice] = useState<string | null>(null);
   const [replacing, setReplacing] = useState(false);
   const [compose, setCompose] = useState(false);
-  const [draft, setDraft] = useState('');
   const close = useCallback(() => { setChoice(null); setReplacing(false); setCompose(false); }, []);
-  useFocusEffect(useCallback(() => () => { close(); setDraft(''); }, [close]));
+  useFocusEffect(useCallback(() => close, [close]));
   const taking = isTakingOffers(request);
   const round = request.offerRound ?? 1;
   const selectedCount = request.selectedHelperCount ?? (request.status === 'accepted' ? 1 : 0);
@@ -109,10 +111,10 @@ export default function RequestOfferPanel({ request, owner, rows, ready, hasMore
       </View>}
       {compose && canSend && <Sheet title="Offer help" close={close}>
         <Text style={s.heading}>Offer help for {price} pts?</Text>
-        <Text style={s.body}>The poster will see your name, major, year, reliability rating and whether you’ve verified your SFU email, even if your profile is hidden. You get the points when the poster confirms completion.</Text>
+        <Text style={s.body}>{disclosure} You get the points when the poster confirms completion.</Text>
         <TextInput accessibilityLabel="Optional offer message" style={s.input} multiline maxLength={1000} value={draft}
           editable={ready} onChangeText={setDraft} placeholder="Add a message (optional)" placeholderTextColor="#6f6262" textAlignVertical="top" />
-        <Button label="Confirm offer" disabled={!ready} onPress={() => { close(); submit(draft, mine); setDraft(''); }} />
+        <Button label="Confirm offer" disabled={!ready} onPress={() => { close(); submit(draft, mine); }} />
       </Sheet>}
     </>;
   }

@@ -529,7 +529,11 @@ test('the entire request row opens its route and shows Vancouver time, stops and
   const row = app.button('View Request r1');
   assert.match(feedText(row), /Bookstore.*Convocation Mall/);
   assert.match(feedText(row), /Offers open.*2 helpers selected/);
-  assert.match(feedText(row), /Ends Jan 5.*5:00 PM/);
+  const vancouverDeadline = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Vancouver', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  }).format(new Date(delivery.deadlineAt));
+  assert.ok(vancouverDeadline.startsWith('Jan 5'));
+  assert.ok(feedText(row).includes(`Ends ${vancouverDeadline}`));
   assert.doesNotMatch(feedText(row), /3 offers|View Details|[·•]/);
   assert.equal(feedNodes(row).filter(node => node.type === 'Pressable').length, 1);
   app.press('View Request r1');

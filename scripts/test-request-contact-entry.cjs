@@ -351,6 +351,24 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     pass('completion identifies the selected helper, expires on blur and stays hidden for an incomplete roster');
   }
   {
+    const app = harness('offers', { props: { request: team }, rows: [] });
+    await app.settle();
+    app.press('Offer help');
+    const input = () => app.nodes().find(node => node.type === 'TextInput').props;
+    input().onChangeText('I can pick up at noon');
+    await app.settle();
+    app.press('Confirm offer');
+    app.writes[0].reject(new Error('offline'));
+    await app.settle();
+    app.press('Refresh offers'); await app.settle();
+    app.press('Offer help');
+    assert.equal(input().value, 'I can pick up at noon');
+    app.blur(); app.focus(); await app.settle();
+    app.press('Offer help');
+    assert.equal(input().value, '');
+    pass('a failed offer preserves the note for a retry during the same visit only');
+  }
+  {
     const rows = [];
     const app = harness('offers', { props: { request: team }, rows });
     await app.settle();

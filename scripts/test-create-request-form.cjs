@@ -599,7 +599,15 @@ test('the default day follows the server in Vancouver and an open draft can expi
   await form.rejects(/date that hasn/);
   form.date(campusTime.campusPickerDay(server));
   await form.submit();
-  assert.equal(form.calls[0][0].deadlineAt, '2027-01-03T07:59:59.999Z');
+  // Check Vancouver wall time independently of the host's January UTC offset.
+  const deadline = new Date(form.calls[0][0].deadlineAt);
+  const local = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Vancouver', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23',
+  }).formatToParts(deadline);
+  assert.deepEqual(Object.fromEntries(local.filter(p => p.type !== 'literal').map(p => [p.type, Number(p.value)])),
+    { year: 2027, month: 1, day: 2, hour: 23, minute: 59, second: 59 });
+  assert.equal(deadline.getUTCMilliseconds(), 999);
 });
 
 test('pasted quantities must be positive whole decimal digits and totals must fit the wallet', async () => {

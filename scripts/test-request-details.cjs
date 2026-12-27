@@ -191,6 +191,12 @@ test('load errors can be retried and unavailable requests retain the offers entr
   assert.equal(app.button('Retry'), undefined);
 });
 
+function vancouverTime(value) {
+  return new Date(value).toLocaleTimeString('en-US', {
+    timeZone: 'America/Vancouver', hour: 'numeric', minute: '2-digit',
+  });
+}
+
 test('students see category details, campus route, Vancouver times and per-helper points', async () => {
   const cases = [
     ['DELIVERY', { pickupLocation: 'Library', dropoffLocation: 'Dining Hall' }, ['Delivery', 'PickupLibrary', 'Drop-offDining Hall']],
@@ -205,8 +211,8 @@ test('students see category details, campus route, Vancouver times and per-helpe
     await show(app, request);
     for (const part of ['Urgent', request.title, request.description, request.campus, request.roomLocation,
       '20 pts per helper', ...expected]) assert.ok(app.text().includes(part), part);
-    assert.match(app.text(), /PostedJan 4, 8:00\sAM/);
-    assert.match(app.text(), /ExpiresJan 6, 12:00\sPM/);
+    assert.ok(app.text().includes(`PostedJan 4, ${vancouverTime(request.createdAt)}`));
+    assert.ok(app.text().includes(`ExpiresJan 6, ${vancouverTime(request.deadlineAt)}`));
     assert.equal(app.component('RequestOffers').props.request, request);
     assert.equal(app.button('Details'), undefined);
     assert.doesNotMatch(app.text(), /Item\/Task Size|Fallback deadline/);
@@ -232,7 +238,7 @@ test('active owners start in Offers and return there using either back control',
     const app = screen();
     const request = row({ status, deadlineAt: '2027-01-06T04:00:00Z' });
     await show(app, request);
-    assert.match(app.text(), /20 pts per helperEnds today at 8:00\sPM/);
+    assert.ok(app.text().includes(`20 pts per helperEnds today at ${vancouverTime(request.deadlineAt)}`));
     assert.equal(app.component('RequestOffers').props.request, request);
     assert.equal(app.button('Cancel Request'), undefined);
     assert.equal(app.hardwareBack(), false);

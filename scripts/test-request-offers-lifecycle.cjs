@@ -339,6 +339,7 @@ function pass(message) { checks++; console.log('PASS ' + message); }
     const app = harness();
     await app.settle(); app.confirmWithdrawal();
     app.mutations[0].resolve(); await app.settle();
+    assert.match(app.content(), /verified your SFU email, even if your profile is hidden/);
     app.press('Offer again');
     const confirmation = app.alerts.at(-1).action;
     assert.equal(confirmation.text, 'Confirm offer');

@@ -12,6 +12,7 @@ import RequestOfferPanel from './RequestOfferPanel';
 
 type Props = { request?: CampusRequest; requestId?: string; ratingsRevision?: number; onChanged?: () => Promise<void> };
 type OfferTerms = { round: number; points: number };
+const offerDisclosure = 'The poster will see your name, major, year, reliability rating and whether you’ve verified your SFU email, even if your profile is hidden.';
 const labels = { pending: 'Pending', accepted: 'Accepted', rejected: 'Not selected', withdrawn: 'Withdrawn' };
 
 export default function RequestOffers({ request, requestId, ratingsRevision = 0, onChanged }: Props) {
@@ -28,6 +29,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [renewMessages, setRenewMessages] = useState<Record<string, string>>({});
+  const [offerDraft, setOfferDraft] = useState('');
   const [savingOperation, setSavingOperation] = useState<{ scope: string; epoch: number } | null>(null);
   const generation = useRef(0);
   const busy = useRef(false);
@@ -62,6 +64,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
   useFocusEffect(useCallback(() => {
     active.current = true;
     ++focusEpoch.current;
+    setOfferDraft('');
     setRenewMessages({}); setNotice(''); setItems([]); setLoadedScope(''); setHasMore(false);
     void fetchPage();
     const timer = setInterval(() => { void fetchPage(); }, 60000);
@@ -90,6 +93,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
       committed = true;
       invalidate();
       if (active.current && currentScope.current === scope && focusEpoch.current === epoch) {
+        if (action === 'create' || action === 'renew') setOfferDraft('');
         if (offer) setRenewMessages(previous => ({ ...previous, [offer.id]: '' }));
         if (!request) setNotice(action === 'renew' ? 'Your new offer was saved. Its current status is shown below.' : action === 'create' ? 'Your offer was saved. Its current status is shown below.' : 'Your decision was saved.');
       }
@@ -144,6 +148,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
       {(loading && !visible.length || saving) && <ActivityIndicator accessibilityLabel={saving ? 'Saving' : 'Loading offers'} color="#9B1C31" />}
       <RequestOfferPanel request={request} userId={userId} owner={owner} rows={visible} ready={ready} hasMore={hasMore}
         revision={ratingsRevision} decide={confirm}
+        disclosure={offerDisclosure} draft={offerDraft} setDraft={setOfferDraft}
         team={(action, offer, outgoing) => { void perform(action, terms, epoch, offer, '', outgoing?.id); }}
         submit={(draft, previous) => { void perform(previous ? 'renew' : 'create', terms, epoch, previous, draft); }} />
       {more}
@@ -177,7 +182,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
           <Text style={styles.text}>First offered {new Date(offer.created_at).toLocaleString()}</Text>
           {offer.offering_user_id === userId && offer.status === 'pending' && open && currentRound && <Pressable accessibilityRole="button" disabled={!actionable} style={[styles.secondary, !actionable && styles.disabled]} onPress={() => confirm('withdrawn', offer)}><Text style={styles.secondaryText}>Withdraw offer</Text></Pressable>}
           {canRenew && <>
-            <Text style={styles.text}>Offering again shares your name, major, year and reliability rating with the poster.</Text>
+            <Text style={styles.text}>{offerDisclosure}</Text>
             <Text style={styles.label}>New message (optional)</Text>
             <TextInput accessibilityLabel={`New offer message for ${offer.request_title}`} style={styles.input} multiline maxLength={1000} value={renewMessages[offer.id] ?? ''} editable={!saving} onChangeText={value => setRenewMessages(previous => ({ ...previous, [offer.id]: value }))} placeholder="Confirm you are available to help" textAlignVertical="top" />
             <Pressable accessibilityRole="button" disabled={!ready} style={[styles.primary, !ready && styles.disabled]} onPress={() => confirmOffer(offer)}><Text style={styles.primaryText}>Offer again</Text></Pressable>

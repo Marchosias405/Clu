@@ -235,7 +235,10 @@ test('the regulator link only opens on request and has a readable fallback', asy
   h.render();
   const url = 'https://www.oipc.bc.ca/for-the-public/how-do-i-make-a-complaint/';
   assert.deepEqual(h.calls, [['openURL', url]]);
-  assert.ok(text(h.modal()).includes(url));
+  const fallback = nodes(h.modal()).find(node =>
+    node.type === 'Text' && node.props.selectable && node.props.accessibilityLiveRegion === 'polite');
+  assert.ok(fallback, 'The fallback address must be selectable');
+  assert.equal(text(fallback), `Couldn’t open your browser. Copy this address to read the guide. ${url}`);
   assert.doesNotMatch(text(h.modal()), /private@example\.test/);
   await h.button('BC records review guide').onPress();
   h.render();
