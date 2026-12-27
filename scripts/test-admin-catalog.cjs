@@ -148,5 +148,6 @@ async function main() {
   reply.rows[0].after.section_codes = sections.slice(0, 100);
   assert.equal((await api.previewCatalog(actor, job, 'changed', 0))[0].after.section_codes.length, 100);
   console.log('PASS valid legacy sections remain readable and newly staged offerings keep the 100-section cap');
+  console.log('Catalog administration: 5 groups passed.');
 }
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

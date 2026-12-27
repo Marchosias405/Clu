@@ -1,4 +1,4 @@
-// Two independent student sessions use the same TypeScript services as the app.
+// Independent student sessions use the same TypeScript services as the app.
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
@@ -30,7 +30,7 @@ function appServices(client) {
     cache.set(file, exports);
     return exports;
   }
-  return Object.fromEntries(['profiles', 'courses', 'requests', 'offers', 'points', 'requestContacts', 'messages', 'notifications']
+  return Object.fromEntries(['profiles', 'courses', 'requests', 'offers', 'points', 'requestContacts', 'messages', 'notifications', 'ratings']
     .map(name => [name, load(path.join(src, 'lib', name))]));
 }
 
@@ -62,6 +62,63 @@ async function student(config, credentials, displayName) {
   assert.ok(profile.onboardingCompletedAt);
   assert.equal((await api.points.readWallet(id)).available, 100);
   return { id, displayName, api, client };
+}
+
+async function checkTeamSettlement(poster, helper, departing) {
+  const { api, id } = poster;
+  const requestId = await api.requests.saveRequest({
+    category: 'DELIVERY', title: 'Deliver event supplies', description: 'Bring poster tubes to the club desk.',
+    pickupLocation: 'Library', dropoffLocation: 'Club desk', peopleNeeded: 2, points: 15,
+    deadlineAt: new Date(Date.now() + 86400000).toISOString(),
+  });
+  const reload = () => api.requests.loadRequest(requestId);
+  const job = await reload();
+  assert.equal(job.peopleNeeded, 2);
+  const offer = actor => actor.api.offers.submitOffer(actor.id, requestId, '', job.offerRound, job.points);
+  const held = await offer(helper);
+  const other = await offer(departing);
+  const participants = [poster, helper, departing];
+  const wallets = () => Promise.all(participants.map(actor => actor.api.points.readWallet(actor.id)));
+  const initial = (await wallets()).map(wallet => wallet.balance);
+  async function reconcile(reserved, paid) {
+    const balances = await wallets();
+    const changes = [-paid, paid, 0];
+    for (const [i, wallet] of balances.entries()) {
+      const balance = initial[i] + changes[i];
+      const hold = i === 0 ? reserved : 0;
+      assert.deepEqual([wallet.balance, wallet.reserved, wallet.available], [balance, hold, balance - hold]);
+      const history = wallet.history.filter(entry => entry.request_id === requestId);
+      assert.deepEqual(history.map(entry => entry.amount), changes[i] ? [changes[i]] : []);
+    }
+  }
+  await api.offers.changeRequestTeam(id, job, 'add', held);
+  await reconcile(15, 0);
+  await api.offers.changeRequestTeam(id, await reload(), 'add', other);
+  await reconcile(30, 0);
+  const team = await reload();
+  await departing.api.offers.changeRequestTeam(departing.id, team, 'leave', other);
+  await reconcile(15, 0);
+  const complete = snapshot => api.offers.changeRequestTeam(id, snapshot, 'complete');
+  await assert.rejects(complete(team), { code: '22023' });
+  await reconcile(15, 0);
+  const finalTeam = await reload();
+  await complete(finalTeam);
+  await assert.rejects(complete(finalTeam), { code: '22023' });
+  assert.equal((await reload()).status, 'completed');
+  await reconcile(0, 15);
+
+  const { items } = await api.ratings.loadRequestRatingPage(id, requestId);
+  assert.equal(items.length, 2);
+  const completed = items.find(item => item.outcome === 'completed');
+  assert.equal(completed?.counterparty_id, helper.id);
+  assert.equal(items.find(item => item.outcome === 'cancelled')?.counterparty_id, departing.id);
+  await api.ratings.submitRequestRating(id, requestId, completed.offer_round, 5);
+  const summary = await helper.api.ratings.loadProfileRatingSummary(helper.id, helper.id);
+  assert.deepEqual([summary.average_score, summary.rating_count, summary.rater_count], [5, 1, 1]);
+  const otherSummary = await departing.api.ratings.loadProfileRatingSummary(departing.id, departing.id);
+  assert.equal(otherSummary.rating_count, 0);
+  await reconcile(0, 15);
+  console.log('PASS team departure releases one hold, completion pays once and a single rating appears');
 }
 
 async function run() {
@@ -143,6 +200,11 @@ async function run() {
       .find(row => row.event_type === 'request_completed' && row.request_id === requestId);
     assert.ok(completed);
     console.log('PASS completion transfers the reserved points and notifies the helper');
+    const third = createStudentFixture();
+    accounts.push(third);
+    const departing = await student(config, third, 'Journey Third');
+    students.push(departing);
+    await checkTeamSettlement(poster, helper, departing);
   } finally {
     await Promise.allSettled(students.map(({ client }) => client.auth.signOut({ scope: 'local' })));
     cleanupStudentFixtures(accounts);

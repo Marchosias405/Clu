@@ -205,7 +205,7 @@ function loginFixture(platform) {
 }
 
 test('SFU recovery needs a refreshed, server-approved session and relocks on expiry', async () => {
-  const { auth, state, settle, press, find, shows, contains } = loginFixture();
+  const { auth, state, settle, press, find, shows, contains, confirm } = loginFixture();
   state.remaining = 28795;
   auth.refreshSession = async () => {
     state.session = { ...state.session, access_token: 'sfu' };
@@ -239,6 +239,14 @@ test('SFU recovery needs a refreshed, server-approved session and relocks on exp
   state.expire();
   await settle();
   assert.ok(!find('Frame') && find('Button', 'Use my backup email'));
+  find('Code').onChangeText('012345');
+  await settle();
+  await press('Verify and sign in');
+  assert.ok(!find('Frame') && !find('Button', 'Remove authenticator'));
+  confirm({ data: { currentLevel: 'aal2', nextLevel: 'aal2' } });
+  await settle();
+  assert.ok(find('Frame') && shows('Two-step verification is on'));
+  assert.ok(find('Button', 'Remove authenticator') && !shows('Temporary email sign-in'));
   assert.equal(state.enrollments + state.removals, 0);
 });
 

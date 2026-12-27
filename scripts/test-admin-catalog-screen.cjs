@@ -354,5 +354,6 @@ async function main() {
   h = harness(); await h.settle(); h.state.reply = failed('CC_MOD_SESSION');
   h.press('Refresh status'); await h.settle(); assert.equal(h.state.invalidations, 1); h.close();
   console.log('PASS preview retry, out-of-order pages and lost access clear protected content');
+  console.log('Catalog administration screen: 10 groups passed.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

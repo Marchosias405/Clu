@@ -12,12 +12,19 @@ import subprocess
 import time
 import uuid
 
+if not __debug__:
+    raise SystemExit('Run the concurrency tests with Python assertions enabled.')
+
 PSQL = shutil.which('psql')
 if not PSQL:
     raise SystemExit('Install PostgreSQL client tools (psql) first.')
-ENV = dict(os.environ, PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith('PG')}
+ENV.update(PGHOSTADDR='127.0.0.1', PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+PORT = os.environ.get('CAMPUSCLUTCH_TEST_DB_PORT', '54322')
+if not PORT.isascii() or not PORT.isdigit() or not 1024 <= int(PORT) <= 65535:
+    raise SystemExit('Invalid local database port.')
 ARGS = [PSQL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
-        '-p', '54322', '-U', 'postgres', '-d', 'postgres']
+        '-p', PORT, '-U', 'postgres', '-d', 'postgres']
 users = [str(uuid.uuid4()) for _ in range(5)]
 requests = []
 
@@ -115,7 +122,8 @@ def wallet_race(user, calls):
 
 try:
     for user in users:
-        sql(f"insert into auth.users(id,email,email_confirmed_at) values('{user}','{user}@points-test.local',now()); "
+        sql(f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) "
+            f"values('{user}','points-test-{user}@sfu.ca',now(),jsonb_build_object('provider','email')); "
             f"update public.profiles set display_name='Points Race Tester',major='Computing Science',year_of_study=2,"
             f"campus_id=(select id from public.campuses where slug='burnaby') where id='{user}';")
         assert wallet(user) == (100, 0)
@@ -201,11 +209,18 @@ try:
     assert value(f"select count(*) from public.requests where owner_id='{users[4]}'") == '2'
     print('PASS posting and editing waiting on acceptance recheck the reduced available balance', flush=True)
 finally:
-    # Include a post unexpectedly created by a failed race assertion in cleanup.
-    sql('delete from public.notifications where recipient_id in (' + ','.join(f"'{u}'" for u in users) + ')')
-    sql('delete from public.requests where owner_id in (' + ','.join(f"'{u}'" for u in users) + ')')
-    for user in users:
-        sql(f"delete from points_private.starter_grant_claims where email_fingerprint="
-            f"points_private.email_fingerprint('{user}@points-test.local')")
-        sql(f"delete from auth.users where id='{user}'")
+    # Restrict cleanup to the exact generated login and its own records.
+    ids = ','.join(f"'{user}'" for user in users)
+    sql(f"""begin;
+        create temporary table fixture_users on commit drop as
+          select id, points_private.email_fingerprint(email) as fingerprint from auth.users
+          where id in ({ids}) and email = 'points-test-' || id::text || '@sfu.ca';
+        delete from public.notifications where recipient_id in (select id from fixture_users);
+        delete from public.requests where owner_id in (select id from fixture_users);
+        delete from auth.users where id in (select id from fixture_users);
+        delete from realtime.messages where topic in (
+          select 'messages:' || id from fixture_users union all select 'notifications:' || id from fixture_users);
+        delete from points_private.returning_balances where email_fingerprint in (select fingerprint from fixture_users);
+        delete from points_private.starter_grant_claims where email_fingerprint in (select fingerprint from fixture_users);
+        commit;""")
     print('Temporary points concurrency fixtures removed.', flush=True)

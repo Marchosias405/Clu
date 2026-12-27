@@ -81,6 +81,33 @@ async function test(name, run) { await run(); checks++; console.log('PASS ' + na
     assert.equal(h.value().status, 'unavailable'); h.value().retry(); h.render(); h.requests.at(-1).resolve('moderator'); await h.settle();
     assert.equal(h.value().status, 'allowed'); h.close();
   });
+  await test('a pending admin poll cannot grant the next account access after resume', async () => {
+    const h = harness();
+    h.requests[0].resolve('admin'); await h.settle();
+    assert.equal(h.value().role, 'admin');
+    h.poll();
+    const pending = h.requests[1];
+    assert.equal(pending.actor, 'first');
+    h.background('background');
+    h.account('second');
+    assert.equal(h.value().status, 'hidden');
+    assert.equal(h.value().role, null);
+    h.background('active');
+    assert.equal(h.value().status, 'checking');
+    assert.equal(h.requests[2].actor, 'second');
+    h.requests[2].resolve(null); await h.settle();
+    assert.equal(h.value().status, 'denied');
+    pending.resolve('admin'); await h.settle();
+    assert.equal(h.value().status, 'denied');
+    assert.equal(h.value().role, null);
+    h.account('first');
+    assert.equal(h.value().status, 'checking');
+    assert.equal(h.value().role, null);
+    assert.equal(h.requests[3].actor, 'first');
+    h.requests[3].resolve('admin'); await h.settle();
+    assert.equal(h.value().role, 'admin');
+    h.close();
+  });
   await test('changed users cannot inherit a prior user’s late authorization', async () => {
     const h = harness(); const old = h.requests[0]; h.account('second'); assert.equal(h.requests.at(-1).actor, 'second');
     h.requests.at(-1).resolve(null); await h.settle(); old.resolve('admin'); await h.settle(); assert.equal(h.value().status, 'denied'); h.close();

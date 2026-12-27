@@ -1,6 +1,7 @@
-"""Local-only group-message races coordinated at the real database locks.
+"""Historical group-message races for a local schema with groups enabled.
 
 Run: python scripts/test-group-messages-concurrency.py
+Current Clu uses supabase/tests/direct_realtime_and_group_deferral.test.sql.
 The script refuses hosted access, creates isolated accounts/course/groups, waits
 until both contenders block on the reviewed advisory/conversation lock, and
 removes only its own fixtures in ``finally``.
@@ -13,12 +14,19 @@ import subprocess
 import time
 import uuid
 
+if not __debug__:
+    raise SystemExit('Run the concurrency tests with Python assertions enabled.')
+
 PSQL = shutil.which('psql')
 if not PSQL:
     raise SystemExit('Install PostgreSQL client tools (psql) first.')
-ENV = dict(os.environ, PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+ENV = dict(os.environ, PGHOSTADDR='127.0.0.1', PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+DB_PORT = os.environ.get('CAMPUSCLUTCH_TEST_DB_PORT', '54322')
+if not (DB_PORT.isascii() and DB_PORT.isdigit() and len(DB_PORT) <= 5
+        and 1024 <= int(DB_PORT) <= 65535):
+    raise SystemExit('Invalid local test database port.')
 ARGS = [PSQL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
-        '-p', '54322', '-U', 'postgres', '-d', 'postgres']
+        '-p', DB_PORT, '-U', 'postgres', '-d', 'postgres']
 users = [str(uuid.uuid4()) for _ in range(23)]
 course_id = str(uuid.uuid4())
 
@@ -134,6 +142,15 @@ def membership_period(conversation, profile):
     return int(value("select period_number from public.group_membership_periods "
                      f"where conversation_id='{conversation}' and profile_id='{profile}' "
                      "and ends_at_sequence is null"))
+
+
+# Check before setup and its cleanup block. Current Clu deliberately revokes
+# group creation, so contenders cannot reach the historical group lock.
+if value("select has_function_privilege('authenticated', "
+         "to_regprocedure('public.create_group_conversation(uuid,uuid,text,uuid[])'), "
+         "'EXECUTE')") != 't':
+    raise SystemExit('Group creation is unavailable. This historical race requires a group-enabled schema. '
+                     'For current Clu run supabase/tests/direct_realtime_and_group_deferral.test.sql.')
 
 
 try:

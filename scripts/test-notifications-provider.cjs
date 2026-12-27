@@ -118,6 +118,48 @@ function providerHarness(initial = {}) {
     h.flushEffects(); old.resolve(99); await h.settle(); assert.equal(h.value().unreadCount, 0);
     assert.ok(h.connections[0].closed > 0); await resolveAll(h, 2); assert.equal(h.value().unreadCount, 2); h.unmount();
   });
+  await test('recovery and account replacement retire pending counts and resume only the new subscription', async () => {
+    const h = providerHarness();
+    await resolveAll(h, 8);
+    assert.equal(h.value().unreadCount, 8);
+    const first = h.connections[0];
+    const before = h.requests.length;
+    void h.value().refreshUnread();
+    assert.equal(h.requests.length, before + 1);
+    const pending = h.requests[before];
+    assert.equal(pending.userId, A);
+    h.appState('background');
+    h.mutate({ userId: B, token: 'token-b', recovery: true });
+    h.appState('active');
+    assert.equal(first.closed, 1);
+    assert.equal(h.value().unreadCount, 0);
+    assert.equal(h.requests.length, before + 1);
+    assert.equal(h.connections.length, 1);
+    h.mutate({ recovery: false });
+    assert.equal(h.connections.length, 2);
+    const current = h.connections[1];
+    assert.equal(current.userId, B);
+    // Activating the subscription queues a catch-up during B's first read.
+    const initial = h.requests.at(-1);
+    assert.equal(initial.userId, B);
+    initial.resolve(7); await h.settle();
+    assert.notEqual(h.requests.at(-1), initial);
+    assert.equal(h.requests.at(-1).userId, B);
+    assert.equal(h.value().unreadCount, 0);
+    h.requests.at(-1).resolve(2); await h.settle();
+    assert.equal(h.value().unreadCount, 2);
+    const count = h.requests.length;
+    pending.resolve(99);
+    first.changed(A); first.ready(); h.flushRealtime(); await h.settle();
+    assert.equal(h.requests.length, count);
+    assert.equal(h.value().unreadCount, 2);
+    current.changed(B); h.flushRealtime(); await h.settle();
+    assert.equal(h.requests.length, count + 1);
+    assert.equal(h.requests.at(-1).userId, B);
+    h.requests.at(-1).resolve(3); await h.settle();
+    assert.equal(h.value().unreadCount, 3);
+    h.unmount();
+  });
   await test('signed-out, incomplete, stale-profile and password-recovery accounts never subscribe or load', async () => {
     for (const initial of [{ userId: null, token: null }, { completed: false }, { profileId: B }, { recovery: true }]) {
       const h = providerHarness(initial); await h.settle(); assert.equal(h.requests.length, 0); assert.equal(h.connections.length, 0);

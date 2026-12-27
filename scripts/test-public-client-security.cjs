@@ -5,6 +5,45 @@ const fs = require('node:fs');
 const { test } = require('node:test');
 const { checkPublicConfig, checkGoogleServicesFile } = require('./public-client-config.cjs');
 
+test('the security runner distinguishes a partial TAP run from missing or failed evidence', () => {
+  const { completion } = require('./check-security.cjs');
+  const tap = 'TAP version 13\n# tests 3\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 2\n# todo 0\n';
+  assert.deepEqual(completion(tap), { skipped: 2 });
+  assert.equal(completion(tap.replace('# pass 1', '# pass 0').replace('# skipped 2', '# skipped 3')), null);
+  assert.equal(completion(tap.replace('# fail 0', '# fail 1')), null);
+  assert.equal(completion(tap.split('# cancelled')[0]), null);
+  assert.equal(completion(tap + 'not ok 4 - late failure\n'), null);
+  assert.equal(completion(tap + tap), null);
+  assert.equal(completion('Fixture: 1 check never passed.'), null);
+  assert.equal(completion(''), null);
+  assert.equal(completion('Starting tests'), null);
+  assert.equal(completion('Fixture: 0 checks passed.'), null);
+  assert.equal(completion('PASS partial\nPASS also partial'), null);
+  assert.deepEqual(completion('Fixture: 4 checks passed.\n'), { skipped: 0 });
+});
+
+test('local fixtures require an explicit API and database pair for alternate stacks', () => {
+  const { spawnSync } = require('node:child_process');
+  function configure(api, db, url = 'http://127.0.0.1:' + (api || '54321')) {
+    const result = spawnSync(process.execPath,
+      ['-e', "require('./scripts/local-student-fixtures.cjs').localClientConfig()"], {
+        env: {
+          SystemRoot: process.env.SystemRoot || '', CAMPUSCLUTCH_TEST_API_PORT: api, CAMPUSCLUTCH_TEST_DB_PORT: db,
+          EXPO_PUBLIC_SUPABASE_URL: url, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'synthetic',
+        },
+        windowsHide: true, timeout: 5000, stdio: 'ignore',
+      });
+    assert.ifError(result.error);
+    return result.status;
+  }
+  assert.equal(configure('', ''), 0);
+  assert.equal(configure('57641', '57642'), 0);
+  assert.equal(configure('57641', ''), 1);
+  assert.equal(configure('', '57642'), 1);
+  assert.equal(configure('57641', '57641'), 1);
+  assert.equal(configure('57641', '57642', 'https://example.invalid'), 1);
+});
+
 test('web routes refuse framing and keep callback URLs out of referrers', () => {
   const { expo } = JSON.parse(fs.readFileSync('app.json', 'utf8'));
   const router = expo.plugins.find(entry => Array.isArray(entry) && entry[0] === 'expo-router');

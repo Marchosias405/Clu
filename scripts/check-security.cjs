@@ -32,12 +32,37 @@ const suites = new Map([
   ['admin', fixtures('safety-reports', 'report-draft', 'moderation', 'moderation-access',
     'moderation-enforcement', 'moderation-appeals', 'direct-moderation',
     'direct-moderation-screen', 'admin-profile-avatar')],
+  ['catalog', fixtures('sfu-catalog', 'sfu-catalog-import', 'course-catalog-client',
+    'course-catalog-ui', 'catalog-worker', 'admin-catalog', 'admin-catalog-screen')],
+  ['interface', fixtures('bottom-navigation', 'confirmation-dialog', 'email-verification-callback',
+    'interface-usability', 'legal-documents', 'loading-state', 'message-thread-layout', 'motion')],
   ['release', [
     ...fixtures('public-client-security', 'build-dependencies'),
     'scripts/test-edge-request-boundaries.mjs', 'scripts/release/preview.test.cjs',
     'scripts/release/preview-migrations.test.cjs', 'scripts/release/preview-reader-proof.test.cjs',
   ]],
 ]);
+
+// A child can exit successfully with an unresolved promise. Require a test
+// summary or the fixture's final PASS marker before counting it as complete.
+function completion(output, file) {
+  if (!/^TAP version /m.test(output)) {
+    const lines = output.trimEnd().split(/\r?\n/);
+    const last = lines.at(-1);
+    const oneCheck = ['scripts/test-account-deletion-client.cjs', 'scripts/test-account-deletion-screen.cjs',
+      'scripts/test-deletion-verification.cjs', 'scripts/test-android-push-worker.mjs',
+      'scripts/test-email-verification-callback.cjs'].includes(file) && lines.length === 1 && /^PASS .+/.test(last);
+    const summary = /^(?:[^:\r\n]+: [1-9]\d* (?:(?:checks|(?:interaction )?groups) )?passed|[^:\r\n]+ checks passed: [1-9]\d*)\.?$/i;
+    return oneCheck || summary.test(last) ? { skipped: 0 } : null;
+  }
+  if (/^(?:not ok\b|Bail out!)/m.test(output)) return null;
+  const fields = [...output.matchAll(/^# (tests|pass|fail|cancelled|skipped|todo) (\d+)\r?$/gm)];
+  if (fields.length !== 6) return null;
+  const counts = Object.fromEntries(fields.map(([, key, value]) => [key, Number(value)]));
+  if (!counts.pass || counts.fail !== 0 || counts.cancelled !== 0 || counts.todo !== 0
+    || counts.pass + counts.skipped !== counts.tests) return null;
+  return { skipped: counts.skipped };
+}
 
 function check(requested) {
   const groups = requested.length ? new Set(requested) : new Set(suites.keys());
@@ -62,28 +87,40 @@ function check(requested) {
 
   let total = 0;
   let failures = 0;
+  let skipped = 0;
   try {
     for (const group of groups) {
       const files = suites.get(group);
       const before = failures;
       for (const file of files) {
-        const result = spawnSync(process.execPath, [file], {
-          cwd: root, env, windowsHide: true, timeout: 60000, stdio: 'ignore',
+        const result = spawnSync(process.execPath, ['--test-reporter=tap', file], {
+          cwd: root, env, windowsHide: true, timeout: 60000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
         });
         total++;
-        if (result.error || result.status !== 0) {
+        const summary = completion(result.stdout || '', file);
+        if (result.error || result.status !== 0 || !summary) {
           failures++;
-          // Assertion output can contain private values. Share only the test path.
-          console.error('FAIL ' + file + ' (' + (result.error?.code || result.signal || 'exit ' + result.status) + ')');
+          // Child output can include private values. Only print known labels and counts.
+          const reason = result.error?.code || result.signal || (result.status ? 'exit ' + result.status : 'incomplete');
+          console.error('FAIL ' + file + ' (' + reason + ')');
+        } else if (summary.skipped) {
+          skipped += summary.skipped;
+          console.log('SKIP ' + file + ' (' + summary.skipped + ' cases)');
+          // The two SQL cases require a separate disposable Supabase stack.
+          if (file !== 'scripts/test-sfu-catalog-import.cjs' || summary.skipped !== 2) {
+            console.error('FAIL ' + file + ' (unexpected skips)');
+            failures++;
+          }
         }
       }
-      console.log(group + '  ' + (files.length - (failures - before)) + '/' + files.length + ' files passed');
+      console.log(group + '  ' + (files.length - (failures - before)) + '/' + files.length + ' files completed');
     }
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
-  console.log((total - failures) + '/' + total + ' security test files passed');
+  console.log((total - failures) + '/' + total + ' security test files completed, ' + skipped + ' TAP cases skipped');
   return failures ? 1 : 0;
 }
 
-process.exitCode = check(process.argv.slice(2));
+module.exports = { completion };
+if (require.main === module) process.exitCode = check(process.argv.slice(2));

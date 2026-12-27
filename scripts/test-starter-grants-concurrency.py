@@ -2,7 +2,7 @@
 
 Run: python scripts/test-starter-grants-concurrency.py
 Requires psql on PATH and the starter-grant migration in local Supabase.
-Uses only 127.0.0.1:54322; random test users and their exact claim hashes are
+Uses only 127.0.0.1 on disposable test ports. Random users and their claim hashes are
 removed in finally. No hosted connection or real account is accepted.
 """
 import concurrent.futures
@@ -16,16 +16,16 @@ PSQL = shutil.which('psql')
 if not PSQL:
     raise SystemExit('Install PostgreSQL client tools (psql) first.')
 
-ENV = {key: value for key, value in os.environ.items()
-       if key not in ('PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE')}
-ENV.update(PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5',
+ENV = {key: value for key, value in os.environ.items() if not key.upper().startswith('PG')}
+ENV.update(PGHOSTADDR='127.0.0.1', PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5',
            PGOPTIONS='-c statement_timeout=20000')
 PORT = os.environ.get('CAMPUSCLUTCH_TEST_DB_PORT', '54322')
-assert PORT in ('54322', '54422'), 'Only disposable local test ports accepted'
+if PORT not in ('54322', '54422') or not __debug__:
+    raise SystemExit('Only disposable local test ports with assertions enabled are accepted.')
 ARGS = [PSQL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
         '-p', PORT, '-U', 'postgres', '-d', 'postgres']
 users = [str(uuid.uuid4()) for _ in range(6)]
-base_emails = [uuid.uuid4().hex + '@starter-race.test' for _ in range(3)]
+base_emails = ['starter-race-' + uuid.uuid4().hex + '@sfu.ca' for _ in range(3)]
 # Raw emails differ even if Auth has a lower(email) index. Our policy deliberately
 # normalizes both surrounding spaces and case, so these share one entitlement.
 emails = [base_emails[0], ' ' + base_emails[0].upper() + ' ',
@@ -70,8 +70,9 @@ def claim_count(email):
 
 
 def create_user(index, confirmed=False):
-    sql('insert into auth.users(id,email,email_confirmed_at) values '
+    sql('insert into auth.users(id,email,raw_app_meta_data,email_confirmed_at) values '
         f'({quote(users[index])},{quote(emails[index])},'
+        "jsonb_build_object('provider','email'),"
         + ('clock_timestamp()' if confirmed else 'null') + ')')
 
 

@@ -19,6 +19,11 @@ const localUrl = 'http://127.0.0.1:' + testPort('CAMPUSCLUTCH_TEST_API_PORT', 54
 const databasePort = testPort('CAMPUSCLUTCH_TEST_DB_PORT', 54322);
 
 function localClientConfig() {
+  if (localUrl !== 'http://127.0.0.1:54321' || databasePort !== '54322') {
+    assert.ok(process.env.CAMPUSCLUTCH_TEST_API_PORT && process.env.CAMPUSCLUTCH_TEST_DB_PORT,
+      'Set both local test ports when selecting a custom Supabase stack');
+  }
+  assert.notEqual(new URL(localUrl).port, databasePort, 'Use separate API and database ports');
   const file = fs.existsSync('.env.local') ? parseEnv(fs.readFileSync('.env.local', 'utf8')) : {};
   const env = { ...file, ...process.env };
   const url = env.EXPO_PUBLIC_SUPABASE_URL;
@@ -28,10 +33,10 @@ function localClientConfig() {
   return { url, key };
 }
 
-function sql(statement) {
+function sql(statement, timeout = 30000) {
   return execFileSync('psql', ['-X', '-qAt', '-w', '-h', '127.0.0.1', '-p', databasePort,
     '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    input: statement, encoding: 'utf8', timeout: 30000, windowsHide: true,
+    input: statement, encoding: 'utf8', timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
     env: { ...process.env, PGHOSTADDR: '127.0.0.1', PGPASSWORD: 'postgres', PGCONNECT_TIMEOUT: '5' },
   }).trim();
 }

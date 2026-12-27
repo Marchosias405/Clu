@@ -131,6 +131,41 @@ test('late writes cannot recreate a draft after sign-out or an immediate same-ac
   assert.equal([...disk.keys()].some(k => k.startsWith(prefix)), false);
 });
 
+test('an in-flight draft read cannot follow a user switch into the next session', async () => {
+  const { open, local, disk } = device();
+  disk.set(deletionReceipt, 'pending fixture');
+  const manager = open();
+  await manager.setSession(session(alice));
+  const a = manager.forAccount(alice);
+  await a.setItem(dm(alice), 'first draft');
+  assert.equal(await a.getItem(dm(alice)), 'first draft');
+
+  let release, started;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const began = new Promise(resolve => { started = resolve; });
+  const read = local.getItem;
+  local.getItem = async key => {
+    const stored = await read(key);
+    if (key.startsWith(prefix) && stored !== null) {
+      started();
+      await waiting;
+    }
+    return stored;
+  };
+  const pending = a.getItem(dm(alice));
+  await began;
+  local.getItem = read;
+  const login = manager.setSession(session(bob));
+  release();
+  await assert.rejects(pending, /session has ended/);
+  await login;
+  const b = manager.forAccount(bob);
+  assert.equal(await b.getItem(dm(bob)), null);
+  await b.setItem(dm(bob), 'next draft');
+  assert.equal(await b.getItem(dm(bob)), 'next draft');
+  assert.equal(disk.get(deletionReceipt), 'pending fixture');
+});
+
 test('switching users and deletion isolate both accounts and preserve a pending deletion receipt', async () => {
   const { open, disk } = device();
   disk.set(deletionReceipt, 'pending fixture');

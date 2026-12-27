@@ -15,7 +15,9 @@ Use the [Cloudflare security audit guidance](https://github.com/cloudflare/secur
 
 ## Run and triage
 
-Run `npm run security:check` at the repository root. It reports **test files** by group and returns a failing status on any failed file. A fast rerun can name groups, for example `npm run security:check -- auth privacy`.
+Run `npm run security:check` at the repository root. It checks for completion evidence and reports **test files** by group. A fast rerun can name groups, for example `npm run security:check -- auth privacy`.
+
+Record skipped cases separately. Only the two database-backed catalog checks are expected to skip offline. Run `node scripts/test-sfu-catalog-import.cjs --local` against a disposable local Supabase stack to include them. For custom local integration stacks, set both `CAMPUSCLUTCH_TEST_API_PORT` and `CAMPUSCLUTCH_TEST_DB_PORT`. Keep external credentials out of the test environment.
 
 | Group | Expected behavior |
 | --- | --- |
@@ -24,6 +26,8 @@ Run `npm run security:check` at the repository root. It reports **test files** b
 | `requests` | Offers, contact cards, points and team decisions respect participant roles. |
 | `messages` | Chats, notification state and realtime subscriptions stay with the correct account. |
 | `admin` | Moderation, appeals and reports keep role checks and retry behavior. |
+| `catalog` | Course selection, imports and worker operations respect identity, source and admin rules. The two database import tests require the separate local SQL job. |
+| `interface` | Confirmation, navigation, email callbacks, message layout and policy links respect privacy and account state. |
 | `release` | Bundles exclude private data, Edge workers enforce boundaries and release safeguards stay intact. |
 
 For a failed file, rerun the printed path privately in a clean test environment, for example `node scripts/test-mfa.cjs`. Separate missing dependencies and timeouts from failed assertions. For an advisory, check the affected locked version and dependency path. A green local run covers only these fixtures. Check GitHub dependency review separately for changes relative to `main`.

@@ -2,7 +2,6 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { spawnSync } = require("node:child_process");
 const { makePlan, validateSnapshot } = require("./import-sfu-catalog.cjs");
 
 // Unit checks never connect to a database. --local additionally exercises the
@@ -219,13 +218,7 @@ test("catalog title quotes stay data in the SQL plan", () => {
 });
 
 function psql(sql) {
-  const result = spawnSync("psql", ["-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
-    "-p", process.env.CAMPUSCLUTCH_TEST_DB_PORT || "54322", "-U", "postgres", "-d", "postgres"], { input: sql, encoding: "utf8",
-    env: { ...process.env, PGPASSWORD: "postgres", PGCONNECT_TIMEOUT: "5" },
-    windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024 });
-  if (result.error) throw result.error;
-  assert.equal(result.status, 0, result.stderr || result.stdout);
-  return result.stdout.trim();
+  return require("./local-student-fixtures.cjs").localSql(sql, 120000);
 }
 
 const fingerprints = `

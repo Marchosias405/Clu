@@ -14,6 +14,6 @@ Open the `codex/clu-security-skill` checkout in Codex. To test and repair the co
 
 > Use $clu-security to run all checks, fix confirmed regressions and retest. Show me the diff before publishing.
 
-For tests alone, use Node 22 and Git in a clean checkout. Install the locked dependencies once with `npm ci --ignore-scripts --no-audit --no-fund`. Then run `npm run security:check`. To focus on specific groups, use `npm run security:check -- auth privacy`. The [skill](.agents/skills/clu-security/SKILL.md) lists all six groups.
+For tests alone, use Node 22 and Git in a clean checkout. Install the locked dependencies once with `npm ci --ignore-scripts --no-audit --no-fund`. Then run `npm run security:check`. To focus on specific groups, use `npm run security:check -- auth privacy`. The [skill](.agents/skills/clu-security/SKILL.md) lists all eight groups.
 
 Pushes to this branch run the same fixtures and compare dependency changes with `main` on GitHub. The workflow has read-only access. Codex applies fixes in the checkout when asked. It uses the signed-in session. No model key, Expo build or hosted database is required. Retest after bringing in newer Clu commits. A pass applies only to the tested revision.

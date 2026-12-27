@@ -171,6 +171,24 @@ function harness(restored=null, options={}) {
  multi.fill('Account password','fixture');assert.ok(multi.button('Verify with Discord'));
  multi.press('Verify with Google');race.session='different';await multi.settle();done();await multi.settle();
  assert.deepEqual(multi.calls,['verify:google','dispose']);assert.match(multi.text(),/Normal app/);
+ // Even a replacement session for the same user must verify again.
+ const sameUser={providers:['google'],session:'first',freshFactors:factors};
+ const replaced=harness(null,sameUser);
+ await replaced.settle();replaced.open();
+ replaced.press('Verify with Google');await replaced.settle();
+ replaced.fill('Authenticator code','012345');replaced.fill('Type DELETE to confirm','DELETE');
+ assert.equal(replaced.button('Permanently delete account').props.disabled,false);
+ sameUser.session='replacement';await replaced.settle();
+ assert.match(replaced.text(),/Normal app/);
+ assert.deepEqual(replaced.calls,['verify:google','dispose']);
+ replaced.open();
+ assert.equal(replaced.button('Permanently delete account'),undefined);
+ replaced.press('Verify with Google');await replaced.settle();
+ for(const label of ['Authenticator code','Type DELETE to confirm']){
+   assert.equal(nodes(replaced.tree()).find(n=>n.props.accessibilityLabel===label).props.value,'');
+ }
+ assert.equal(replaced.button('Permanently delete account').props.disabled,true);
+ assert.ok(!replaced.calls.includes('confirm'));
  const failedRead=harness(null,{readError:true});await failedRead.settle();
  assert.match(failedRead.text(),/Unable to open Clu/);assert.match(failedRead.text(),/Unable to load your saved account deletion/);
  assert.ok(!nodes(failedRead.tree()).some(n=>n.type==='LoadingState'));assert.ok(failedRead.button('Retry'));
