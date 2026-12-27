@@ -1,3 +1,4 @@
+import ProfileBioField from "@/components/ProfileBioField";
 import ProfileRegion from "@/components/ProfileRegion";
 import ProfileVisibilitySetting from "@/components/ProfileVisibilitySetting";
 import { MotionPressable as Pressable } from '@/components/motion';
@@ -84,6 +85,7 @@ function ProfileForm() {
   const [yearOfStudy, setYearOfStudy] = useState<number | null>(
     profile?.yearOfStudy ?? null
   );
+  const [bioDraft, setBioDraft] = useState<string>();
   const visibility = useProfileVisibility(profile);
 
   const { interests, selectedInterestIds, setSelectedInterestIds,
@@ -264,12 +266,14 @@ function ProfileForm() {
 
       const updated = await saveProfile({
         displayName: normalizedName,
+        bio: bioDraft,
         major: normalizedMajor || null,
         yearOfStudy,
         isDiscoverable: visibility.update,
         shareForFourHours: visibility.shareForFourHours,
       });
       visibility.didSave(updated);
+      setBioDraft(undefined);
 
       setSelectedAvatar(null);
 
@@ -437,6 +441,13 @@ function ProfileForm() {
               );
             })}
           </View>
+          {profile?.bio !== undefined && (
+            <ProfileBioField
+              value={bioDraft ?? profile.bio ?? ""}
+              onChange={setBioDraft}
+              disabled={isSubmitting}
+            />
+          )}
         </ProfileRegion>
 
         <ProfileRegion area="interests">

@@ -45,6 +45,12 @@ const rejectsForPoints=async(action,label)=>{let failure;try{await action();}cat
    check(category==='EVENT HELP'?row.eventTask==='Chairs':category==='STUDY HELP'?row.studyTopic==='Loops':row.dropoffLocation==='Library','Detail mapping '+category);
   }
   const page=await exportsObject.loadRequests('ALL',userId,0);check(page.items.length===4,'Owner history');
+  for (const owner of [null, userId]) {
+    const routes = (await exportsObject.loadRequests('DELIVERY', owner, 0)).items;
+    check(ids.slice(0, 2).every(id => routes.some(row => row.id === id)) &&
+      routes.every(row => ['DELIVERY', 'PICKUP'].includes(row.category)),
+      'Delivery includes historical pickups in ' + (owner ? 'My requests' : 'the feed'));
+  }
   check(page.items.filter(row=>row.status==='open').length===3,'Cancelling frees a slot without removing request history');
   const filtered=await exportsObject.loadRequests('STUDY HELP',null,0);check(filtered.items.some(r=>r.id===ids[3]),'Feed RPC with embedded detail loading');
   await exportsObject.saveRequest({...base,category:'DELIVERY',title:'Edited'},ids[0]);check((await exportsObject.loadRequest(ids[0])).title==='Edited','Edit persists');
@@ -67,6 +73,8 @@ const rejectsForPoints=async(action,label)=>{let failure;try{await action();}cat
   await exportsObject.setRequestArchived(userId,ids[1],true);
   const expiredArchive=await exportsObject.loadRequest(ids[1]);
   check(expiredArchive.status==='expired'&&Boolean(expiredArchive.ownerArchivedAt)&&expiredArchive.dropoffLocation==='Library','Archiving elapsed open request preserves details and expires it');
+  check((await exportsObject.loadRequests('DELIVERY',userId,0,true)).items.some(row => row.id === ids[1]),
+    'Archived pickups are included in Delivery');
   await exportsObject.setRequestArchived(userId,ids[1],false);
   check((await exportsObject.loadRequest(ids[1])).status==='expired','Restoring expired history does not reopen the request');
   // Boundary setup is restricted to this disposable account, never user wallets.
@@ -76,6 +84,19 @@ const rejectsForPoints=async(action,label)=>{let failure;try{await action();}cat
   const payload={category:'delivery',title:base.title,description:base.description,campus_id:campus.data.id,room_location:base.roomLocation,deadline_at:base.deadlineAt,points:111,item_size:'small',details:{pickup_location:'Cafe',dropoff_location:'Library'}};
   const direct=await client.rpc('save_my_request',{p_payload:payload});
   check(direct.error?.code==='P0002','Direct RPC cannot bypass the posting limit');
+  const other = { ownerId: userId, category: 'OTHER', title: 'Find my water bottle', description: base.description,
+    deadlineAt: base.deadlineAt, roomLocation: 'Gym', peopleNeeded: 2, points: 55 };
+  await rejectsForPoints(() => exportsObject.saveRequest({ ...other, points: 56 }), 'Quote includes every helper');
+  const otherId = await exportsObject.saveRequest(other);
+  const otherRow = await exportsObject.loadRequest(otherId);
+  check(otherRow.category === 'OTHER' && otherRow.peopleNeeded === 2 && otherRow.points === 55 &&
+    otherRow.campus === 'Burnaby' && otherRow.roomLocation === 'Gym' && !otherRow.pickupLocation,
+    'Other round-trips with profile campus, one task location and the per-person reward');
+  const otherFeed = await exportsObject.loadRequests('OTHER', userId, 0);
+  check(otherFeed.items.some(row => row.id === otherId), 'Other is filterable in My requests');
+  await exportsObject.saveRequest({ ...other, peopleNeeded: 1 }, otherId);
+  check((await exportsObject.loadRequest(otherId)).peopleNeeded === 1, 'Poster may adjust team size on an open request');
+  await exportsObject.cancelRequest(userId, otherId, 1, 'open');
   const exact=await exportsObject.saveRequest({...base,category:'DELIVERY',points:110});
   check((await exportsObject.loadRequest(exact)).points===110,'Exactly 110 available points can be offered');
   await rejectsForPoints(()=>exportsObject.saveRequest({...base,category:'DELIVERY',points:111,title:'Rejected edit'},exact),'Typed edit blocks an unaffordable increase');
@@ -103,6 +124,18 @@ const rejectsForPoints=async(action,label)=>{let failure;try{await action();}cat
   const archivedSecond=await exportsObject.loadRequests('ALL',userId,archivedFirst.nextOffset,true);
   check(archivedFirst.items.length===20&&archivedFirst.hasMore&&archivedSecond.items.length===1&&!archivedSecond.hasMore,'Archived history paginates independently across twenty rows');
   check(new Set([...archivedFirst.items,...archivedSecond.items].map(r=>r.id)).size===21,'Archived pages contain no missing or duplicated requests');
+  // Real onboarding allows a student to leave campus unspecified.
+  sql(`update public.profiles set campus_id=null where id='${userId}';`);
+  const route = {ownerId:userId, category:'DELIVERY', title:'Deliver the posters',
+    description:base.description, deadlineAt:base.deadlineAt, points:15, peopleNeeded:1,
+    pickupLocation:'Copy shop', roomLocation:'Copy shop', dropoffLocation:'Atrium'};
+  const deliveryId = await exportsObject.saveRequest(route);
+  const delivery = await exportsObject.loadRequest(deliveryId);
+  check(delivery.campusId === undefined && delivery.campus === undefined && delivery.location === 'Copy shop'
+    && delivery.pickupLocation === 'Copy shop' && delivery.dropoffLocation === 'Atrium',
+    'Two-step delivery saves without campus and without a made-up location label');
+  await exportsObject.saveRequest({...route, dropoffLocation:'Library'}, deliveryId);
+  check((await exportsObject.loadRequest(deliveryId)).dropoffLocation === 'Library', 'Editing a delivery also works without campus');
  } finally {
   await client.auth.signOut();
   if(userId)sql(`delete from public.requests where owner_id='${userId}'; delete from auth.users where id='${userId}';`);

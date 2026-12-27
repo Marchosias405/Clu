@@ -17,6 +17,7 @@ export type RequestCategory =
   | "DELIVERY"
   | "EVENT HELP"
   | "PICKUP"
+  | "OTHER"
   | "STUDY HELP";
 
 export type RequestItemSize = "Small" | "Medium" | "Large";
@@ -33,6 +34,12 @@ export type CampusRequest = {
   id: string;
   ownerId?: string;
   offerRound?: number;
+  /** Missing on servers that only support a single assignment. */
+  teamRevision?: number | null;
+  selectedHelperCount?: number;
+  /** Older requests have no explicit team size. */
+  peopleNeeded?: number;
+  pendingOfferCount?: number;
   ownerArchivedAt?: string | null;
   campusId?: string;
   deadlineAt?: string;

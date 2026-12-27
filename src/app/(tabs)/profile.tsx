@@ -173,6 +173,7 @@ export default function ProfileScreen() {
                 </View>
                 {sfuStatus === 'error' && <Text style={styles.statusNote}>SFU verification status unavailable</Text>}
                 <Text style={styles.profileMajor}>{major}</Text>
+                {!!profile?.bio && <Text style={styles.bio}>{profile.bio}</Text>}
 
                 <Text style={styles.visibilityText}>
                   {profile?.isDiscoverable
@@ -322,6 +323,13 @@ const styles = StyleSheet.create({
     marginTop: 1,
     fontSize: 16,
     color: COLORS.mutedText,
+  },
+
+  bio: {
+    marginTop: 8,
+    fontSize: 15,
+    lineHeight: 21,
+    color: COLORS.textDark,
   },
 
   visibilityText: {

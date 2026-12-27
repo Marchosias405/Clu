@@ -20,6 +20,8 @@ export type ProfileRatingSummary = {
   profile_id: string;
   average_score: number | null;
   rating_count: number;
+  /** Distinct students with published scores, unavailable on older servers. */
+  rater_count?: number;
 };
 
 export async function loadRequestRating(userId: string, requestId: string): Promise<RequestRatingContext | null> {

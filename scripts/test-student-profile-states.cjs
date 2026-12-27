@@ -45,8 +45,9 @@ test('a real student displays profile, signed avatar, active and shared interest
   assert.equal(app.elements().find(node => node.type === 'LoadingSkeleton')?.props.label, 'Loading student profile');
   assert.equal(app.elements().some(node => node.type === 'BlockStudentControl'), false);
   assert.deepEqual(app.detailReads, []);
-  lookup.resolve({ ...student, avatarPath: 'student/avatar.jpg' });
+  lookup.resolve({ ...student, bio: 'I paint landscapes', avatarPath: 'student/avatar.jpg' });
   await app.settle();
+  assert.match(app.content(), /I paint landscapes/);
   for (const label of ['Sam Lee', 'Computing', '2nd year', 'Music (In common)', 'Robotics', 'student.art']) {
     assert.ok(app.content().includes(label), label);
   }
@@ -104,8 +105,9 @@ test('invalid routes, signed-out visits and inaccessible profiles cannot fetch p
 });
 
 test('an unverified viewer sees verification without safety actions on a shared profile link', async () => {
-  const app = screen({ isVerified: false });
+  const app = screen({ isVerified: false, read: async () => ({ ...student, bio: 'Private intro' }) });
   await app.settle();
+  assert.doesNotMatch(app.content(), /Private intro/);
   assert.deepEqual(app.reads, []);
   assert.deepEqual(app.detailReads, []);
   assert.match(app.content(), /Classmate preview/);

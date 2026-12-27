@@ -14,6 +14,8 @@ export type Interest = {
 export type Profile = {
   id: string;
   displayName: string | null;
+  // Undefined only when connected to an older schema without the bio column.
+  bio?: string | null;
   major: string | null;
   yearOfStudy: number | null;
   campusId: string | null;
@@ -27,6 +29,7 @@ export type Profile = {
 
 export type ProfileUpdateInput = {
   displayName?: string;
+  bio?: string | null;
   major?: string | null;
   yearOfStudy?: number | null;
   campusId?: string | null;

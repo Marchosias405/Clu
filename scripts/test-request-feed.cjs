@@ -55,7 +55,7 @@ function client(responses, userIds = [], storage = localStore(), timers = {}) {
     return exports;
   }
   const offers = load(offersCode, { './supabase': { supabase } });
-  return { calls, ...load(requestsCode, { './serverClock': { serverNow: Clock.now }, './supabase': { supabase }, './offers': offers, './profiles': {}, './points': {} }),
+  return { calls, offerError: offers.offerError, ...load(requestsCode, { './serverClock': { serverNow: Clock.now }, './supabase': { supabase }, './offers': offers, './profiles': {}, './points': {} }),
     ...load(boardCode, { './supabase': { supabase }, './offers': offers, './env': { env: { supabaseUrl: 'https://fixture.invalid' } },
       '@react-native-async-storage/async-storage': { default: storage } }) };
 }
@@ -208,7 +208,7 @@ test('leaderboard fails closed on invalid rankings, unconfirmed privacy writes a
   assert.equal(changed.calls.length, 0);
 });
 
-const categories = { ALL: null, DELIVERY: 'delivery', PICKUP: 'pickup', 'EVENT HELP': 'event_help', 'STUDY HELP': 'study_help' };
+const categories = { ALL: null, DELIVERY: 'delivery', PICKUP: 'pickup', 'EVENT HELP': 'event_help', 'STUDY HELP': 'study_help', OTHER: 'other' };
 test('campus filters use their backend category and an empty page stops before loading details', async () => {
   for (const [filter, backend] of Object.entries(categories)) {
     const api = client([[]]);
@@ -232,7 +232,7 @@ test('owner history independently filters by account, category and archive state
       assert.equal(pathname, '/rest/v1/requests');
       assert.equal(searchParams.get('owner_id'), 'eq.poster');
       assert.equal(searchParams.get('owner_archived_at'), archived ? 'not.is.null' : 'is.null');
-      assert.equal(searchParams.get('category'), backend && 'eq.' + backend);
+      assert.equal(searchParams.get('category'), filter === 'DELIVERY' ? 'in.(delivery,pickup)' : backend && 'eq.' + backend);
       assert.equal(searchParams.get('order'), 'created_at.desc,id.desc');
       assert.equal(searchParams.get('offset'), '20'); assert.equal(searchParams.get('limit'), '20');
       assert.equal(page.items[0].status, 'completed');
@@ -255,11 +255,81 @@ test('the campus feed keeps server order and advances by every selected ID even 
 
 test('rows which stop matching the public feed between selection and detail loading stay out of the results', async () => {
   const data = [row('closed', { status: 'accepted' }), row('cancelled', { status: 'cancelled' }),
-    row('expired', { deadline_at: new Date(now).toISOString() }), row('changed', { category: 'pickup' }), row('valid')];
+    row('expired', { deadline_at: new Date(now).toISOString() }), row('changed', { category: 'study_help' }), row('valid')];
   const api = client([data.map(({ id }) => ({ id })), data]);
   const page = await api.loadRequests('DELIVERY', null, 0);
   assert.deepEqual(ids(page), ['valid']);
   assert.equal(page.nextOffset, 5);
+});
+
+test('Delivery keeps legacy pickup routes alongside deliveries in server order', async () => {
+  const pickup = row('legacy', {
+    category: 'pickup', title: 'Return a textbook',
+    pickup_request_details: { pickup_location: 'Bookstore', destination: 'Library' },
+  });
+  const api = client([[{ id: 'legacy' }, { id: 'recent' }], [row('recent'), pickup]]);
+  const page = await api.loadRequests('DELIVERY', null, 0);
+  assert.deepEqual(ids(page), ['legacy', 'recent']);
+  assert.equal(page.items[0].pickupLocation, 'Bookstore');
+  assert.equal(page.items[0].dropoffLocation, 'Library');
+  assert.equal(page.nextOffset, 2);
+  assert.equal(api.calls.length, 2, 'One paginated feed query and one detail query serve both categories');
+});
+
+test('only current team requests stay open for offers after the poster selects someone', async () => {
+  const accepted = { status: 'accepted', selected_helper_count: 2 };
+  const data = [
+    row('legacy', accepted),
+    row('old', { ...accepted, team_revision: null }),
+    row('active', { ...accepted, team_revision: 2 }),
+    row('ended', { ...accepted, team_revision: 1, deadline_at: new Date(now).toISOString() }),
+    row('completed', { status: 'completed', team_revision: 2 }),
+    row('open'),
+  ];
+  const api = client([data.map(({ id }) => ({ id })), data]);
+  const page = await api.loadRequests('ALL', null, 0);
+  assert.deepEqual(ids(page), ['active', 'open']);
+  assert.equal(page.items[0].selectedHelperCount, 2);
+  assert.equal(page.items[0].pendingOfferCount, undefined);
+  assert.equal(page.nextOffset, data.length);
+  assert.equal(api.calls.length, 2, 'The public feed never requests poster-only pending counts');
+});
+
+test('My requests fetches pending counts once for eligible offers and matches counts by ID', async () => {
+  const data = [
+    row('r1', { team_revision: null }),
+    row('r2', { team_revision: 2, status: 'accepted', selected_helper_count: 2 }),
+    row('closed', { team_revision: 3, status: 'completed' }),
+    row('timer', { team_revision: null, deadline_at: new Date(now).toISOString() }),
+    row('legacy', { status: 'accepted' }),
+  ];
+  const api = client([data, [
+    { request_id: 'r2', pending_count: 3 },
+    { request_id: 'r1', pending_count: 0 },
+    { request_id: 'closed', pending_count: 5 },
+  ]]);
+  const page = await api.loadRequests('ALL', 'poster', 0);
+  assert.equal(api.calls.length, 2);
+  assert.equal(api.calls[1].url.pathname, '/rest/v1/rpc/my_pending_offer_counts');
+  assert.deepEqual(api.calls[1].body, { p_ids: ['r1', 'r2'] });
+  assert.deepEqual(Array.from(page.items, item => item.pendingOfferCount), [0, 3, undefined, undefined, undefined]);
+  assert.equal(page.items[1].selectedHelperCount, 2);
+  assert.equal(page.items[4].selectedHelperCount, 1, 'Legacy accepted requests retain their helper');
+  assert.equal(page.nextOffset, data.length);
+});
+
+test('unavailable counts preserve the owner list without falsely displaying zero offers', async () => {
+  const data = [row('r1', { team_revision: null })];
+  for (const reply of [
+    Response.json({ code: '42501' }, { status: 403 }),
+    Response.json({ message: 'Unavailable' }, { status: 503 }),
+    null, [], [null], [{ request_id: 'r1', pending_count: -1 }], [{ request_id: 'r1', pending_count: '2' }],
+  ]) {
+    const api = client([data, reply]);
+    const page = await api.loadRequests('ALL', 'poster', 0);
+    assert.deepEqual(ids(page), ['r1']);
+    assert.equal(page.items[0].pendingOfferCount, undefined);
+  }
 });
 
 test('owner history expires an open request at its exact deadline and displays the Vancouver deadline', async () => {
@@ -314,9 +384,10 @@ function feedText(node) {
   return typeof node === 'object' ? feedText(node.props.children) : String(node);
 }
 
-function feedScreen() {
-  const reads = [], snapshots = [], timers = new Set(), slots = [];
-  let user = { id: 'poster' }, tree, cursor, dirty = true, effect, cleanup, nextEffect;
+function feedScreen({ platform = 'android', fontScale = 1, width = 390 } = {}) {
+  const reads = [], routes = [], snapshots = [], timers = new Set(), slots = [];
+  const effects = [], cleanups = [], nextEffects = [];
+  let user = { id: 'poster' }, tree, cursor, dirty = true, back, keydown;
   const react = {
     createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
     useState(initial) {
@@ -340,22 +411,34 @@ function feedScreen() {
     react,
     'react-native': {
       ...Object.fromEntries(['ActivityIndicator', 'RefreshControl', 'Pressable', 'ScrollView', 'Text', 'View'].map(name => [name, name])),
+      BackHandler: { addEventListener: (event, listener) => {
+        assert.equal(event, 'hardwareBackPress');
+        back = listener;
+        return { remove: () => { back = undefined; } };
+      } },
+      Platform: { OS: platform },
+      useWindowDimensions: () => ({ width, fontScale }),
       StyleSheet: { create: styles => styles },
     },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
-    'expo-router': { useRouter: () => ({ push() {} }), useFocusEffect: callback => { nextEffect = callback; } },
+    'expo-router': { useRouter: () => ({ push(route) { routes.push(route); } }), useFocusEffect: callback => nextEffects.push(callback) },
     '../../context/AuthContext': { useAuth: () => ({ user }) },
-    '@/components/TabRaccoon': { TabRaccoon: 'TabRaccoon' },
+    '@/components/RequestMascot': 'RequestMascot',
     '@/components/PointsLeaderboard': { PointsLeaderboard: 'PointsLeaderboard' },
     '../../components/ScreenHeader': 'ScreenHeader',
     '../../components/NotificationBell': 'NotificationBell',
     '../../lib/requests': {
+      isTakingOffers: client([]).isTakingOffers,
       loadRequests: (...args) => new Promise((resolve, reject) => reads.push({ args, resolve, reject })),
       requestError: error => error.message,
     },
   };
   const exports = {};
   vm.runInNewContext(feedCode, {
+    document: {
+      addEventListener: (event, listener) => { assert.equal(event, 'keydown'); keydown = listener; },
+      removeEventListener: (event, listener) => { assert.equal(keydown, listener); keydown = undefined; },
+    },
     exports, require(name) { assert.ok(name in modules, 'Unexpected import ' + name); return modules[name]; },
     setInterval: callback => { timers.add(callback); return callback; }, clearInterval: callback => timers.delete(callback),
   });
@@ -365,17 +448,19 @@ function feedScreen() {
       assert.ok(++count < 50, 'Feed render should settle');
       dirty = false;
       cursor = 0;
+      nextEffects.length = 0;
       tree = exports.default();
       snapshots.push(feedText(tree));
-      if (nextEffect !== effect) {
-        cleanup?.();
-        effect = nextEffect;
-        cleanup = effect?.();
-      }
+      nextEffects.forEach((effect, index) => {
+        if (effect === effects[index]) return;
+        cleanups[index]?.();
+        effects[index] = effect;
+        cleanups[index] = effect();
+      });
     }
   }
   const button = label => feedNodes(tree).find(node => node.type === 'Pressable' &&
-    (node.props.accessibilityLabel === label || feedText(node) === label));
+    (node.props.accessibilityLabel ?? feedText(node)) === label);
   const titles = () => feedNodes(tree).filter(node => node.type === 'Pressable' && node.props.accessibilityLabel?.startsWith('View '))
     .map(node => node.props.accessibilityLabel.slice(5));
   function press(label) {
@@ -389,14 +474,105 @@ function feedScreen() {
     render();
   }
   function tick() { for (const callback of timers) callback(); render(); }
+  function dismiss() {
+    if (platform === 'android') assert.equal(back(), true);
+    else keydown({ key: 'Escape' });
+    render();
+    assert.equal(back, undefined);
+    assert.equal(keydown, undefined);
+  }
   async function settle() { await new Promise(setImmediate); render(); }
   function switchUser(id) { user = id ? { id } : null; dirty = true; render(); }
   render();
-  return { reads, snapshots, button, titles, press, refresh, tick, settle, switchUser, loaders: type => feedNodes(tree).filter(node => node.type === type), text: () => feedText(tree) };
+  return { reads, routes, snapshots, button, titles, press, refresh, tick, settle, dismiss, switchUser, loaders: type => feedNodes(tree).filter(node => node.type === type), text: () => feedText(tree) };
 }
 
 const feedRow = id => ({ id, title: 'Request ' + id, description: 'A campus request', category: 'DELIVERY', points: 10 });
 const feedPage = (ids, nextOffset = ids.length, hasMore = false) => ({ items: ids.map(feedRow), nextOffset, hasMore });
+
+test('one type selector replaces the scrolling tabs and closes on selection or Back and Escape', () => {
+  for (const platform of ['android', 'web']) {
+    const app = feedScreen({ platform, width: 320, fontScale: 1.8 });
+    const trigger = 'Request type, All types';
+    assert.equal(app.button(trigger).props.accessibilityState.expanded, false);
+    assert.equal(app.button(trigger).props['aria-expanded'], false);
+    assert.equal(app.loaders('ScrollView').length, 1);
+    assert.doesNotMatch(app.text(), /Event help|Study help|Other|Pickup/);
+    app.press(trigger);
+    assert.equal(app.button(trigger).props.accessibilityState.expanded, true);
+    assert.equal(app.button(trigger).props['aria-expanded'], true);
+    const options = app.loaders('Pressable').filter(node => node.props.accessibilityRole === 'radio');
+    assert.deepEqual(options.map(feedText), ['All types', 'Delivery', 'Event help', 'Study help', 'Other']);
+    assert.deepEqual(options.map(node => node.props['aria-checked']), [true, false, false, false, false]);
+    app.dismiss();
+    assert.equal(app.button(trigger).props.accessibilityState.expanded, false);
+    assert.equal(app.reads.length, 1, 'Opening the menu keeps the active read');
+    app.press(trigger);
+    app.press('Delivery');
+    const selected = 'Request type, Delivery';
+    assert.equal(app.button(selected).props.accessibilityState.expanded, false);
+    assert.deepEqual(app.reads[1].args, ['DELIVERY', null, 0, false]);
+    app.press(selected);
+    assert.equal(app.button('Delivery').props.accessibilityState.checked, true);
+    app.press('All types');
+    assert.deepEqual(app.reads[2].args, ['ALL', null, 0, false]);
+  }
+});
+
+test('the entire request row opens its route and shows Vancouver time, stops and only the relevant offer counts', async () => {
+  const app = feedScreen();
+  const delivery = { ...feedRow('r1'), pickupLocation: 'Bookstore', dropoffLocation: 'Convocation Mall',
+    status: 'accepted', teamRevision: 1, selectedHelperCount: 2, pendingOfferCount: 3, deadlineAt: '2027-01-06T01:00:00Z' };
+  const page = { ...feedPage(['r1']), items: [delivery] };
+  app.reads[0].resolve(page);
+  await app.settle();
+  const row = app.button('View Request r1');
+  assert.match(feedText(row), /Bookstore.*Convocation Mall/);
+  assert.match(feedText(row), /Offers open.*2 helpers selected/);
+  assert.match(feedText(row), /Ends Jan 5.*5:00 PM/);
+  assert.doesNotMatch(feedText(row), /3 offers|View Details|[·•]/);
+  assert.equal(feedNodes(row).filter(node => node.type === 'Pressable').length, 1);
+  app.press('View Request r1');
+  assert.equal(app.routes[0].pathname, '/requests/[id]');
+  assert.equal(app.routes[0].params.id, 'r1');
+  app.press('My requests');
+  app.reads[1].resolve(page);
+  await app.settle();
+  assert.match(app.text(), /3 offers.*2 helpers selected/);
+  app.refresh();
+  app.reads[2].resolve({ ...page, items: [{ ...delivery, pendingOfferCount: undefined, selectedHelperCount: undefined }] });
+  await app.settle();
+  assert.doesNotMatch(app.text(), /0 offers|No helper selected/);
+  app.press('My offers');
+  assert.equal(app.routes[1], '/requests/offers');
+});
+
+test('Other shows the per-person price and team size and keeps full requests open to offers', async () => {
+  const api = client([[{ id: 'r1' }], [row('r1', { title: 'Find a book', points: 15, people_needed: 2,
+    category: 'other', team_revision: 2, selected_helper_count: 2, status: 'accepted' })]]);
+  const page = await api.loadRequests('OTHER', null, 0);
+  assert.equal(page.items[0].category, 'OTHER');
+  assert.equal(page.items[0].peopleNeeded, 2);
+  const app = feedScreen();
+  app.reads[0].resolve(feedPage([]));
+  await app.settle();
+  app.press('Request type, All types');
+  app.press('Other');
+  assert.deepEqual(app.reads[1].args, ['OTHER', null, 0, false]);
+  app.reads[1].resolve(page);
+  await app.settle();
+  const card = app.button('View Find a book');
+  assert.match(feedText(card), /15 pts each.*Offers open.*2 of 2 selected/);
+  assert.match(card.props.accessibilityHint, /15 points per helper.*2 of 2 selected/);
+});
+
+test('only a failed attempt to add a helper beyond capacity suggests replacing one', () => {
+  const api = client([]);
+  const error = { code: '23514', message: 'violates check constraint "requests_helper_capacity_check"' };
+  for (const action of ['add', 'accepted']) assert.match(api.offerError(error, action), /replace a helper/i);
+  assert.doesNotMatch(api.offerError(error, 'withdrawn'), /replace a helper/i);
+  assert.doesNotMatch(api.offerError({ ...error, message: 'another constraint' }, 'add'), /replace a helper/i);
+});
 
 test('Requests opens the board without a new tab, pauses feed refresh and clears it across accounts', async () => {
   const app = feedScreen();
@@ -485,32 +661,34 @@ test('changing feed scope immediately hides previous rows and ignores older refr
   app.reads[0].resolve(feedPage(['campus'], 20, true));
   await app.settle();
   app.tick();
+  app.press('Request type, All types');
   const beforeFilter = app.snapshots.length;
-  app.press('PICKUP');
+  app.press('Delivery');
   assert.ok(app.snapshots.slice(beforeFilter).every(text => !text.includes('Request campus')));
-  assert.deepEqual(app.reads[2].args, ['PICKUP', null, 0, false]);
+  assert.deepEqual(app.reads[2].args, ['DELIVERY', null, 0, false]);
   app.reads[1].resolve(feedPage(['stale-campus']));
   await app.settle();
   assert.deepEqual(app.titles(), []);
-  app.reads[2].reject(new Error('Pickup offline'));
+  app.reads[2].reject(new Error('Delivery offline'));
   await app.settle();
   assert.deepEqual(app.titles(), []);
-  assert.match(app.text(), /Pickup offline/);
+  assert.match(app.text(), /Delivery offline/);
   assert.doesNotMatch(app.text(), /No requests found/);
   app.press('My requests');
-  assert.deepEqual(app.reads[3].args, ['PICKUP', 'poster', 0, false]);
+  assert.deepEqual(app.reads[3].args, ['DELIVERY', 'poster', 0, false]);
   app.reads[3].resolve(feedPage(['mine']));
   await app.settle();
-  app.press('Archived');
+  app.press('View archive');
   assert.deepEqual(app.titles(), []);
-  assert.deepEqual(app.reads[4].args, ['PICKUP', 'poster', 0, true]);
+  assert.deepEqual(app.reads[4].args, ['DELIVERY', 'poster', 0, true]);
   app.reads[4].resolve(feedPage(['archived']));
   await app.settle();
+  assert.ok(app.button('Back to my requests'));
   app.tick();
   const beforeSwitch = app.snapshots.length;
   app.switchUser('helper');
   assert.ok(app.snapshots.slice(beforeSwitch).every(text => !text.includes('Request archived')));
-  assert.deepEqual(app.reads[6].args, ['PICKUP', 'helper', 0, true]);
+  assert.deepEqual(app.reads[6].args, ['DELIVERY', 'helper', 0, true]);
   app.reads[5].reject(new Error('Stale account error'));
   await app.settle();
   assert.doesNotMatch(app.text(), /Stale account error/);

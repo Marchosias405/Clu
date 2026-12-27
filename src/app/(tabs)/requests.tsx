@@ -1,75 +1,111 @@
-import { TabRaccoon } from '@/components/TabRaccoon';
 import { PointsLeaderboard } from '@/components/PointsLeaderboard';
 import { LoadingSkeleton } from '@/components/LoadingState';
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter, useFocusEffect } from "expo-router";
-import React, { useCallback, useRef, useState } from "react";
+import RequestMascot from '@/components/RequestMascot';
+import RequestLayout from '@/components/RequestLayout';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter, useFocusEffect } from 'expo-router';
+import React, { useCallback, useRef, useState } from 'react';
 import {
-  RefreshControl,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import RequestLayout from "@/components/RequestLayout";
-import ScreenHeader from "../../components/ScreenHeader";
-import NotificationBell from "../../components/NotificationBell";
-import { useAuth } from "../../context/AuthContext";
-import { loadRequests, requestError } from "../../lib/requests";
-import type { CampusRequest, RequestCategory } from "../../types";
-
-
-
-
+  BackHandler, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View,
+} from 'react-native';
+import ScreenHeader from '../../components/ScreenHeader';
+import NotificationBell from '../../components/NotificationBell';
+import { useAuth } from '../../context/AuthContext';
+import { isTakingOffers, loadRequests, requestError } from '../../lib/requests';
+import type { CampusRequest, RequestCategory } from '../../types';
 
 const COLORS = {
-  primary: "#9B1C31",
-  darkRed: "#8F1428",
-  background: "#FFFFFF",
-  cardWhite: "#FFFFFF",
-  textDark: "#2B2525",
-  mutedText: "#635C5C",
-  border: "#ECE3E3",
-  inactiveGray: "#A5AAB3",
-  lightPillGray: "#F4F1F1",
-  softPink: "#FBECEC",
+  primary: '#9B1C31',
+  darkRed: '#8F1428',
+  text: '#2B2525',
+  muted: '#635C5C',
+  border: '#ECE3E3',
+  softPink: '#FBECEC',
+  open: '#22684C',
 };
 
-const filters: RequestCategory[] = [
-  "ALL",
-  "DELIVERY",
-  "EVENT HELP",
-  "PICKUP",
-  "STUDY HELP",
-];
-
-const statusLabels: Record<NonNullable<CampusRequest["status"]>, string> = {
-  open: "Open",
-  offered: "Offered",
-  accepted: "Accepted",
-  cancelled: "Cancelled",
-  expired: "Expired",
-  completed: "Completed",
+// Legacy pickups share the Delivery filter and route presentation.
+type FeedCategory = Exclude<RequestCategory, 'PICKUP'>;
+const categories: Record<FeedCategory, string> = {
+  ALL: 'All types',
+  DELIVERY: 'Delivery',
+  'EVENT HELP': 'Event help',
+  'STUDY HELP': 'Study help',
+  OTHER: 'Other',
 };
 
+const closedLabels: Record<NonNullable<CampusRequest['status']>, string> = {
+  open: 'Offers closed',
+  offered: 'Offered',
+  accepted: 'Helper selected',
+  cancelled: 'Cancelled',
+  expired: 'Expired',
+  completed: 'Completed',
+};
+
+const campusDeadline = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Vancouver', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+});
+
+function deadlineLabel(item: CampusRequest) {
+  const ms = Date.parse(item.deadlineAt ?? '');
+  const deadline = Number.isFinite(ms) ? campusDeadline.format(ms) : item.timeLabel;
+  return deadline ? `Ends ${deadline}` : '';
+}
+
+function availability(item: CampusRequest, open: boolean) {
+  const count = item.selectedHelperCount;
+  if (!open && item.status !== 'accepted') return item.status ? closedLabels[item.status] : '';
+  if (item.peopleNeeded != null) {
+    const selected = count ?? (item.status === 'accepted' ? 1 : 0);
+    return `${selected} of ${item.peopleNeeded} selected`;
+  }
+  if (count === undefined) return item.status === 'accepted' ? closedLabels.accepted : '';
+  if (count === 0) return 'No helper selected';
+  return `${count} ${count === 1 ? 'helper' : 'helpers'} selected`;
+}
+
+function route(item: CampusRequest) {
+  const pickup = item.pickupLocation?.trim();
+  const dropoff = item.dropoffLocation?.trim();
+  const destination = dropoff || (!pickup ? item.location : '');
+  return (
+    <View style={styles.route}>
+      {!!pickup && (
+        <View style={styles.stop}>
+          <Ionicons name="cube-outline" size={16} color={COLORS.primary} />
+          <Text numberOfLines={2} style={styles.location}>{pickup}</Text>
+        </View>
+      )}
+      {!!destination && (
+        <View style={styles.stop}>
+          <Ionicons name="location-outline" size={16} color={COLORS.primary} />
+          <Text numberOfLines={2} style={styles.location}>{destination}</Text>
+        </View>
+      )}
+    </View>
+  );
+}
 
 export default function RequestsFeedScreen() {
   const router = useRouter();
+  const { width, fontScale } = useWindowDimensions();
+  const desktop = Platform.OS === 'web' && width >= 896;
   const { user } = useAuth();
   const userId = user?.id;
   const [boardOwner, setBoardOwner] = useState<string>();
   const showBoard = !!userId && boardOwner === userId;
   const closeBoard = useCallback(() => setBoardOwner(undefined), []);
-  const [selectedFilter, setSelectedFilter] = useState<RequestCategory>("ALL");
+  const [selectedFilter, setSelectedFilter] = useState<FeedCategory>('ALL');
   const [mine, setMine] = useState(false);
   const [archived, setArchived] = useState(false);
   const scope = JSON.stringify([userId, selectedFilter, mine, archived]);
   const [requests, setRequests] = useState<CampusRequest[]>([]);
   const [loadedFor, setLoadedFor] = useState<string>();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [hasMore, setHasMore] = useState(false);
+  const [typesOpen, setTypesOpen] = useState(false);
   const offset = useRef(0);
   const generation = useRef(0);
   const busy = useRef(false);
@@ -80,7 +116,7 @@ export default function RequestsFeedScreen() {
     const ticket = ++generation.current;
     busy.current = true;
     setLoading(true);
-    setError("");
+    setError('');
     try {
       const result = await loadRequests(selectedFilter, mine ? userId : null, append ? offset.current : 0, archived);
       if (ticket !== generation.current) return;
@@ -112,684 +148,260 @@ export default function RequestsFeedScreen() {
     const timer = setInterval(() => { if (!expanded.current) void fetchPage(); }, 60000);
     return () => {
       clearInterval(timer);
+      setTypesOpen(false);
       ++generation.current;
       busy.current = false;
     };
   }, [fetchPage, scope, showBoard]));
+  useFocusEffect(useCallback(() => {
+    if (!typesOpen) return;
+    if (Platform.OS === 'android') {
+      const listener = BackHandler.addEventListener('hardwareBackPress', () => { setTypesOpen(false); return true; });
+      return () => listener.remove();
+    }
+    if (Platform.OS === 'web') {
+      const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setTypesOpen(false); };
+      document.addEventListener('keydown', close);
+      return () => document.removeEventListener('keydown', close);
+    }
+  }, [typesOpen]));
   const visibleRequests = loadedFor === scope ? requests : [];
-
-  const handleFilterChange = (filter: RequestCategory) => {
-    setSelectedFilter(filter);
-  };
-
-  const handleOpenRequest = (id: string) => {
-    router.push({
-      pathname: "/requests/[id]",
-      params: { id },
-    } as any);
-  };
-
-  const handleOfferHelp = (id: string) => {
-    router.push({
-      pathname: "/requests/[id]",
-      params: { id },
-    } as any);
-  };
-
-  const handleCreateRequest = () => {
-    router.push("/requests/create" as any);
-  };
 
   if (showBoard) {
     return <PointsLeaderboard key={userId} userId={userId} onBack={closeBoard} />;
   }
 
+  const createRequest = () => router.push('/requests/create');
+  const total = visibleRequests.length;
+  const more = loadedFor === scope && hasMore;
+  const count = total === 1 ? '1 request' : `${total} requests`;
+  const heading = !mine ? 'Around campus' : archived ? 'Archived requests' : 'My requests';
+  const subtitle = total && !more && visibleRequests.every(isTakingOffers)
+    ? `${count} open for offers` : total ? `Showing ${count}` : '';
+
+  const tab = (label: string, selected: boolean, action: () => void) => (
+    <Pressable accessibilityRole="tab" accessibilityState={{ selected }} onPress={action}
+      style={[styles.tab, selected && styles.selectedTab]}>
+      <Text style={[styles.tabLabel, selected && styles.selectedText]}>{label}</Text>
+    </Pressable>
+  );
+
   return (
-    <View style={styles.safeArea}>
-      <View nativeID="clu-request-page-feed" style={styles.screen}>
-        <TabRaccoon scene="requests" />
-        <ScreenHeader tab="requests" rowID="clu-request-header-feed">
-          <Text style={styles.headerTitle}>Requests</Text>
-
-          <NotificationBell />
-        </ScreenHeader>
-
-        <ScrollView
-          nativeID="clu-request-scroll-feed"
-          refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void fetchPage(); }} />}
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          <RequestLayout area="filters">
-            <View style={styles.feedTabs}>
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: !mine }}
-                style={[styles.feedTab, !mine && styles.activeFilterPill]}
-                onPress={() => setMine(false)}
-              >
-                <Text style={[styles.filterText, !mine && styles.activeFilterText]}>Campus feed</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: mine }}
-                style={[styles.feedTab, mine && styles.activeFilterPill]}
-                onPress={() => setMine(true)}
-              >
-                <Text style={[styles.filterText, mine && styles.activeFilterText]}>My requests</Text>
+    <View nativeID="clu-request-page-feed" style={styles.screen}>
+      <ScreenHeader tab="requests" rowID="clu-request-header-feed">
+        <Text style={styles.headerTitle}>Requests</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard"
+          style={styles.leaderboard} onPress={() => setBoardOwner(userId)}>
+          <Ionicons name="trophy-outline" size={20} color="#fff" />
+          {(desktop || width / fontScale >= 345) && <Text style={styles.leaderboardLabel}>Leaderboard</Text>}
+        </Pressable>
+        <NotificationBell />
+      </ScreenHeader>
+      <ScrollView
+        nativeID="clu-request-scroll-feed"
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void fetchPage(); }} />}
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <RequestLayout area="filters">
+          <View style={[styles.banner, desktop && styles.desktopBanner]}>
+            <View style={styles.headingBlock}>
+              <Text accessibilityRole="header" style={styles.heading}>{heading}</Text>
+              {mine ? (
+                <Pressable accessibilityRole="button" accessibilityLabel={archived ? 'Back to my requests' : 'View archive'}
+                  style={styles.archiveLink} onPress={() => setArchived(!archived)}>
+                  <Ionicons name={archived ? 'arrow-back' : 'archive-outline'} size={16} color="#fff" />
+                  <Text style={styles.archiveLabel}>{archived ? 'Back to my requests' : 'View archive'}</Text>
+                </Pressable>
+              ) : !!subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+            </View>
+            <RequestMascot size={desktop ? 60 : 88} />
+          </View>
+          <View style={[styles.controls, desktop && styles.desktopControls]}>
+            <View style={styles.tabs}>
+              {tab('Campus feed', !mine, () => setMine(false))}
+              {tab('My requests', mine, () => setMine(true))}
+              <Pressable accessibilityRole="button" onPress={() => router.push('/requests/offers')} style={styles.tab}>
+                <Text style={styles.tabLabel}>My offers</Text>
+                <Ionicons name="chevron-forward" size={14} color={COLORS.muted} />
               </Pressable>
             </View>
-            {mine && (
-              <View>
-              <Text style={styles.feedDescription}>
-                Open and accepted requests count toward your limit of 3. You can archive expired, cancelled, or completed requests from their details.
-              </Text>
-              <View style={styles.feedTabs}>
-                <Pressable accessibilityRole="tab" accessibilityState={{ selected: !archived }} style={[styles.feedTab, !archived && styles.activeFilterPill]} onPress={() => setArchived(false)}>
-                  <Text style={[styles.filterText, !archived && styles.activeFilterText]}>Unarchived</Text>
-                </Pressable>
-                <Pressable accessibilityRole="tab" accessibilityState={{ selected: archived }} style={[styles.feedTab, archived && styles.activeFilterPill]} onPress={() => setArchived(true)}>
-                  <Text style={[styles.filterText, archived && styles.activeFilterText]}>Archived</Text>
-                </Pressable>
-              </View>
-              </View>
-            )}
-            <View style={styles.shortcuts}>
-              <Pressable accessibilityRole="button" style={[styles.feedTab, styles.shortcut]} onPress={() => router.push('/requests/offers')}>
-                <Text style={styles.filterText}>My offers</Text>
+            <View style={styles.types}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Request type, ${categories[selectedFilter]}`}
+                accessibilityState={{ expanded: typesOpen }} aria-expanded={typesOpen}
+                onPress={() => setTypesOpen(open => !open)}
+                style={[styles.typeRow, styles.typeSelector, typesOpen && styles.typeSelectorOpen]}>
+                <Ionicons name="options-outline" size={18} color={COLORS.primary} />
+                <Text style={styles.typeLabel}>{categories[selectedFilter]}</Text>
+                <Ionicons name={typesOpen ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.muted} />
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" style={[styles.feedTab, styles.shortcut, styles.boardLink]} onPress={() => setBoardOwner(userId)}>
-                <Ionicons name="trophy-outline" size={17} color={COLORS.primary} />
-                <Text style={[styles.filterText, styles.boardLinkText]}>Leaderboard</Text>
-              </Pressable>
-            </View>
-            {!!error && <Pressable accessibilityRole="button" accessibilityLabel="Retry requests" style={styles.retryButton} onPress={() => { void fetchPage(); }}><Text accessibilityRole="alert" style={styles.retryText}>{error} Tap to retry.</Text></Pressable>}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              nativeID="clu-request-categories"
-              contentContainerStyle={styles.filtersRow}
-            >
-              {filters.map((filter) => {
-                const isActive = selectedFilter === filter;
-                const label = filter === "ALL" ? "All" : filter;
-
-                return (
-                  <Pressable
-                    key={filter}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: isActive }}
-                    style={[
-                      styles.filterPill,
-                      isActive && styles.activeFilterPill,
-                    ]}
-                    onPress={() => handleFilterChange(filter)}
-                  >
-                    <Text
-                      style={[
-                        styles.filterText,
-                        isActive && styles.activeFilterText,
-                      ]}
-                    >
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </RequestLayout>
-          <RequestLayout area="results">
-            <View nativeID={visibleRequests.length ? "clu-request-cards" : "clu-request-feed-state"} style={styles.requestList}>
-              {loading && visibleRequests.length === 0 && !error && <LoadingSkeleton variant="requests" label="Loading requests…" />}
-              {visibleRequests.length === 0 && !loading && !error ? (
-                <View style={styles.emptyState}>
-                  <View style={styles.emptyStateIcon}>
-                    <Ionicons
-                      name="document-text-outline"
-                      size={34}
-                      color={COLORS.primary}
-                    />
-                  </View>
-
-                  <Text style={styles.emptyStateTitle}>
-                    {mine && archived ? 'No archived requests' : 'No requests found'}
-                  </Text>
-
-                  <Text style={styles.emptyStateText}>
-                    {mine && archived ? 'Archived requests will appear here. Open one to restore it to your list.' : 'There are currently no requests in this category.'}
-                  </Text>
-
-                  <Pressable
-                    style={styles.emptyStateButton}
-                    onPress={handleCreateRequest}
-                  >
-                    <Ionicons
-                      name="add"
-                      size={19}
-                      color={COLORS.cardWhite}
-                    />
-
-                    <Text style={styles.emptyStateButtonText}>
-                      Create Request
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : (
-                visibleRequests.map((item) => (
-                  <Pressable
-                    key={item.id}
-                    style={styles.requestCard}
-                    onPress={() => handleOpenRequest(item.id)}
-                  >
-                    <View style={styles.cardTopRow}>
-                      <View style={styles.badgesRow}>
-                        <View style={styles.categoryBadge}>
-                          <Text style={styles.categoryBadgeText}>
-                            {item.category}
-                          </Text>
-                        </View>
-
-                        {item.secondaryCategory && (
-                          <View style={styles.categoryBadge}>
-                            <Text style={styles.categoryBadgeText}>
-                              ! {item.secondaryCategory}
-                            </Text>
-                          </View>
-                        )}
-
-                        {mine && (
-                          <View style={styles.statusBadge}>
-                            <Text style={styles.statusBadgeText}>
-                              {statusLabels[item.status ?? "open"]}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-
-                      <Text style={styles.pointsText}>
-                        {item.points} pts
-                      </Text>
-                    </View>
-
-                    <Text style={styles.requestTitle} numberOfLines={1}>
-                      {item.title}
-                    </Text>
-
-                    <Text
-                      style={styles.requestDescription}
-                      numberOfLines={2}
-                    >
-                      {item.description}
-                    </Text>
-
-                    <View style={styles.cardBottomRow}>
-                      <View style={styles.metaRow}>
-                        <View style={styles.metaItem}>
-                          <Ionicons
-                            name="location-sharp"
-                            size={14}
-                            color="#747474"
-                          />
-
-                          <Text style={styles.metaText}>
-                            {item.location}
-                          </Text>
-                        </View>
-
-                        <View style={styles.metaItem}>
-                          <Ionicons
-                            name="time"
-                            size={14}
-                            color="#747474"
-                          />
-
-                          <Text style={styles.metaText}>
-                            {item.timeLabel}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <Pressable
-                        style={styles.offerButton}
-                        onPress={(event) => {
-                          event.stopPropagation();
-                          handleOfferHelp(item.id);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={`View ${item.title}`}
-                      >
-                        <Text style={styles.offerButtonText}>
-                          View Details
-                        </Text>
+              {typesOpen && (
+                <View accessibilityRole="radiogroup" accessibilityLabel="Request type" style={styles.typeMenu}>
+                  {(Object.keys(categories) as FeedCategory[]).map(filter => {
+                    const selected = selectedFilter === filter;
+                    return (
+                      <Pressable key={filter} accessibilityRole="radio" accessibilityState={{ checked: selected }}
+                        aria-checked={selected} style={[styles.typeRow, selected && styles.checkedType]}
+                        onPress={() => { setSelectedFilter(filter); setTypesOpen(false); }}>
+                        <Text style={[styles.typeLabel, selected && styles.selectedText]}>{categories[filter]}</Text>
+                        {selected && <Ionicons name="checkmark" size={18} color={COLORS.primary} />}
                       </Pressable>
-                    </View>
-                  </Pressable>
-                ))
+                    );
+                  })}
+                </View>
               )}
             </View>
+          </View>
+        </RequestLayout>
+        <RequestLayout area="results">
+          {!!error && (
+            <Pressable accessibilityRole="button" accessibilityLabel="Retry requests" style={styles.retry}
+              onPress={() => { void fetchPage(); }}>
+              <Text accessibilityRole="alert" style={styles.retryText}>{error}</Text>
+              <Text style={styles.selectedText}>Retry</Text>
+            </Pressable>
+          )}
+          <View nativeID={total ? 'clu-request-cards' : 'clu-request-feed-state'} style={!desktop && styles.results}>
+            {loading && !total && !error && <LoadingSkeleton variant="requests" label="Loading requests…" />}
+            {!total && !more && !loading && !error && (
+              <View style={styles.empty}>
+                <Text style={styles.emptyTitle}>{mine && archived ? 'No archived requests' : 'No requests found'}</Text>
+                {selectedFilter !== 'ALL'
+                  ? <Pressable accessibilityRole="button" onPress={() => setSelectedFilter('ALL')} style={styles.more}>
+                      <Text style={styles.selectedText}>Show all categories</Text>
+                    </Pressable>
+                  : !archived || !mine
+                    ? <Pressable accessibilityRole="button" onPress={createRequest} style={styles.more}>
+                        <Text style={styles.selectedText}>Create request</Text>
+                      </Pressable>
+                    : null}
+              </View>
+            )}
+            {visibleRequests.map(item => {
+              const open = isTakingOffers(item);
+              const state = availability(item, open);
+              const pending = mine && open ? item.pendingOfferCount : undefined;
+              const offerLabel = pending === undefined ? '' : `${pending} ${pending === 1 ? 'offer' : 'offers'}`;
+              const deadline = open ? deadlineLabel(item) : '';
+              const multipleHelpers = (item.peopleNeeded ?? 1) > 1;
+              const urgent = item.secondaryCategory === 'URGENT' || item.isUrgent;
+              return (
+                <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`View ${item.title}`}
+                  accessibilityHint={[urgent && open && 'Urgent', `${item.points} points${multipleHelpers ? ' per helper' : ''}`,
+                    item.pickupLocation && `Pickup at ${item.pickupLocation}`,
+                    item.dropoffLocation ? `Drop-off at ${item.dropoffLocation}` : item.location,
+                    open && 'Offers open', offerLabel, state, deadline].filter(Boolean).join(', ')}
+                  style={({ pressed }) => [styles.row, desktop && styles.desktopRow, pressed && styles.pressed]}
+                  onPress={() => router.push({ pathname: '/requests/[id]', params: { id: item.id } })}>
+                  <View style={styles.summary}>
+                    <View style={styles.top}>
+                      <Text numberOfLines={2} style={styles.title}>{item.title}</Text>
+                      <Text style={styles.reward}>{item.points} pts{multipleHelpers ? ' each' : ''}</Text>
+                      {mine && <Ionicons name="chevron-forward" color={COLORS.primary} size={17} />}
+                    </View>
+                    {!mine && route(item)}
+                    <View style={styles.meta}>
+                      {urgent && open && <Text style={styles.urgent}>Urgent</Text>}
+                      {pending !== undefined
+                        ? <View style={styles.offers}>
+                            <Ionicons name="people-outline" color={COLORS.primary} size={17} />
+                            <Text style={styles.selectedText}>{offerLabel}</Text>
+                          </View>
+                        : open && <Text style={styles.available}>Offers open</Text>}
+                      {!!state && <Text style={styles.status}>{state}</Text>}
+                      {!!deadline && <Text style={styles.deadline}>{deadline}</Text>}
+                    </View>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+          {more && (
+            <Pressable accessibilityRole="button" disabled={loading} style={styles.more}
+              onPress={() => { void fetchPage(true); }}>
+              <Text style={styles.selectedText}>Load more</Text>
+            </Pressable>
+          )}
+        </RequestLayout>
+      </ScrollView>
 
-
-
-
-
-
-
-
-
-
-
-            {hasMore && <Pressable accessibilityRole="button" disabled={loading} style={styles.emptyStateButton} onPress={() => { void fetchPage(true); }}><Text style={styles.emptyStateButtonText}>Load more</Text></Pressable>}
-          </RequestLayout>
-        </ScrollView>
-
-        <Pressable nativeID="clu-request-post" accessibilityRole="button" accessibilityLabel="Post a request" style={styles.fab} onPress={handleCreateRequest}>
-          <Ionicons name="add" size={28} color={COLORS.cardWhite} />
-          <Text nativeID="clu-request-post-label" style={styles.desktopPostLabel}>Post a request</Text>
-        </Pressable>
-      </View>
+      <Pressable nativeID="clu-request-post" accessibilityRole="button" accessibilityLabel="Post a request"
+        style={styles.fab} onPress={createRequest}>
+        <Ionicons name="add" size={28} color="#fff" />
+        <Text nativeID="clu-request-post-label" style={styles.desktopPostLabel}>Post a request</Text>
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: COLORS.background,
+  screen: { flex: 1, backgroundColor: '#fff' },
+  headerTitle: { fontSize: 20, fontWeight: '800', color: '#fff', flexShrink: 1 },
+  leaderboard: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    marginLeft: 'auto', minWidth: 48, minHeight: 48, gap: 6, paddingHorizontal: 6,
   },
-
-  screen: {
-    flex: 1,
-    backgroundColor: COLORS.background,
+  leaderboardLabel: { fontSize: 14, fontWeight: '600', color: '#fff' },
+  scroll: { flex: 1 },
+  content: { paddingBottom: 106 },
+  banner: {
+    flexDirection: 'row', alignItems: 'center', paddingLeft: 20, paddingRight: 12,
+    backgroundColor: COLORS.primary, paddingBottom: 26, gap: 12,
   },
-
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: "900",
-    color: "#FFFFFF",
+  desktopBanner: { paddingHorizontal: 14, paddingTop: 15, paddingBottom: 33, borderTopLeftRadius: 16, borderTopRightRadius: 16, gap: 6 },
+  headingBlock: { flex: 1, gap: 5 },
+  heading: { color: '#fff', fontSize: 22, lineHeight: 27, fontWeight: '800', letterSpacing: -0.5 },
+  subtitle: { color: '#FFE6E9', fontSize: 13, lineHeight: 18 },
+  archiveLink: { alignSelf: 'flex-start', flexDirection: 'row', gap: 6, minHeight: 48, alignItems: 'center' },
+  archiveLabel: { color: '#fff', flexShrink: 1, fontWeight: '600', fontSize: 14 },
+  controls: {
+    backgroundColor: '#fff', borderTopLeftRadius: 22, borderTopRightRadius: 22,
+    paddingTop: 6, paddingHorizontal: 14, marginTop: -18,
   },
-
-  scrollView: {
-    flex: 1,
+  desktopControls: { paddingHorizontal: 9, paddingBottom: 10, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', borderBottomColor: COLORS.border, borderBottomWidth: 1 },
+  tab: {
+    minHeight: 48, flexBasis: 84, flexGrow: 1, flexDirection: 'row', gap: 2, paddingVertical: 9,
+    borderBottomWidth: 2, borderBottomColor: 'transparent', justifyContent: 'center', alignItems: 'center',
   },
-
-  scrollContent: {
-    paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 106,
-  },
-
-  balanceBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 14,
-    backgroundColor: COLORS.softPink,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginBottom: 18,
-  },
-
-  balanceIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-  },
-
-  balanceTextBlock: {
-    flex: 1,
-  },
-
-  balanceLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: COLORS.mutedText,
-  },
-
-  balanceAmount: {
-    marginTop: 1,
-    fontSize: 17,
-    fontWeight: "900",
-    color: COLORS.textDark,
-  },
-
-  balanceTrend: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-
-  balanceTrendText: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: COLORS.primary,
-  },
-
-  filtersRow: {
-    paddingBottom: 16,
-  },
-  refreshStatus: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 12,
-  },
-
-  shortcuts: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginBottom: 16,
-  },
-  shortcut: { flexBasis: 105, flexGrow: 1 },
-  boardLink: { flexDirection: "row", gap: 6, backgroundColor: COLORS.softPink },
-  boardLinkText: { flexShrink: 1, color: COLORS.primary },
-
-  feedTabs: {
-    flexDirection: "row",
-    gap: 10,
-    marginBottom: 12,
-  },
-
-  feedTab: {
-    flex: 1,
-    minHeight: 48,
-    minWidth: 0,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 21,
-    backgroundColor: COLORS.cardWhite,
-    borderWidth: 1,
-    borderColor: "#E4CACA",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  feedDescription: {
-    color: COLORS.mutedText,
-    fontSize: 13,
-    lineHeight: 19,
-    marginBottom: 14,
-  },
-
-  filterPill: {
-    minHeight: 48,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 18,
-    backgroundColor: COLORS.cardWhite,
-    borderWidth: 1,
-    borderColor: "#E4CACA",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 9,
-  },
-
-  activeFilterPill: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-
-  filterText: {
-    maxWidth: "100%",
-    fontSize: 13,
-    fontWeight: "700",
-    color: COLORS.mutedText,
-    textAlign: "center",
-  },
-
-  retryButton: {
-    minHeight: 48,
-    justifyContent: "center",
-    paddingVertical: 12,
-    marginBottom: 12,
-  },
-
-  retryText: {
-    color: COLORS.primary,
-    fontSize: 15,
-  },
-
-  activeFilterText: {
-    color: COLORS.cardWhite,
-  },
-
-  requestList: {
-    gap: 14,
-  },
-
-  requestCard: {
-    borderRadius: 16,
-    backgroundColor: COLORS.cardWhite,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 16,
-    paddingVertical: 15,
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-
-  cardTopRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    marginBottom: 11,
-  },
-
-  badgesRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 150,
-    minWidth: 0,
-    maxWidth: "100%",
-    flexWrap: "wrap",
-    gap: 7,
-  },
-
-  categoryBadge: {
-    maxWidth: "100%",
-    backgroundColor: COLORS.softPink,
-    borderRadius: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-
-  categoryBadgeText: {
-    fontSize: 11,
-    fontWeight: "900",
-    color: COLORS.primary,
-    letterSpacing: 0.2,
-  },
-
-  statusBadge: {
-    maxWidth: "100%",
-    backgroundColor: COLORS.lightPillGray,
-    borderRadius: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-
-  statusBadgeText: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: COLORS.textDark,
-  },
-
-  pointsText: {
-    fontSize: 13,
-    fontWeight: "900",
-    color: COLORS.primary,
-    maxWidth: "100%",
-    flexShrink: 1,
-    backgroundColor: COLORS.softPink,
-    overflow: "hidden",
-    borderRadius: 9,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-  },
-
-  requestTitle: {
-    fontSize: 19,
-    fontWeight: "900",
-    color: COLORS.textDark,
-    marginBottom: 5,
-  },
-
-  requestDescription: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: "500",
-    color: "#6D6666",
-    marginBottom: 18,
-  },
-
-  cardBottomRow: {
-    gap: 12,
-  },
-
-  metaRow: {
-    gap: 6,
-  },
-
-  metaItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    minWidth: 0,
-  },
-
-  metaText: {
-    flex: 1,
-    marginLeft: 5,
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#747474",
-  },
-
-  offerButton: {
-    alignSelf: "flex-end",
-    maxWidth: "100%",
-    minHeight: 48,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 19,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  offerButtonText: {
-    flexShrink: 1,
-    textAlign: "center",
-    fontSize: 14,
-    fontWeight: "700",
-    color: COLORS.cardWhite,
-  },
-
-  desktopPostLabel: { display: "none", color: COLORS.cardWhite, fontSize: 15, fontWeight: "700" },
+  selectedTab: { borderBottomColor: COLORS.primary },
+  tabLabel: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: '600', color: COLORS.muted },
+  selectedText: { fontWeight: '700', color: COLORS.primary, fontSize: 14 },
+  types: { marginTop: 12, marginHorizontal: 4, gap: 6 },
+  typeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 13, paddingVertical: 8 },
+  typeLabel: { flex: 1, fontSize: 15, fontWeight: '500', color: COLORS.text },
+  typeSelector: { borderWidth: 1, borderRadius: 12, borderColor: '#DFCFCF' },
+  typeSelectorOpen: { borderColor: COLORS.primary },
+  typeMenu: { borderWidth: 1, borderRadius: 12, borderColor: COLORS.border, overflow: 'hidden' },
+  checkedType: { backgroundColor: COLORS.softPink },
+  results: { paddingHorizontal: 20 },
+  row: { minHeight: 64, paddingVertical: 19, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  desktopRow: { backgroundColor: '#fff', padding: 18, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border },
+  pressed: { backgroundColor: '#FCF5F5' },
+  summary: { gap: 10 },
+  top: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+  title: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: COLORS.text },
+  reward: { fontSize: 15, fontWeight: '700', lineHeight: 22, color: COLORS.primary, fontVariant: ['tabular-nums'] },
+  route: { gap: 6 },
+  stop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  location: { flex: 1, fontSize: 14, lineHeight: 19, color: COLORS.text },
+  meta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 12, rowGap: 5 },
+  offers: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  urgent: { fontSize: 13, fontWeight: '700', color: COLORS.primary },
+  available: { fontSize: 13, fontWeight: '600', color: COLORS.open },
+  status: { fontSize: 13, color: COLORS.muted, fontWeight: '500' },
+  deadline: { fontSize: 12.5, color: COLORS.muted, marginLeft: 'auto' },
+  retry: { minHeight: 48, justifyContent: 'center', padding: 18, gap: 8 },
+  retryText: { color: COLORS.primary, fontSize: 15 },
+  empty: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 16 },
+  emptyTitle: { fontSize: 18, fontWeight: '700', color: COLORS.text, textAlign: 'center' },
+  more: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
+  desktopPostLabel: { display: 'none', color: '#fff', fontSize: 15, fontWeight: '700' },
   fab: {
-    position: "absolute",
-    right: 20,
-    bottom: 24,
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: COLORS.darkRed,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    elevation: 6,
-    zIndex: 10,
+    position: 'absolute', right: 20, bottom: 24, width: 58, height: 58, borderRadius: 29,
+    backgroundColor: COLORS.darkRed, alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#44101B', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.18,
+    shadowRadius: 8, elevation: 6, zIndex: 10,
   },
-
-
-  emptyState: {
-    minHeight: 260,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: "rgba(255, 255, 255, 0.38)",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    paddingVertical: 32,
-  },
-
-  emptyStateIcon: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: COLORS.softPink,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 16,
-  },
-
-  emptyStateTitle: {
-    fontSize: 19,
-    fontWeight: "900",
-    color: COLORS.textDark,
-    textAlign: "center",
-    marginBottom: 7,
-  },
-
-  emptyStateText: {
-    maxWidth: 280,
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: "500",
-    color: COLORS.mutedText,
-    textAlign: "center",
-    marginBottom: 20,
-  },
-
-  emptyStateButton: {
-    minHeight: 48,
-    maxWidth: "100%",
-    borderRadius: 21,
-    backgroundColor: COLORS.primary,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    gap: 7,
-  },
-
-  emptyStateButtonText: {
-    flexShrink: 1,
-    textAlign: "center",
-    fontSize: 14,
-    fontWeight: "800",
-    color: COLORS.cardWhite,
-  },
-
-
-
-
-
-
-
-
-
-
-
 });

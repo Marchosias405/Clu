@@ -105,7 +105,8 @@ test('signup drafts survive both documents and Android Back without an auth requ
   assert.match(text(h.modal()), /excludes your sign-in email, private social links and messages/);
   assert.match(text(h.modal()), /confirm an @sfu\.ca sign-in email/);
   h.press('Read Terms'); assert.match(text(h.modal()), /Moderation and appeals/);
-  assert.match(text(h.modal()), /join at any age using your own email address/);
+  assert.match(text(h.modal()), /parent or guardian/);
+  assert.doesNotMatch(text(h.modal()), /join at any age/);
   assert.doesNotMatch(text(h.modal()), /only-a-local-fixture|student@example.test/);
   assert.equal(h.modal().props.animationType, 'none');
   h.back(); assert.equal(h.modal(), undefined);
@@ -161,15 +162,16 @@ test('privacy contact opens a draft from sign-in or Profile with only the config
   }
 });
 
-test('missing or malformed public mailbox leaves the privacy notice readable without an email action', () => {
+test('missing or malformed settings cannot redirect privacy requests away from published support', async () => {
   for (const privacyEmail of [undefined, ' ', 'not-an-address', 'a@example.test,b@example.test', 'a@example.test?bcc=b@example.test']) {
     const h = harness('sign-in', {}, { privacyEmail });
     h.press('Privacy Policy');
     const notice = text(h.modal());
-    assert.match(notice, /once confirmed/);
-    assert.doesNotMatch(notice, /Email the privacy team|[\w.+-]+@[\w.-]+/);
-    if (privacyEmail?.trim()) assert.ok(!notice.includes(privacyEmail.trim()));
+    assert.match(notice, /support@joinclu\.app/);
     assert.deepEqual(h.calls, []);
+    await h.button('Email the privacy team').onPress();
+    assert.deepEqual(h.calls, [['openURL', 'mailto:support@joinclu.app?subject=Clu%20privacy%20request']]);
+    if (privacyEmail?.trim()) assert.ok(!notice.includes(privacyEmail.trim()));
   }
 });
 
@@ -180,4 +182,63 @@ test('when the system cannot open email, the reader keeps a selectable address a
   h.render();
   assert.match(text(h.modal()), /Copy the address above/);
   assert.ok(nodes(h.modal()).some(n => n.props?.selectable && text(n) === 'help@example.test'));
+});
+
+test('privacy covers actual Preview disclosures without promising deferred cleanup', () => {
+  const h = harness('links', { variant: 'profile' });
+  h.press('Privacy Policy');
+  const body = text(h.modal());
+  for (const phrase of [
+    'optional bio appears on your full profile',
+    'at least four hours', 'top 50', 'even if your profile is hidden', 'current major', 'not end-to-end encrypted',
+    'Temporary recovery access', 'protected email fingerprints', 'no confirmed deletion date',
+    'one year after use', 'withdraw consent', 'verified sign-in email', 'outside Canada',
+  ]) assert.ok(body.includes(phrase), phrase);
+  assert.doesNotMatch(body, /At launch|expire 30 days|expire 180 days|90 days after/);
+  assert.deepEqual(h.calls, []);
+});
+
+test('terms cover the financial and moderation decisions, with a separate support route', async () => {
+  const h = harness('links', { variant: 'profile' }, { privacyEmail: 'privacy@example.test' });
+  h.press('Terms');
+  const terms = text(h.modal());
+  for (const phrase of [
+    'one active offer', 'offer again', 'full team', 'immediately reserves', '100 welcome points', 'earns 50 points',
+    'pays all selected helpers', 'without paying helpers', 'even without a reply', 'different students',
+    'child sexual abuse and exploitation', 'one in-app appeal', 'original admin', 'support@joinclu.app',
+  ]) assert.ok(terms.includes(phrase), phrase);
+  assert.deepEqual(h.calls, []);
+  await h.button('Email Clu support').onPress();
+  assert.deepEqual(h.calls, [['openURL', 'mailto:support@joinclu.app?subject=Clu%20support']]);
+});
+
+test('reader shortcuts follow measured headings and respect reduced motion', () => {
+  const h = harness('links', { variant: 'profile' });
+  h.press('Privacy Policy');
+  const section = nodes(h.modal()).find(n => n.props?.onLayout && text(n).startsWith('Deleting your account'));
+  assert.ok(section);
+  section.props.onLayout({ nativeEvent: { layout: { y: 204 } } });
+  h.press('Jump to Deleting your account');
+  assert.deepEqual(JSON.parse(JSON.stringify(h.scrolls.at(-1))), { y: 192, animated: false });
+  h.press('Read Terms');
+  h.button('Jump to Moderation and appeals');
+  h.button('Jump to Points and payment');
+  assert.deepEqual(h.calls, []);
+});
+
+test('the regulator link only opens on request and has a readable fallback', async () => {
+  const h = harness('sign-in', {}, { mailAppAvailable: false });
+  h.fill('student@example.com', 'private@example.test');
+  h.press('Privacy Policy');
+  assert.deepEqual(h.calls, []);
+  await h.button('BC privacy complaint guide').onPress();
+  h.render();
+  const url = 'https://www.oipc.bc.ca/for-the-public/how-do-i-make-a-complaint/';
+  assert.deepEqual(h.calls, [['openURL', url]]);
+  assert.ok(text(h.modal()).includes(url));
+  assert.doesNotMatch(text(h.modal()), /private@example\.test/);
+  await h.button('BC records review guide').onPress();
+  h.render();
+  assert.deepEqual(h.calls.at(-1), ['openURL', 'https://www.oipc.bc.ca/for-the-public/how-do-i-request-a-review/']);
+  assert.doesNotMatch(text(h.modal()), /make-a-complaint/);
 });

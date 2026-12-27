@@ -103,8 +103,7 @@ function harness() {
     '../context/AuthContext': { useAuth: () => ({ user: { id: userId } }) },
     '../context/RequestsContext': { useRequests: () => ({ invalidate: () => { invalidations += 1; } }) },
     '../lib/offers': api,
-    './RatingSummary': { default: 'RatingSummary', __esModule: true },
-    './RequestContact': { default: 'RequestContact', __esModule: true },
+    './RequestOfferPanel': { default: 'RequestOfferPanel', __esModule: true },
   };
   vm.runInNewContext(compiled, { exports, require: name => {
     if (!(name in modules)) throw Error('Unexpected import ' + name);
@@ -178,6 +177,73 @@ let checks = 0;
 function pass(message) { checks++; console.log('PASS ' + message); }
 
 (async () => {
+  {
+    // Exercise the real transport separately from the hook fixtures below.
+    const client = fs.readFileSync(path.join(root, 'src/lib/offers.ts'), 'utf8');
+    const js = ts.transpileModule(client, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+    const methods = {}, calls = [];
+    let actor = 'poster', visible = true;
+    let pageError, changeAccount = false;
+    const item = { ...offer('helper-a'), request_status: 'accepted' };
+    const rpc = (name, args) => ({
+      setHeader(header, token) {
+        assert.equal(header, 'Authorization'); assert.equal(token, 'Bearer fixture');
+        calls.push({ name, ...args });
+        if (name === 'get_request_offer_page_v5') {
+          if (changeAccount) actor = 'helper-b';
+          return pageError ? { error: pageError } : { data: [{ ...item }] };
+        }
+        if (name === 'get_request_offer_page_v4') return { data: [{ ...item }] };
+        return {};
+      },
+    });
+    const lookup = {
+      select() { return this; },
+      in(key, ids) { assert.equal(key, 'id'); assert.deepEqual([...ids], [item.request_id]); return this; },
+      eq(key, state) { assert.deepEqual([key, state], ['status', 'accepted']); return this; },
+      not(key, op, value) { assert.deepEqual([key, op, value], ['team_revision', 'is', null]); return this; },
+      setHeader(key, token) {
+        assert.deepEqual([key, token], ['Authorization', 'Bearer fixture']);
+        return { data: visible ? [{ id: item.request_id, offer_round: 1, points: 10 }] : [] };
+      },
+    };
+    const supabase = { auth: { getSession: async () => ({ data: { session: { user: { id: actor }, access_token: 'fixture' } } }) },
+      rpc, from: table => { assert.equal(table, 'requests'); return lookup; } };
+    vm.runInNewContext(js, { exports: methods, require(name) { assert.equal(name, './supabase'); return { supabase }; } });
+    const request = { id: 'r1', offerRound: 3, points: 30, teamRevision: 4 };
+    await methods.changeRequestTeam('poster', request, 'replace', 'sam', 'leo');
+    assert.deepEqual(calls, [{ name: 'change_request_team', p_request_id: 'r1', p_action: 'replace',
+      p_expected_round: 3, p_expected_points: 30, p_expected_revision: 4, p_offer_id: 'sam', p_replace_id: 'leo' }]);
+    await methods.changeRequestTeam('poster', { ...request, teamRevision: null }, 'add', 'sam');
+    assert.equal(calls[1].p_expected_revision, 0);
+    assert.equal(calls[1].p_replace_id, null);
+    await assert.rejects(methods.changeRequestTeam('poster', { ...request, teamRevision: undefined }, 'add', 'sam'), /Refresh/);
+    actor = 'helper-a';
+    await assert.rejects(methods.changeRequestTeam('poster', request, 'complete'), /account changed/);
+    assert.equal(calls.length, 2);
+    assert.equal((await methods.loadOfferPage(actor, null)).items[0].accepting_more, true);
+    visible = false;
+    assert.equal((await methods.loadOfferPage(actor, null)).items[0].accepting_more, false);
+    pass('team decisions pin version, price, both offer IDs and user, and offer history respects parent visibility');
+    for (const value of [true, false, null, undefined, 1, 'true']) {
+      item.helper_is_sfu_verified = value;
+      const page = await methods.loadOfferPage(actor, 'r1');
+      assert.equal(page.items[0].helper_is_sfu_verified, typeof value === 'boolean' ? value : null);
+    }
+    pageError = { code: '42501' };
+    await assert.rejects(methods.loadOfferPage(actor, 'r1'), { code: '42501' });
+    assert.ok(!calls.some(call => call.name === 'get_request_offer_page_v4'));
+    pageError = { code: 'PGRST202' };
+    item.helper_is_sfu_verified = true;
+    const legacy = await methods.loadOfferPage(actor, 'r1', 20);
+    assert.equal(legacy.items[0].helper_is_sfu_verified, null);
+    assert.deepEqual(calls.slice(-2), ['get_request_offer_page_v5', 'get_request_offer_page_v4']
+      .map(name => ({ name, p_request_id: 'r1', p_limit: 20, p_offset: 20 })));
+    changeAccount = true;
+    await assert.rejects(methods.loadOfferPage(actor, 'r1'), /account changed/);
+    assert.equal(calls.at(-1).name, 'get_request_offer_page_v5');
+    pass('helper verification requires a boolean from v5 and only a missing RPC falls back with the same account and page');
+  }
   for (const fails of [false, true]) {
     const app = harness();
     await app.settle();
@@ -301,6 +367,24 @@ function pass(message) { checks++; console.log('PASS ' + message); }
     app.press('Refresh offers'); await app.settle();
     assert.ok(!app.content().includes('Offer again'));
     pass('poster declines still require a new round and closed requests stay closed');
+  }
+  {
+    const app = harness();
+    const row = app.rows.get('helper-a')[0];
+    row.request_status = 'accepted';
+    await app.settle(); app.press('Refresh offers'); await app.settle();
+    assert.doesNotMatch(app.content(), /View request|Withdraw offer/);
+    row.accepting_more = true;
+    app.press('Refresh offers'); await app.settle();
+    assert.match(app.content(), /View request/);
+    assert.equal(app.button('Withdraw offer').props.disabled, false);
+    row.status = 'withdrawn';
+    app.press('Refresh offers'); await app.settle();
+    assert.match(app.content(), /Offer again/);
+    row.request_deadline_at = '2020-01-01T00:00:00Z';
+    app.press('Refresh offers'); await app.settle();
+    assert.doesNotMatch(app.content(), /View request|Offer again/);
+    pass('only visible teams still accepting offers allow withdrawal or renewal from history');
   }
   console.log('Offer lifecycle checks passed: ' + checks + '.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

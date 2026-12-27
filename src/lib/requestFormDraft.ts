@@ -2,23 +2,24 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { CampusRequest } from '../types';
 import { env } from './env';
 
-export type RequestType = 'Delivery' | 'Pickup' | 'Event Help' | 'Study Help';
-export type CampusName = 'Burnaby' | 'Surrey' | 'Vancouver';
+export type RequestType = 'Delivery' | 'Pickup' | 'Event Help' | 'Study Help' | 'Other';
+export type CampusName = 'Burnaby' | 'Surrey' | 'Vancouver' | '';
 
 export const emptyRequestForm = {
   selectedRequestType: 'Delivery' as RequestType,
   campus: 'Burnaby' as CampusName,
   requestTitle: '', roomLocation: '', pickupLocation: '', dropoffLocation: '',
   eventName: '', eventTask: '', courseOrSubject: '', studyTopic: '',
-  description: '', pointsOffered: '', deadlineAt: '',
+  description: '', pointsOffered: '', deadlineAt: '', peopleNeeded: '1',
 };
 export type RequestFormValues = typeof emptyRequestForm;
 
 export function formFromRequest(row: CampusRequest): RequestFormValues {
-  const labels = { DELIVERY: 'Delivery', PICKUP: 'Pickup', 'EVENT HELP': 'Event Help', 'STUDY HELP': 'Study Help' } as const;
+  const labels = { DELIVERY: 'Delivery', PICKUP: 'Pickup', 'EVENT HELP': 'Event Help', 'STUDY HELP': 'Study Help', OTHER: 'Other' } as const;
   return {
-    ...emptyRequestForm, selectedRequestType: labels[row.category], campus: row.campus as CampusName,
+    ...emptyRequestForm, selectedRequestType: labels[row.category], campus: (row.campus ?? '') as CampusName,
     requestTitle: row.title, description: row.description, pointsOffered: String(row.points),
+    peopleNeeded: String(row.peopleNeeded ?? 1),
     roomLocation: row.roomLocation ?? '', pickupLocation: row.pickupLocation ?? '',
     dropoffLocation: row.dropoffLocation ?? '', eventName: row.eventName ?? '',
     eventTask: row.eventTask ?? '', courseOrSubject: row.courseOrSubject ?? '',
@@ -59,10 +60,20 @@ export function readRequestDraft(key: string, baseline: string): Promise<Request
     let stored;
     try { stored = JSON.parse(raw); } catch { /* Discard unreadable local data below. */ }
     const v = stored?.values;
-    if (stored?.baseline === baseline && v &&
+    // A prior Android build saved the same values without the team size.
+    const original = JSON.parse(baseline || 'null');
+    const previous = JSON.stringify({ ...original, peopleNeeded: undefined });
+    const legacy = original?.peopleNeeded === '1' && stored?.baseline === previous &&
+      v && typeof v === 'object' && v.peopleNeeded === undefined;
+    if (legacy) {
+      v.peopleNeeded = '1';
+      if (key.endsWith(':new') && v.selectedRequestType === 'Pickup') v.selectedRequestType = 'Delivery';
+    }
+    if ((stored?.baseline === baseline || legacy) && v &&
         Object.keys(emptyRequestForm).every(field => typeof v[field] === 'string') &&
-        ['Delivery', 'Pickup', 'Event Help', 'Study Help'].includes(v.selectedRequestType) &&
-        ['Burnaby', 'Surrey', 'Vancouver'].includes(v.campus) &&
+        ['Delivery', 'Pickup', 'Event Help', 'Study Help', 'Other'].includes(v.selectedRequestType) &&
+        (key.endsWith(':new') ? v.selectedRequestType !== 'Pickup' : v.selectedRequestType === original?.selectedRequestType) &&
+        ['', 'Burnaby', 'Surrey', 'Vancouver'].includes(v.campus) &&
         (!v.deadlineAt || Number.isFinite(Date.parse(v.deadlineAt)))) return v;
     await AsyncStorage.removeItem(key);
     return null;

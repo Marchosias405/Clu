@@ -2,13 +2,13 @@ import { LoadingSkeleton, LoadingNotice } from '@/components/LoadingState';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { loadProfileRatingSummary, type ProfileRatingSummary } from '../lib/ratings';
 
-type Props = { profileId: string; requestId?: string };
+type Props = { profileId: string; requestId?: string; compact?: boolean };
 
-export default function RatingSummary({ profileId, requestId }: Props) {
+export default function RatingSummary({ profileId, requestId, compact = false }: Props) {
   const { user } = useAuth();
   const userId = user?.id;
   const scope = `${userId}:${profileId}:${requestId ?? 'profile'}`;
@@ -41,14 +41,34 @@ export default function RatingSummary({ profileId, requestId }: Props) {
 
   useFocusEffect(useCallback(() => {
     active.current = true;
+    if (compact) setResult(null);
     void refresh();
     return () => { active.current = false; ++generation.current; busy.current = null; };
-  }, [refresh]));
+  }, [compact, refresh]));
 
   if (!userId) return null;
   const visible = result?.scope === scope ? result.value : null;
   const error = errorScope === scope;
   const loading = loadingScope === scope;
+  if (compact) {
+    // This row can be inside a tappable offer, so it has no nested actions.
+    if (error) return <Text accessibilityLabel="Rating unavailable" style={styles.count}>Unavailable</Text>;
+    if (!visible) return <ActivityIndicator accessibilityLabel="Loading reliability" size="small" color="#9B1C31" />;
+    if (!visible.rating_count || visible.average_score === null) {
+      return <Text accessibilityLabel="No published ratings" style={styles.count}>Not rated</Text>;
+    }
+    const score = Number(visible.average_score).toFixed(1);
+    // A pre-migration server only reports the number of assignments, which
+    // can overstate the number of people. Show the score alone in that case.
+    const count = visible.rater_count;
+    const hasCount = typeof count === 'number' && Number.isSafeInteger(count) && count > 0 && count <= visible.rating_count;
+    const label = `Reliability ${score} out of 5${hasCount ? ` from ${count} ${count === 1 ? 'student' : 'students'}` : ''}`;
+    return <View style={styles.compact} accessible accessibilityLabel={label}>
+      <Ionicons name="star" size={15} color="#CD820D" accessible={false} />
+      <Text style={styles.compactScore}>{score}</Text>
+      {hasCount && <Text style={styles.count}>({count})</Text>}
+    </View>;
+  }
   return <View style={styles.section}>
     <Text style={styles.heading}>Reliability</Text>
     {loading && !error && (visible ? <LoadingNotice label="Refreshing reliability rating" /> : <LoadingSkeleton variant="details" rows={1} label="Loading reliability rating" />)}
@@ -67,6 +87,9 @@ export default function RatingSummary({ profileId, requestId }: Props) {
 }
 
 const styles = StyleSheet.create({
+  compact: { flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
+  compactScore: { fontSize: 14, fontWeight: '700', color: '#2B2525', fontVariant: ['tabular-nums'] },
+  count: { color: '#695F60', fontSize: 12, fontVariant: ['tabular-nums'], flexShrink: 1 },
   section: { gap: 8, paddingVertical: 12 }, heading: { fontSize: 16, fontWeight: '800', color: '#2B2525' },
   text: { fontSize: 14, lineHeight: 20, color: '#635C5C' }, scoreRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   score: { fontSize: 15, fontWeight: '700', lineHeight: 22, color: '#2B2525', flexShrink: 1 },

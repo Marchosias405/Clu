@@ -139,12 +139,13 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
   await test('student review is separate from ordinary profile access and rejects unrelated photos',async()=>{
     response={label:'Hidden student',updated_at:stamp,warning_count:1,suspended_until:null,
       is_discoverable:false,is_sfu_verified:true,avatar_path:id(2)+'/photo.jpg',
-      evidence:{display_name:'Hidden student',major:'Biology',year_of_study:2,interests:'Art, coding',
+      evidence:{display_name:'Hidden student',major:'Biology',year_of_study:2,bio:'Climbing',interests:'Art, coding',
         instagram:'public_handle',email:'hidden@example.test',message:'private'}};
     const context=await api.getDirectContext(id(1),'student',id(2));
     assert.deepEqual(calls[0],[id(1),'get_admin_student_profile',{p_profile_id:id(2)}]);
     assert.deepEqual(plain(context.student),{isDiscoverable:false,isSfuVerified:true,avatarPath:id(2)+'/photo.jpg'});
-    assert.deepEqual(plain(context.evidence.map(field=>field.value)),['Biology','2','Art, coding','public_handle']);
+    assert.deepEqual(plain(context.evidence.map(field=>field.value)),['Biology','2','Climbing','Art, coding','public_handle']);
+    assert.equal(context.evidence.find(field => field.label === 'About me').value, 'Climbing');
     assert.equal((await api.getDirectContext(id(1),'student',id(2).toUpperCase())).student.avatarPath,id(2)+'/photo.jpg');
     assert.equal(calls.at(-1)[2].p_profile_id,id(2));
     response.label=response.evidence.display_name='\u00a0';

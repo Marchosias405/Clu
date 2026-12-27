@@ -1,5 +1,11 @@
 export type LegalDocumentId = 'privacy' | 'terms';
-export type LegalSection = { title: string; paragraphs: readonly string[]; showPrivacyContact?: boolean };
+export type LegalSection = {
+  title: string;
+  paragraphs: readonly string[];
+  shortcut?: string;
+  contact?: 'privacy' | 'support';
+  complaints?: boolean;
+};
 export type LegalDocument = {
   title: string;
   introduction: string;
@@ -7,108 +13,181 @@ export type LegalDocument = {
 };
 
 // Review versions, not effective dates or records of acceptance.
-export const LEGAL_DRAFT_VERSION = '2026-12-15';
-export const LEGAL_DRAFT_DATE = 'December 15, 2026';
-export const LEGAL_DRAFT_NOTICE = 'For testing. Operator and final retention details are still being confirmed before launch.';
+export const LEGAL_DRAFT_VERSION = '2026-12-26';
+export const LEGAL_DRAFT_DATE = 'December 26, 2026';
+export const LEGAL_DRAFT_NOTICE = 'For testing only. The operator details and retention schedule still need review before launch.';
 
+export const supportEmail = 'support@joinclu.app';
+export const privacyGuides = [
+  { label: 'BC privacy complaint guide', url: 'https://www.oipc.bc.ca/for-the-public/how-do-i-make-a-complaint/' },
+  { label: 'BC records review guide', url: 'https://www.oipc.bc.ca/for-the-public/how-do-i-request-a-review/' },
+] as const;
 const mailbox = process.env.EXPO_PUBLIC_PRIVACY_EMAIL?.trim();
-// Accept a single public recipient. A missing or malformed build setting leaves the contact unpublished.
+// Keep the published support route available when a dedicated privacy inbox is not configured.
 const mailboxPattern = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
-export const privacyEmail = mailbox && mailboxPattern.test(mailbox) ? mailbox : undefined;
+export const privacyEmail = mailbox && mailboxPattern.test(mailbox) ? mailbox : supportEmail;
 
 export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
   privacy: {
     title: 'Privacy Policy',
-    introduction: 'How Clu uses your information and the choices you have.',
+    introduction: 'Clu is an independent student project. This draft covers the Preview app and web pilot. Even with a hidden profile, posting, offering help and messaging can reveal your name.',
     sections: [
-      { title: 'About Clu', paragraphs: [
-        'Clu helps students find classmates, read course reviews, arrange campus help and message each other.',
-        'The public operator name is being confirmed. Clu is an independent student project.',
+      { title: 'Before you share', paragraphs: [
+        'Request locations are visible to students who can open the post. Use a public landmark. Keep addresses and door codes out of posts.',
+        'A major, points total or story can identify you even when your name is hidden.',
+        'People can save what they see. Changing a setting or deleting your account cannot recall someone else’s copy.',
       ] },
-      { title: 'Request your information', showPrivacyContact: true, paragraphs: privacyEmail ? [
-        'Email us to ask for a copy of your information, request a correction or raise a privacy concern. You can write to us even after deleting your account.',
-        'Tell us which records you’re asking about. We may need to verify your identity before sharing them.',
-      ] : ['The privacy email address will appear here once confirmed.'] },
-      { title: 'Information we use', paragraphs: [
-        'Your email and sign-in information let you create and access an account. Your profile can include a name, photo, major, year of study, interests and optional social links.',
-        'We store the courses you add, reviews and optional grades, requests and locations you enter, offers, messages and read status, points, work history and notifications. Reports, decisions and appeals include evidence needed for review.',
-        'If you enable push alerts, we register your device for delivery. The app saves sign-in state and drafts on your device. Service providers also process technical information needed to operate and secure these features.',
+      { title: 'Privacy questions and requests', shortcut: 'Contact', contact: 'privacy', paragraphs: [
+        'Write to the Clu developer about access, corrections, withdrawing consent or a complaint, even after deleting your account.',
+        'Include the feature, approximate date and what you want us to check. We may verify your identity first.',
+        'Never send passwords, sign-in codes, authenticator keys or deletion receipts. If writing for someone else, explain your authority.',
       ] },
-      { title: 'What other students can see', paragraphs: [
-        'If you rank in the top 50 by total points, other signed-in students can see your rank, points and major. Your card says Anonymous User by default. A distinctive major or point total could still help someone recognize you.',
-        'Choosing Show my name in Requests → Leaderboard → Privacy adds your name to your card even if your profile is hidden. If you also share your profile, SFU-verified students who share theirs can see your photo, verification badge, year of study and interests, and start a chat. Choose Keep my identity private to hide your name and close your card without changing profile visibility.',
-        'Turning off profile discovery removes you from class lists. You can still see classmates’ interests, major and year. Verify your SFU email to message classmates from Courses. Request conversations are available without SFU verification. Requests show the other participant’s name, major, year and reliability. Once either person sends a direct message, both can see each other’s name in that conversation. To see a classmate’s full profile, verify your SFU email and enable profile sharing. The classmate must also share their profile.',
-        'Course reviews hide your name. If you add a major to your profile, other students can see your current major on all your reviews, including older ones. Your major and details you write may help others identify you. We retain authorship so you can manage your review and assigned staff can handle reports.',
-        'Direct messages are available to the participants through the app. Messages are not end-to-end encrypted. Reporting a message shares captured evidence with assigned staff.',
-        'Reports and appeals are private to authorized staff and the account-decision views available to the affected student.',
+      { title: 'Sign-in and recovery', paragraphs: [
+        'We use your sign-in email and account identifiers to connect you to your profile. Supabase handles passwords and sign-in sessions.',
+        'Google or Discord can share an identifier, email, name and picture when you sign in. Matching confirmed emails can lead to the same Clu account.',
+        'To verify student status, confirm an @sfu.ca sign-in email or verify a separate SFU address. We use verification records for badges, access and points.',
+        'Two-step verification is optional. We use authenticator records, code checks and attempt limits to protect access.',
+        'A backup email must differ from your login addresses. A separate verified SFU inbox may qualify if you have no other backup.',
+        'We compare protected address fingerprints and use the address you enter to send recovery codes. Temporary recovery access lasts up to eight hours.',
       ] },
-      { title: 'Profile safety reviews', paragraphs: [
-        'Assigned admins can search by display name and review your profile for inappropriate content, even when you hide it from other students. They can see your current photo, major, year, campus, interests, verification status, social links you choose to share and account warnings or suspensions.',
-        'The profile review screen excludes your sign-in email, private social links and messages. If an admin warns or suspends you, you can read the reason and appeal in Account decisions & appeals.',
+      { title: 'Your profile and classmates', shortcut: 'Visibility', paragraphs: [
+        'We use your name, major, year, interests, campus if provided and chosen photo to display your profile. Social links are optional.',
+        'Your optional bio appears on your full profile. Admins can review it even when your profile is hidden. Clear it in Edit profile to remove it.',
+        'Profile → Edit profile controls class discovery. After you turn sharing on and save, it stays on for at least four hours.',
+        'Turning it off removes you from class lists. Use the privacy contact for urgent concerns during the wait.',
+        'We use the courses and terms you add to match classmates. Eligible classmates may still see each other between terms.',
+        'A classmate without full access may see your major, year and interests when you share your profile.',
+        'Full classmate profiles require SFU verification by the viewer and sharing by both students. Only share social links you want others to follow.',
       ] },
-      { title: 'Services that support the app', paragraphs: [
-        'Supabase provides accounts, app data and photo storage. Resend delivers account emails and SFU verification codes. If you choose social sign-in, your provider shares your account identity with Supabase. Expo provides the password-reset website and push delivery. Google Firebase Cloud Messaging delivers Android push alerts.',
-        'Optional social links open the linked service. Its own privacy rules apply there. Provider locations and backup/log retention are being verified before launch; this draft does not promise Canadian-only storage.',
+      { title: 'Points and the leaderboard', paragraphs: [
+        'We keep point balances, transfers, reservations and invite records to track jobs, award bonuses and prevent repeat claims.',
+        'The top 50 leaderboard entries show rank, total points and major to signed-in students. The default label is Anonymous User.',
+        'Requests → Leaderboard → Privacy controls your name separately. Show my name reveals it even with a hidden profile.',
+        'Choose Keep my identity private to hide your name and close your card. It won’t change class discovery.',
+        'If you show your name and share your profile, verified students who share theirs can see more details and message you.',
+        'The public iOS counter shows a total of verified Production accounts. It excludes pilot accounts and does not list students.',
       ] },
-      { title: 'Your choices', paragraphs: [
-        'You can edit your profile, choose social-link visibility, turn off student discovery, manage push alerts, block or report students, and edit or delete your own course reviews.',
-        'Turning off push alerts keeps the bell inbox available. Photo access is used when you choose a profile picture.',
+      { title: 'Requests, offers and ratings', paragraphs: [
+        'Eligible signed-in students see the task, locations, points, dates and staffing status, plus the poster’s name, major, year and reliability.',
+        'Offering shows the poster your note, name, major, year and reliability even if your profile is hidden.',
+        'Students who can see a request can check whether the poster verified an SFU email. The poster sees that status on offers too. The email stays private.',
+        'We keep offers, assignments and outcomes to manage holds, transfers and disputes.',
+        'New ratings count right away. The other person sees your score. The number beside the average counts distinct raters.',
       ] },
-      { title: 'Deleting your account', paragraphs: [
-        'Open Profile, then Delete account. Finish or cancel accepted work first. Deletion removes your profile details, photo, course memberships and source reviews, cancels open requests and withdraws pending offers.',
-        'The other person can still read your past messages under Deleted student. This includes any personal details you wrote in the chat.',
-        'At launch, ordinary direct messages expire 30 days after both account deletions finish. We keep conversations still needed for a report, a job or a retention hold.',
-        'At launch, shared job history expires one year after the last participant finishes deleting their account, the last job activity, or the final dispute decision, whichever comes last. We keep records still needed for points, reports or holds.',
-        'You can still delete your account when a record is on hold. Only assigned admins can view a private copy of the affected evidence while the hold is active. After the last hold ends, we erase the copy once related appeals, access requests and retention periods are complete. We keep the hold history.',
-        'We keep protected fingerprints of email addresses to prevent repeat welcome bonuses and restore points. We save your remaining points so they can be restored when you return with that same verified email. You do not receive another 100-point welcome grant.',
-        'Returning creates a new profile. Deleted profile data and old private chats are not restored to the new account. At launch, your saved receipt lets you check deletion status while cleanup is pending and for 90 days after it finishes.',
+      { title: 'Reviews and conversations', paragraphs: [
+        'Course reviews hide your name. Your current major appears on older reviews too. Optional grades can show beside your review and in summaries.',
+        'We keep authorship so you can manage reviews and moderators can investigate reports.',
+        'Students can message about a request without SFU verification. Sending a direct message can reveal both participants’ names to each other.',
+        'We store messages and read status. Chats are not end-to-end encrypted. Each helper chats separately with the poster. The same pair may reuse an earlier conversation.',
       ] },
-      { title: 'How long information stays', paragraphs: [
-        'Account information supports your use of the app. The deletion rules above describe what is removed and what remains.',
-        'Requests leave the campus feed at their deadline. At launch, if your post expires without an offer, you have at least 90 days to archive it before cleanup. Reopened requests and posts needed for shared work, points, reports or holds follow separate rules.',
-        'At launch, message, request and offer alerts leave your bell inbox 90 days after you first read them. Unread alerts expire 180 days after they arrive. A hold or pending delivery can keep an alert longer. Only the bell entry expires.',
-        'At launch, closed reports, appeals and their evidence expire one year after the final decision or the last time the evidence was used in a decision, whichever is later. We keep what we still need for open appeals, access requests, holds, active warnings and suspensions.',
-        'At launch, we keep routine records of completed background jobs for 30 days to investigate failures. We are still confirming how long our providers keep their own logs and backups.',
+      { title: 'Reports and administrator access', paragraphs: [
+        'Assigned admins can inspect your profile even when you hide it from other students. They see shared links, verification status, warnings and suspensions.',
+        'The profile review screen excludes your sign-in email, private social links and messages.',
+        'Reporting shares the report and relevant evidence, including reported message content, with authorized reviewers. We keep decisions and appeals to handle disputes.',
+        'Affected students can see the reason for a decision. Details may suggest who reported it. Do not assume complete anonymity.',
       ] },
-      { title: 'Testing and updates', paragraphs: [
-        'You can sign up with a personal email. To qualify for student benefits, confirm an @sfu.ca sign-in email or enter the code we send to your SFU mailbox.',
-        'The final policy will identify the operator, contact details and effective date. Material changes will be explained. This page is a Preview draft.',
+      { title: 'Your phone and browser', paragraphs: [
+        'The app saves session data on your device. Android can save unfinished requests, including typed locations. Sign out on shared devices.',
+        'Clu uses locations you type. The request form does not track GPS. Choosing a profile photo shares that image.',
+        'Optional Android push alerts use a device token, alert ID and general notice. A lock screen can reveal activity. Turning off push keeps your bell inbox.',
+      ] },
+      { title: 'Services and safeguards', paragraphs: [
+        'Supabase hosts accounts, data and photos. Resend delivers email. Expo hosts the web pilot and recovery pages. Expo and Google Firebase deliver Android alerts.',
+        'GitHub Pages hosts joinclu.app and logs visitor IP addresses for security. The landing page contacts Supabase for the public count.',
+        'Providers may process technical records, logs and backups outside Canada. Linked social sites apply their own privacy rules.',
+        'We use encrypted connections, account permissions and restricted database access.',
+        'We may disclose specific records when required by law or when legally allowed to address a safety emergency.',
+      ] },
+      { title: 'Deleting your account', shortcut: 'Delete account', paragraphs: [
+        'Resolve accepted work and reserved points first. In Profile → Delete account, verify your identity and confirm deletion.',
+        'If locked out, email the privacy contact above to request deletion. If cleanup is pending, keep your receipt and use Check deletion status.',
+        'Deletion closes open posts and pending offers. Cleanup removes profile details, memberships, source reviews, photo and login access.',
+        'Participants can still read previous messages under Deleted student, including anything personal you wrote. Rejoining does not restore your old inbox.',
+        'We retain protected email fingerprints and a balance record to prevent repeat bonuses and restore points with the same verified sign-in email.',
+      ] },
+      { title: 'How long records stay', paragraphs: [
+        'Some records outlast an account, including internal IDs, shared job and chat history, points records, reports and decision evidence.',
+        'Some pilot records, logs and backups have no confirmed deletion date. A request deadline only ends new offers.',
+        'Where BC’s Personal Information Protection Act applies, information used to make a decision directly affecting you must be kept for at least one year after use.',
+        'Once the original purpose ends and no legal or business need remains, that law requires destruction or removal of identifying links.',
+      ] },
+      { title: 'Your rights in British Columbia', shortcut: 'Your rights', complaints: true, paragraphs: [
+        'Where BC’s Personal Information Protection Act applies, request access or corrections in writing. Exceptions protect others’ privacy.',
+        'You can ask how we used your information and which organizations received it.',
+        'You may withdraw consent with reasonable notice. We’ll explain what changes. Legal exceptions and retention duties can still apply.',
+        'Write to us first about a privacy complaint. If unresolved, contact BC’s Office of the Information and Privacy Commissioner.',
+        'If we refuse access to records, you generally have 30 business days from our response to request a review.',
+        'Sections 6–11, 14 and 17 limit how we handle your data. Sections 23–24, 27–31 and 34–35 cover rights, safeguards and retention.',
       ] },
     ],
   },
   terms: {
     title: 'Terms',
-    introduction: 'Guidelines for accounts, campus help, reviews and respectful participation.',
+    introduction: 'Clu helps students find classmates, review courses and arrange help for points. Clu is an independent student project. SFU does not run the app.',
     sections: [
-      { title: 'Using your account', paragraphs: [
-        'Keep control of your account and provide accurate information. Do not impersonate students, misuse someone else’s information, or create accounts to evade restrictions or collect repeat welcome points.',
-        'You can join at any age using your own email address. Verify an @sfu.ca email to write course reviews, view classmates’ shared profiles and qualify for student bonuses.',
+      { title: 'Your account', paragraphs: [
+        'Use your own email and accurate profile details. Never impersonate someone, share access or create extra accounts to bypass a restriction.',
+        'If you need help understanding what you’re sharing, ask a parent or guardian before joining. Follow any consent requirements that apply to you.',
+        'An SFU badge shows control of an SFU mailbox at verification. It does not guarantee identity, current enrolment, skill or safety.',
+        'Protect your login and recovery inboxes. You can enable two-step verification in Profile. Contact support if you suspect someone else has access.',
       ] },
-      { title: 'Requests and points', paragraphs: [
-        'Describe the help, location, timing and offered points clearly. Offer only work you can carry out safely and honestly. Follow the acceptance, completion and cancellation steps. Do not mark unfinished work complete to transfer points.',
-        'Points support campus help. This version has no cash-purchase or cash-withdrawal feature. An SFU-verified student can receive 100 welcome points once. An eligible invitation earns the referring student 50 points when the new student qualifies. Deleting and recreating an account saves its remaining balance for a return with the same verified email; it does not create another bonus.',
-        'Resolve accepted work before deleting your account. Admin removal of an active request closes the assignment and releases reserved points without paying the helper. It does not reverse unrelated completed payments.',
+      { title: 'Agree before starting work', paragraphs: [
+        'Describe the task, meeting place, timing, number of helpers and points per person. Use public meeting spots and agree on the handoff in chat.',
+        'Post only safe, lawful tasks. Never request dangerous deliveries, restricted goods, account access, deposits or payment outside Clu.',
+        'Wait until you are selected before starting. Confirm any change with the other person. Do not replace or cancel to avoid paying for completed help.',
+        'Clu cannot guarantee that another student will show up or finish a task. Leave an unsafe situation and report it.',
       ] },
-      { title: 'Course reviews', paragraphs: [
-        'Share your own experience respectfully. Do not identify another student, post exam answers or share private documents or content you do not have permission to use. Student-reported grades and opinions are not official university records.',
-        'Only review courses you have taken. For an earlier semester, choose the term you took the course. For the current term, add the course first. Other students see anonymous reviews. Staff can investigate reports.',
-        'You may revise a hidden review. Address the moderation feedback rather than repeating abusive content.',
+      { title: 'Offers and changes', paragraphs: [
+        'You can have three active requests. Expiry stops new offers in Vancouver time. It does not cancel an accepted job.',
+        'Each student can have one active offer per post. Withdraw and offer again while open. After a decline, wait for a new offer round.',
+        'A full team can still receive offers until expiry.',
+        'Adding a helper immediately reserves their share. Replacing one moves that hold to the new helper.',
+        'Removing a helper can return their offer to the list. Leaving withdraws it. Either releases that helper’s points without paying them.',
+        'A reward change requires fresh agreement. Check the new amount before confirming.',
       ] },
-      { title: 'Respect and safety', paragraphs: [
-        'Do not harass, threaten, discriminate, reveal private information without permission, send spam or scam others. Do not arrange unlawful or dangerous work, or use requests to cheat on coursework or assessments.',
-        'Use blocking and reporting when needed. Reports are not an emergency service and do not guarantee an immediate response. Clu cannot guarantee another student’s conduct or the availability of help.',
+      { title: 'Points and payment', shortcut: 'Points', paragraphs: [
+        'Clu points are for campus help. Clu does not sell or cash out points. Never trade them for cash or stage work to move points.',
+        'Eligible students receive 100 welcome points once after SFU verification. Rejoining does not earn another bonus.',
+        'An eligible SFU-verified inviter earns 50 points when a new student uses their code at signup and verifies their own SFU email.',
+        'Confirm completion only after checking every selected helper and the total. Confirm and transfer pays all selected helpers and closes the remaining offers.',
+        'Cancellation or admin removal releases outstanding holds without paying helpers. Completed transfers are not automatically reversed.',
+        'If a transfer looks wrong, check Your points and the request history before retrying. Contact support with the title, date and disputed amount.',
       ] },
-      { title: 'Moderation and appeals', paragraphs: [
-        'Assigned admins can remove requests, hide reviews, issue warnings or suspend accounts with a recorded reason. The affected student receives the reason in the bell inbox and Account decisions & appeals.',
-        'Every three effective warnings trigger a seven-day suspension and a new warning cycle. Admins can also issue a seven-day suspension directly. While suspended, your profile is hidden from class lists. Your sharing preferences stay the same. Removed warnings do not count.',
-        'You can appeal through Account decisions & appeals, including while suspended. Any assigned admin, including the original decision-maker, may review the appeal. The decision is recorded and you are notified.',
-        'Removing content does not erase every copy. Captured evidence can remain for moderation and appeals. The Privacy Policy explains retained information.',
+      { title: 'Reliability ratings', paragraphs: [
+        'Rate only your own experience. Some cancelled assignments qualify too. Never pressure someone to rate you or retaliate for a report.',
+        'You cannot edit a submitted rating. They count immediately, even without a reply. Older private ratings may still wait for both people.',
+        'The average uses published scores. The number in parentheses counts different students, so two scores from one person count as one rater.',
       ] },
-      { title: 'Closing your account', paragraphs: [
-        'Open Profile, then Delete account after resolving accepted work. If the other person keeps their account, they can still read your past messages under Deleted student. A recreated account starts with an empty inbox.',
+      { title: 'Courses and your content', paragraphs: [
+        'Verify an SFU email to review courses you took. Add a current course first. Choose the correct term for a past course.',
+        'Use your own words. Reviews and grades are student reports. Omit identifying details. You can edit or delete your own review.',
+        'Explain concepts and practise together only where allowed. Never sell answers, share exam questions or complete graded work for someone else.',
+        'Share only material you have permission to use. You keep your rights.',
+        'You allow Clu to store your content, show it to its intended audience and review it to handle reports.',
       ] },
-      { title: 'Operator and support', paragraphs: [
-        'These terms are a Preview draft. The published terms will name the operator, give a support contact and include an effective date.',
+      { title: 'Safety and reporting', shortcut: 'Report', paragraphs: [
+        'No threats, bullying, discrimination, scams, spam, sexual harassment or sharing someone’s private information without permission.',
+        'Clu prohibits child sexual abuse and exploitation, including grooming and abuse material.',
+        'Report child safety concerns immediately. Never download, forward or attach abusive images.',
+        'Do not scrape profiles, bypass access controls or manipulate reviews, referrals or points.',
+        'Use Report on a profile, message, request or review where available. If you cannot report in the app, contact support below.',
+        'Blocking prevents new direct contact. It leaves chat history, jobs and reservations in place. Each person controls their own block.',
+        'For immediate danger, contact local emergency services. App reports and email are not emergency channels.',
+      ] },
+      { title: 'Moderation and appeals', shortcut: 'Appeal', paragraphs: [
+        'Admins can hide reviews, remove requests, warn or suspend accounts. Check the bell and Account decisions & appeals for the reason.',
+        'Every third counted warning triggers a seven-day suspension. An admin may also suspend an account directly for seven days.',
+        'Removed warnings stop counting. Removing one suspension can leave other warnings or suspensions in place.',
+        'Use Account decisions & appeals for one in-app appeal per eligible decision, even during suspension. Explain what should change and why.',
+        'The decision stays in effect during review. The original admin may review your appeal. You’ll receive the outcome.',
+        'A successful appeal may leave a request closed or a replaced review archived. Completed transfers can still stand.',
+        'Nothing here limits your right to raise a concern outside Clu or any right the law protects.',
+      ] },
+      { title: 'Leaving Clu or getting help', shortcut: 'Support', contact: 'support', paragraphs: [
+        'After resolving accepted jobs, use Profile → Delete account. See the Privacy Policy for what can remain, including messages and point records.',
+        'For support, include the feature, approximate date, device and desired outcome. Leave out private chats, passwords and codes.',
+        'For a safety concern, describe where it happened. You do not need to contact the other person first.',
+        'The date on this draft shows when we updated it. Reading it does not record acceptance.',
       ] },
     ],
   },

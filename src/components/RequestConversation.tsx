@@ -6,17 +6,18 @@ import { openRequestConversation } from '../lib/messages';
 import { loadRequestConversationAssignments } from '../lib/requestConversations';
 import type { RequestConversationAssignment } from '../lib/requestConversations';
 
-type Props = { requestId: string; requestRevision: string; disabled?: boolean };
+type Props = { requestId: string; requestRevision: string; disabled?: boolean; collapsible?: boolean };
 const labels = { reserved: 'Accepted assignment', released: 'Ended assignment', settled: 'Completed assignment' };
 
-export default function RequestConversation({ requestId, requestRevision, disabled = false }: Props) {
+export default function RequestConversation({ requestId, requestRevision, disabled = false, collapsible }: Props) {
   const { user } = useAuth();
   // Reset identity-sensitive state immediately if an account or route changes.
   return user ? <AssignmentChats key={`${user.id}:${requestId}:${requestRevision}`} userId={user.id} requestId={requestId}
-    requestRevision={requestRevision} disabled={disabled} /> : null;
+    requestRevision={requestRevision} disabled={disabled} collapsible={collapsible} /> : null;
 }
 
-function AssignmentChats({ userId, requestId, disabled }: Props & { userId: string }) {
+function AssignmentChats({ userId, requestId, disabled, collapsible }: Props & { userId: string }) {
+  const [expanded, setExpanded] = useState(!collapsible);
   const router = useRouter();
   const [items, setItems] = useState<RequestConversationAssignment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -93,7 +94,16 @@ function AssignmentChats({ userId, requestId, disabled }: Props & { userId: stri
 
   if (loaded && !items.length && !loading && !error) return null;
   const blocked = Boolean(disabled || loading || openingRound !== null);
+  if (collapsible && !expanded) {
+    if (!loaded && !error) return null;
+    return <Pressable accessibilityRole="button" accessibilityState={{ expanded: false }} disabled={blocked}
+      style={[styles.secondary, { marginTop: 16 }]} onPress={() => setExpanded(true)}>
+      <Text style={styles.secondaryText}>Show assignment chats</Text>
+    </Pressable>;
+  }
   return <View style={styles.section}>
+    {collapsible && <Pressable accessibilityRole="button" accessibilityState={{ expanded: true }}
+      style={styles.secondary} onPress={() => setExpanded(false)}><Text style={styles.secondaryText}>Hide assignment chats</Text></Pressable>}
     <Text style={styles.heading}>Assignment chats</Text>
     {!!items.length && <Text style={styles.text}>Each chat is shared with that assignment’s poster and helper, and stays available after it ends.</Text>}
     {loading && <ActivityIndicator accessibilityLabel="Loading assignment chats" color="#9B1C31" />}

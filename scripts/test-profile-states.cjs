@@ -428,6 +428,61 @@ test('own profile shows a badge only for a known SFU verification result, even w
   }
 });
 
+function profileApi() {
+  const calls = [], results = [];
+  const api = {};
+  const supabase = {
+    from(table) {
+      assert.equal(table, 'profiles');
+      const call = {};
+      calls.push(call);
+      return {
+        update(values) { call.values = values; return this; },
+        eq(key, id) { assert.equal(key, 'id'); assert.equal(id, 'a'); return this; },
+        select(columns) { call.withBio = /\bbio\b/.test(columns); return this; },
+        maybeSingle() { return results.shift(); },
+        single() { return results.shift(); },
+      };
+    },
+  };
+  compile('lib/profiles.ts').runInNewContext({ exports: api, require(name) {
+    assert.equal(name, '@/lib/supabase');
+    return { supabase };
+  } });
+  return { api, calls, results };
+}
+
+test('bios round-trip, clear to null and survive unrelated profile writes', async () => {
+  const { api, calls, results } = profileApi();
+  const saved = { data: { id: 'a', bio: 'Art\n🦝' }, error: null };
+  results.push(saved, saved, saved, { data: { id: 'a', bio: null }, error: null });
+  assert.equal((await api.updateProfile('a', { bio: ' Art\n🦝 ' })).bio, 'Art\n🦝');
+  assert.equal(calls[0].values.bio, 'Art\n🦝');
+  assert.equal((await api.getProfileById('a')).bio, 'Art\n🦝');
+  await api.updateProfile('a', { major: 'Computing' });
+  assert.equal('bio' in calls[2].values, false);
+  assert.equal((await api.updateProfile('a', { bio: ' \n ' })).bio, null);
+  assert.equal(calls[3].values.bio, null);
+  assert.ok(calls.every(call => call.withBio));
+});
+
+test('only missing bio columns permit legacy profile reads and unrelated saves', async () => {
+  const { api, calls, results } = profileApi();
+  const missing = { error: { code: '42703', message: 'column profiles.bio does not exist' } };
+  const old = { data: { id: 'a', display_name: 'Alex' }, error: null };
+  results.push(missing, old, missing, old, missing, { error: { code: '42501', message: 'bio denied' } });
+  assert.equal((await api.getProfileById('a')).bio, undefined);
+  assert.equal((await api.updateProfile('a', { displayName: 'Alex' })).displayName, 'Alex');
+  await assert.rejects(api.updateProfile('a', { bio: 'Art' }), { code: '42703' });
+  await assert.rejects(api.getProfileById('a'), { code: '42501' });
+  assert.deepEqual(calls.map(call => call.withBio), [true, false, true, false, true, true]);
+});
+
+test('the owner sees their own bio even when the profile is hidden', () => {
+  const app = ownTab({ ...alice, bio: 'Hiking and ceramics' }, { user: { id: alice.id } });
+  assert.match(textOf(app.render()), /Hiking and ceramics/);
+});
+
 test('Profile shows the student name, visibility, own interests and rating, and opens Edit Profile', () => {
   for (const profile of [alice, bo]) {
     const app = ownTab(profile, { user: { id: profile.id } });

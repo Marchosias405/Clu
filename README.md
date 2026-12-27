@@ -17,7 +17,12 @@ Screens show sample reviews, profiles and postings.
 
 ## After the Preview v38 friend test
 
-The three-person test passed on v38. These follow-up fixes still need a new build and a phone retest. Apply the [individual ratings](supabase/migrations/20261227014659_individual_assignment_ratings.sql) and [repeat offers](supabase/migrations/20261227014718_reoffer_after_withdrawal.sql) migrations before testing the updated clients.
+The three-person test passed on v38. The local v42 Android APK and [web pilot](https://clu--pilot.expo.app/) include the follow-up changes below. The migrations through [optional profile bios](supabase/migrations/20261227061400_optional_profile_bio.sql) are on Preview, excluding the [deferred migrations](scripts/release/preview.cjs). Physical checks are still open.
+
+- [ ] Post a campus-free delivery with pickup and drop-off locations. Check Other, the Delivery filter and the expiry time. Confirm two helpers, replace one and verify each points reservation and transfer.
+- [ ] Check a verified and an unverified poster, then pending and selected helpers. Verify the SFU badges without revealing an email or a hidden profile.
+- [ ] Save a 150-character bio, reopen it on web and clear it. Check that limited previews and blocked accounts cannot see the bio.
+- [ ] Open both documents from sign-in and Profile. Check the [privacy and terms review notes](docs/privacy-and-terms-review.md) before public release.
 
 - [ ] Add a course and cancel a request action. Check that Clu shows its own dialog and that Cancel leaves the request unchanged.
 - [ ] From Profile, open Delete account and use Android Back. Repeat with Keep my account. Both should return to Profile and clear the form.

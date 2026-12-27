@@ -10,7 +10,7 @@ Before rolling back the web pilot or an Android release, [reconcile saved admin 
 
 ## Android updates
 
-Clu uses [Expo's remote Android version counter](https://docs.expo.dev/build-reference/app-versions/). The local Pixel 7 APK reserved code **30**. Android Preview increments that counter for each new build, so the next cloud build should use **31 or higher**. Production shares the same Android package and counter. The displayed version can stay at 1.0.0.
+Clu uses [Expo's remote Android version counter](https://docs.expo.dev/build-reference/app-versions/). The local Pixel 7 APK used code **42**. Android Preview increments that counter for each new build, so the next cloud build should use **43 or higher**. Production shares the same Android package and counter. The displayed version can stay at 1.0.0.
 
 - Check the counter with `eas build:version:get --platform android --profile preview`. A new submission requires the counter to be at least the highest recorded Android code for this package and to have room for one increment. A reset from 32 to 30 would stop submission before it spends a build.
 - The [APK checks](../scripts/release/preview-apk.cjs) use the local minimum and the full EAS history of finished builds for this package. Every valid code counts, including expired downloads and builds outside Preview. A different build must beat that maximum. A retry can reuse the exact same build ID at the highest code. The workflow checks eligibility before deploying and again after smoke tests, immediately before publishing the link.

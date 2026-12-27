@@ -64,13 +64,38 @@ function client(data = row()) {
 }
 (async () => {
   await test('request identity uses exact context, pins bearer and projects only approved fields', async () => {
-    const { api, state } = client(row({ email: 'never expose', is_discoverable: false }));
+    const { api, state } = client(row({ email: 'never expose', bio: 'private', is_discoverable: false, is_sfu_verified: true }));
     state.onRpc = value => { value.session.access_token = 'changed-token'; };
     assert.deepEqual(plain(await api.loadRequestContact(A.toUpperCase(), R.toUpperCase(), B.toUpperCase())), {
-      profileId: B, displayName: 'Student', major: 'Computing Science', yearOfStudy: 2, campusDisplayName: 'Burnaby',
+      profileId: B, displayName: 'Student', major: 'Computing Science', yearOfStudy: 2, campusDisplayName: 'Burnaby', isSfuVerified: true,
     });
-    assert.deepEqual(state.calls, [['get_request_contact', { p_request_id: R, p_other_profile_id: B }], ['Authorization', 'Bearer original-token']]);
+    assert.deepEqual(state.calls, [['get_request_contact_v2', { p_request_id: R, p_other_profile_id: B }], ['Authorization', 'Bearer original-token']]);
     assert.equal(state.sessionCalls, 2);
+  });
+  await test('only explicit server booleans count as verification status', async () => {
+    for (const flag of [true, false, undefined, null, 1, 'false', 'true']) {
+      const { api, state } = client(row({ is_sfu_verified: flag }));
+      const result = await api.loadRequestContact(A, R, B);
+      assert.equal(result.isSfuVerified, typeof flag === 'boolean' ? flag : undefined);
+      assert.equal(state.calls.length, 2);
+    }
+  });
+  await test('only a missing v2 RPC allows a session-checked legacy read without a badge', async () => {
+    const { api, state } = client();
+    state.onExecute = () => state.calls.length === 2
+      ? { error: { code: 'PGRST202' } } : { data: row({ is_sfu_verified: true }), error: null };
+    const result = await api.loadRequestContact(A, R, B);
+    assert.equal(result.displayName, 'Student');
+    assert.equal(result.isSfuVerified, undefined);
+    assert.deepEqual(state.calls.map(call => call[0]), ['get_request_contact_v2', 'Authorization', 'get_request_contact', 'Authorization']);
+    assert.equal(state.sessionCalls, 4);
+    state.calls = [];
+    state.onExecute = () => {
+      state.session = { user: { id: C }, access_token: 'new-token' };
+      return { error: { code: 'PGRST202' } };
+    };
+    await assert.rejects(api.loadRequestContact(A, R, B), codeIs('ACCOUNT_CHANGED'));
+    assert.equal(state.calls.length, 2);
   });
   await test('nullable basic fields remain absent without invented identity', async () => {
     const { api } = client(row({ major: null, year_of_study: null, campus_display_name: null }));
@@ -79,11 +104,12 @@ function client(data = row()) {
   });
   await test('DM contact resolution bounds and authenticates each lookup, then checks one exact poster or helper context', async () => {
     for (const poster of [true, false]) {
-      const { api, state } = client();
+      const { api, state } = client(row({ is_sfu_verified: true }));
       if (poster) state.requests = { id: R };
       else state.request_offers = { request_id: R };
       const profile = await api.loadRequestChatContact(A, B);
       assert.equal(profile.displayName, 'Student');
+      assert.equal('isSfuVerified' in profile, false);
       assert.equal(profile.yearOfStudy, 2);
       const options = ['created_at', false, 1, 'single', 'Authorization', 'Bearer original-token'];
       assert.deepEqual(state.calls, [
@@ -163,6 +189,7 @@ function client(data = row()) {
     for (const code of ['42501', '22023', '50000']) {
       const { api, state } = client(); state.error = { code, message: 'private diagnostic' };
       await assert.rejects(api.loadRequestContact(A, R, B), error => error.code === (code === '50000' ? 'CONTACT_UNAVAILABLE' : code) && !error.message.includes('private'));
+      assert.equal(state.calls.length, 2, 'no retry on authorization, input or server errors');
     }
     const { api, state } = client(); state.onExecute = () => { throw Error('private diagnostic'); };
     await assert.rejects(api.startRequestContactConversation(A, R, B), codeIs('CONTACT_UNAVAILABLE'));

@@ -33,7 +33,6 @@
   }
 
   .clu-request-filters, .clu-request-results,
-  .clu-request-form-main, .clu-request-form-aside,
   .clu-request-summary, .clu-request-actions {
     display: flex;
     flex-direction: column;
@@ -45,15 +44,6 @@
     padding-bottom: 0.75rem;
   }
 
-  #clu-request-categories > div {
-    width: 100%;
-    min-width: 0;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    padding: 0;
-  }
-
-  #clu-request-categories [role="tab"] { margin: 0; }
   #clu-request-cards, #clu-my-offers .clu-request-offer-cards {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
@@ -80,25 +70,6 @@
 
   #clu-request-post-label { display: block; }
 
-  #clu-request-form, #clu-request-detail {
-    display: grid;
-    grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
-    align-items: start;
-    column-gap: var(--request-gap);
-  }
-
-  #clu-request-form > h2, #clu-request-types { grid-column: 1 / -1; }
-  #clu-request-types > div { width: 100%; gap: 0.75rem; }
-  #clu-request-types [role="radio"] {
-    flex: 1;
-    min-height: 5rem;
-    margin: 0;
-    flex-direction: row;
-    gap: 0.75rem;
-  }
-  #clu-request-types [role="radio"] > :last-child { margin-top: 0; }
-
-  .clu-request-form-main, .clu-request-form-aside,
   .clu-request-summary, .clu-request-actions {
     padding: clamp(1.25rem, 2vw, 1.75rem);
     background: #fff;
@@ -107,14 +78,10 @@
     overflow-wrap: anywhere;
   }
 
-  #clu-request-submit {
-    align-self: flex-end;
-    margin-top: 1.25rem;
-    min-width: 12rem;
-    padding-inline: 1.5rem;
-  }
-
   #clu-request-detail {
+    display: grid;
+    align-items: start;
+    column-gap: var(--request-gap);
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     padding: 0;
     border: 0;
@@ -149,7 +116,7 @@
     outline-offset: -2px;
   }
   [id^="clu-request-header-"] [role="button"]:focus-visible,
-  #clu-request-post:focus-visible, #clu-request-submit:focus-visible { outline-color: white; }
+  #clu-request-post:focus-visible { outline-color: white; }
 }
 
 @media (min-width: 56rem) and (hover: hover) {

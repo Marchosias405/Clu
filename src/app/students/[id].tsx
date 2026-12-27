@@ -507,7 +507,9 @@ function StudentProfileContent({ routeId, viewerId, canReadProfile, verification
             <Text style={styles.studentMeta}>
               {major}, {year}
             </Text>
-
+            {!isMock && !!realStudent?.profile.bio && (
+              <Text style={styles.bio}>{realStudent.profile.bio}</Text>
+            )}
 
             {matchLabel ? (
               <View style={styles.matchBadge}>
@@ -835,6 +837,14 @@ const styles = StyleSheet.create({
   studentName: {
     fontSize: 27,
     fontWeight: "900",
+    color: COLORS.textDark,
+    textAlign: "center",
+  },
+
+  bio: {
+    marginTop: 10,
+    fontSize: 15,
+    lineHeight: 21,
     color: COLORS.textDark,
     textAlign: "center",
   },

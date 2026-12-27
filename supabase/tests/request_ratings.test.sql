@@ -45,6 +45,10 @@ SELECT pg_temp.login(3);
 INSERT INTO fixtures VALUES('other-offer',public.create_my_request_offer_for_terms(pg_temp.fixture('main'),1,30));
 SELECT pg_temp.login(1);
 SELECT public.decide_request_offer_for_round(pg_temp.fixture('main-offer'),'accepted',1,30);
+SELECT pg_temp.login(7);
+SELECT throws_ok($$SELECT public.get_profile_rating_summary(pg_temp.uid(1),pg_temp.fixture('main'))$$,'42501',NULL,'Selecting a helper on a legacy request closes poster reliability to nonparticipants');
+SELECT throws_ok($$SELECT public.get_profile_rating_summary(pg_temp.uid(2),pg_temp.fixture('main'))$$,'42501',NULL,'Other students cannot look up the selected helper');
+SELECT pg_temp.login(1);
 SELECT ok(public.get_request_rating_context(pg_temp.fixture('main')) IS NULL,'Accepted work cannot expose a premature rating form');
 SELECT throws_ok($$SELECT public.submit_request_rating(pg_temp.fixture('main'),1,5)$$,'22023',NULL,'Accepted work cannot be rated before payment settles');
 SELECT public.cancel_my_request_for_round(pg_temp.fixture('cancelled'),1,'open');
@@ -85,6 +89,7 @@ SELECT is((public.get_request_rating_context(pg_temp.fixture('main'))->>'my_scor
 SELECT ok(NOT (public.get_request_rating_context(pg_temp.fixture('main'))->>'published')::boolean,'First score is not published');
 SELECT is((SELECT count(*) FROM public.request_ratings WHERE request_id=pg_temp.fixture('main')),1::bigint,'Poster can read their own pending rating');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2),pg_temp.fixture('main'))->>'rating_count')::integer,0,'Pending rating is excluded from authorized helper summary');
+SELECT is((public.get_profile_rating_summary(pg_temp.uid(2),pg_temp.fixture('main'))->>'rater_count')::integer,0,'Pending ratings do not identify a new rater');
 SELECT is(public.submit_request_rating(pg_temp.fixture('main'),1,5),pg_temp.fixture('main'),'Exact submission retry is idempotent');
 SELECT throws_ok($$SELECT public.submit_request_rating(pg_temp.fixture('main'),1,4)$$,'23505',NULL,'A submitted rating cannot be changed');
 SELECT is((SELECT count(*) FROM public.request_ratings WHERE request_id=pg_temp.fixture('main')),1::bigint,'Retries never create another rating');
@@ -175,6 +180,7 @@ SELECT pg_temp.login(2);
 SELECT is((public.get_request_rating_context(pg_temp.fixture('second'))->>'received_score')::integer,1,'Recipient sees the first score without rating');
 SELECT ok(public.get_request_rating_context(pg_temp.fixture('second'))->>'my_score' IS NULL,'Recipient can still rate their experience');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'rating_count')::integer,2,'Retry did not duplicate a published score');
+SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'rater_count')::integer,1,'Two assignments with one poster count as one rater');
 SELECT public.submit_individual_request_rating(pg_temp.fixture('second'),1,2);
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'rating_count')::integer,2,'Returning a rating leaves the recipient’s own profile unchanged');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'average_score')::numeric,3::numeric,'Multiple published received scores are averaged correctly');
@@ -207,6 +213,10 @@ SELECT lives_ok($$SELECT public.submit_individual_request_rating(pg_temp.fixture
 SELECT pg_temp.login(4);
 SELECT is((public.get_request_rating_context(pg_temp.fixture('reassigned'))->>'received_score')::integer,4,'Poster receives the helper rating without giving a score first');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(4))->>'average_score')::numeric,4::numeric,'Helper-first score counts toward the poster’s average');
+SELECT pg_temp.login(5);
+SELECT public.submit_individual_request_rating(pg_temp.fixture('reassigned'),1,5);
+SELECT pg_temp.login(4);
+SELECT is((public.get_profile_rating_summary(pg_temp.uid(4))->>'rater_count')::integer,2,'Different helpers on the same request each count as a rater');
 
 -- Legacy completed rows without a payment agreement are ineligible.
 SELECT pg_temp.login(4);
@@ -226,6 +236,7 @@ VALUES (pg_temp.uid(41), pg_temp.uid(4), 'Rating test', 'totp', 'verified', now(
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.login(4);
 SELECT throws_ok($$SELECT public.submit_individual_request_rating(pg_temp.fixture('reassigned'),2,5)$$,'42501',NULL,'A session lacking the enrolled second factor cannot publish');
+SELECT throws_ok($$SELECT public.get_profile_rating_summary(pg_temp.uid(4))$$,'42501',NULL,'A session lacking the enrolled second factor cannot read a rating summary');
 RESET ROLE;
 SELECT is((SELECT count(*) FROM public.request_ratings WHERE request_id=pg_temp.fixture('reassigned') AND offer_round=2),1::bigint,'MFA rejection leaves the helper’s published score alone');
 SELECT * FROM finish();

@@ -168,7 +168,8 @@ async function rpc(user, name, args) {
     assert.equal(contact.profileId, a.id);
     assert.equal(contact.displayName, 'Messaging API Tester');
     assert.equal(contact.campusDisplayName, null);
-    assert.deepEqual(Object.keys(contact).sort(), ['campusDisplayName','displayName','major','profileId','yearOfStudy']);
+    assert.equal(contact.isSfuVerified, true);
+    assert.deepEqual(Object.keys(contact).sort(), ['campusDisplayName','displayName','isSfuVerified','major','profileId','yearOfStudy']);
     const hiddenPoster = await b.client.from('profiles').select('id').eq('id', a.id);
     assert.ifError(hiddenPoster.error);
     assert.equal(hiddenPoster.data.length, 0);
@@ -182,6 +183,7 @@ async function rpc(user, name, args) {
     await assert.rejects(a.api.loadRequestContact(a.id, requestId, c.id));
     await assert.rejects(b.api.loadRequestContact(b.id, requestId, c.id));
     await denied(anon, 'get_request_contact', { p_request_id: requestId, p_other_profile_id: a.id });
+    await denied(anon, 'get_request_contact_v2', { p_request_id: requestId, p_other_profile_id: a.id });
     await denied(anon, 'get_my_unread_message_count', {});
     pass('request contact and unread RPCs reject anonymous or unrelated targets');
     const offerId = await rpc(b, 'create_my_request_offer_for_terms', { p_request_id: requestId, p_expected_round: 1, p_expected_points: 10, p_message: null });

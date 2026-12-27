@@ -164,7 +164,8 @@ async function fixture(owner, helper, campus) {
     await assert.rejects(() => summary(other, helper), error => error.code === '42501');
     sql(`update public.profiles set is_discoverable=true where id='${other.id}';`);
     const discoverable = await summary(other, helper);
-    assert.deepEqual(Object.keys(discoverable).sort(), ['profile_id', 'rating_count', 'average_score'].sort());
+    assert.deepEqual(Object.keys(discoverable).sort(), ['profile_id', 'rating_count', 'average_score', 'rater_count'].sort());
+    assert.equal(discoverable.rater_count, 1);
     assert.equal(discoverable.rating_count, 1); assert.equal(discoverable.average_score, 5);
     pass('discoverable profile summary exposes only approved aggregate fields');
     const anon = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -183,6 +184,7 @@ async function fixture(owner, helper, campus) {
     await helper.api.submitRequestRating(helper.id, second.request, 1, 5);
     assert.equal((await summary(other, helper)).average_score, 3);
     assert.equal((await summary(other, helper)).rating_count, 2);
+    assert.equal((await summary(other, helper)).rater_count, 1);
     assert.equal((await summary(owner, owner)).average_score, 4);
     pass('each submission on the second request immediately changes its recipient’s average');
 
