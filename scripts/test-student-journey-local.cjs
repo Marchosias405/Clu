@@ -61,7 +61,7 @@ async function student(config, credentials, displayName) {
   assert.equal(profile.isDiscoverable, true);
   assert.ok(profile.onboardingCompletedAt);
   assert.equal((await api.points.readWallet(id)).available, 100);
-  return { id, displayName, api, client };
+  return { id, displayName, api };
 }
 
 async function checkTeamSettlement(poster, helper, departing) {
@@ -203,10 +203,10 @@ async function run() {
     const third = createStudentFixture();
     accounts.push(third);
     const departing = await student(config, third, 'Journey Third');
-    students.push(departing);
     await checkTeamSettlement(poster, helper, departing);
   } finally {
-    await Promise.allSettled(students.map(({ client }) => client.auth.signOut({ scope: 'local' })));
+    // Sessions are in memory only. Remove the fixture users and their data
+    // together without waiting for the Auth service to respond.
     cleanupStudentFixtures(accounts);
   }
 }
