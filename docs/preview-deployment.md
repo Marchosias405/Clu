@@ -140,7 +140,11 @@ See [private support procedures for existing accounts and conversations](preview
 
 ## Browser pilot
 
-The [public Clu landing page](https://joinclu.app/) is served by GitHub Pages. The [Expo landing page](https://clu.expo.app/) and SFU course guides live at the root of Expo Hosting. These commands publish the Expo copy.
+The [public Clu landing page](https://joinclu.app/) is served from the separate `gh-pages` branch. Check that branch before publishing. It carries its own artwork, course guides and site verification files. Do not replace it with the app repository’s generated export.
+
+Both landing exports read the public iOS progress count from Production. Student sign-in and course links still open the web pilot. When rotating the public counter key, update the published site, `web/landing/landing.js` and the public key fingerprint in `scripts/test-public-client-security.cjs` together.
+
+The [Expo landing page](https://clu.expo.app/) and SFU course guides live at the root of Expo Hosting. These commands publish the Expo copy.
 
 ```sh
 node scripts/release/landing.cjs

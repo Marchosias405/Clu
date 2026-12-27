@@ -98,8 +98,9 @@ const countLabel = document.getElementById('launch-count');
 if (countLabel) {
   const progress = document.getElementById('launch-progress');
   const status = document.getElementById('launch-status');
-  const endpoint = 'https://udbijakeasbvoycjyghe.supabase.co/rest/v1/rpc/ios_launch_count';
-  const publishableKey = 'sb_publishable_pHV4gfGmmPuLtxMmBZG51w_tDAiGUlP';
+  // Match the public joinclu.app counter, independently of the Preview sign-in links.
+  const endpoint = 'https://ncinkovzwdwkxphkohzl.supabase.co/rest/v1/rpc/ios_launch_count';
+  const publishableKey = 'sb_publishable_YZhm7A_Q44YXMNF5asnMnQ_oiroOFU5';
   let pending = false;
   let lastCount = null;
 
@@ -111,6 +112,9 @@ if (countLabel) {
     try {
       const response = await fetch(endpoint, {
         headers: { apikey: publishableKey },
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
         signal: controller.signal,
         cache: 'no-store',
       });

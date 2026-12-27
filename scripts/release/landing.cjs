@@ -9,6 +9,9 @@ const courses = require('../../web/landing/courses.json');
 const githubPages = process.argv.includes('--github-pages');
 const origin = githubPages ? 'https://joinclu.app' : 'https://clu.expo.app';
 const pilot = 'https://clu--pilot.expo.app';
+const countUrl = 'https://ncinkovzwdwkxphkohzl.supabase.co/rest/v1/rpc/ios_launch_count';
+const publicPagePolicy = `default-src 'none'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src ${countUrl}; form-action ${pilot}`;
+const privacyMeta = `<meta http-equiv="Content-Security-Policy" content="${publicPagePolicy}"><meta name="referrer" content="no-referrer">`;
 const directory = pilot + '/courses/review-directory';
 const source = path.resolve(__dirname, '../../web/landing');
 const output = path.resolve(__dirname, '../../.expo', githubPages ? 'clu-pages' : 'clu-landing');
@@ -55,7 +58,9 @@ function page({ route, title, description, body }) {
   const file = home ? 'index.html' : route.slice(1) + (githubPages ? '/index.html' : '.html');
   const html = `<!doctype html>
 <html lang="en-CA"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+${privacyMeta}
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(title)}</title><meta name="description" content="${escape(description)}">
 <link rel="canonical" href="${canonical}"><link rel="icon" type="image/png" href="/assets/clu.png">
 <meta name="theme-color" content="#faf8f1">
@@ -95,6 +100,7 @@ fs.writeFileSync(path.join(assetsRoot, 'sitemap.xml'), '<?xml version="1.0" enco
 fs.writeFileSync(path.join(assetsRoot, 'robots.txt'), 'User-agent: *\nAllow: /\nSitemap: ' + origin + '/sitemap.xml\n');
 const missingFile = githubPages ? '404.html' : '+not-found.html';
 fs.writeFileSync(path.join(pagesRoot, missingFile), `<!doctype html><html lang="en-CA"><head><meta charset="utf-8">
+${privacyMeta}
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Page missing | Clu</title><link rel="stylesheet" href="/landing.css"></head>
 <body><main class="guide frame"><h1>Page missing.</h1><p>This link may be out of date.</p><a class="button primary" href="/">Back to Clu</a></main></body></html>`);
 if (githubPages) {
@@ -104,7 +110,12 @@ if (githubPages) {
   const manifest = {
     version: 1, apiRoutes: [], htmlRoutes: routes,
     notFoundRoutes: [{file: missingFile, page: '/+not-found', namedRegex: '^/.*$', routeKeys: {}}],
-    redirects: [], rewrites: [], headers: {'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'},
+    redirects: [], rewrites: [], headers: {
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': publicPagePolicy + "; frame-ancestors 'none'",
+      'X-Frame-Options': 'DENY',
+    },
   };
   fs.mkdirSync(path.join(pagesRoot, '_expo'), { recursive: true });
   fs.writeFileSync(path.join(pagesRoot, '_expo/routes.json'), JSON.stringify(manifest));

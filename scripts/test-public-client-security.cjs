@@ -15,6 +15,41 @@ test('web routes refuse framing and keep callback URLs out of referrers', () => 
   assert.match(headers['Content-Security-Policy'], /(?:^|;)\s*frame-ancestors 'none'\s*(?:;|$)/);
 });
 
+test('both public landing exports use the Production count and keep student links on the pilot', t => {
+  const path = require('node:path');
+  const { createHash } = require('node:crypto');
+  const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clu-landing-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  for (const entry of ['app.json', 'scripts/release/landing.cjs', 'web/landing', 'src/assets/images/tab-raccoons']) {
+    fs.cpSync(entry, path.join(temp, entry), { recursive: true });
+  }
+  const endpoint = 'https://ncinkovzwdwkxphkohzl.supabase.co/rest/v1/rpc/ios_launch_count';
+  for (const pages of [true, false]) {
+    const args = pages ? ['--github-pages'] : [];
+    execFileSync(process.execPath, ['scripts/release/landing.cjs', ...args], { cwd: temp });
+    const output = path.join(temp, '.expo', pages ? 'clu-pages' : 'clu-landing');
+    const read = file => fs.readFileSync(path.join(output, file), 'utf8');
+    const html = read(pages ? 'index.html' : 'server/index.html');
+    const js = read(pages ? 'landing.js' : 'client/landing.js');
+    assert.equal(html.match(/connect-src ([^;"]+)/)?.[1], endpoint);
+    assert.ok(html.includes('form-action https://clu--pilot.expo.app'));
+    assert.ok(html.includes('href="https://clu--pilot.expo.app/sign-up"'));
+    assert.ok(js.includes(`const endpoint = '${endpoint}'`));
+    // Pin the public joinclu.app key alongside its project. Rotate them together.
+    const key = js.match(/sb_publishable_[\w-]+/)?.[0];
+    assert.ok(key);
+    assert.equal(createHash('sha256').update(key).digest('hex'),
+      '115748823832954e48a0977ab39c14defbdcdb5da4cb6bca79dd062185b7b282');
+    assert.match(js, /credentials: 'omit'/);
+    assert.match(js, /redirect: 'error'/);
+    assert.match(js, /referrerPolicy: 'no-referrer'/);
+    if (!pages) {
+      const { headers } = JSON.parse(read('server/_expo/routes.json'));
+      assert.ok(headers['Content-Security-Policy'].includes("frame-ancestors 'none'"));
+    }
+  }
+});
+
 test('CI fixes action revisions and does not retain checkout credentials', () => {
   const workflow = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
   const steps = workflow.split(/^\s*- name:/m);
