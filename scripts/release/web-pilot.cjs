@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { target } = require('./preview.cjs');
+const { target, assertPilotPermissions } = require('./preview.cjs');
 
 const output = '.expo/clu-web-pilot';
 target(process.env);
@@ -24,6 +24,7 @@ assert.match(routes.headers?.['Content-Security-Policy'] ?? '', /(?:^|;)\s*frame
 assert.equal(routes.headers['X-Frame-Options'], 'DENY');
 assert.equal(routes.headers['Referrer-Policy'], 'no-referrer');
 assert.equal(routes.headers['X-Content-Type-Options'], 'nosniff');
+assertPilotPermissions(routes.headers['Permissions-Policy'], 'exported pilot manifest');
 for (const section of ['requests', 'students', 'messages']) {
   assert.ok(routes.htmlRoutes.some(route => route.page === '/' + section + '/[id]'), 'Missing shared route for ' + section);
 }

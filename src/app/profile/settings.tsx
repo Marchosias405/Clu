@@ -158,16 +158,7 @@ function ProfileForm() {
     setSuccessMessage(null);
 
     try {
-      const permission =
-        await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-      if (!permission.granted) {
-        setErrorMessage(
-          "Allow photo access to choose a profile picture."
-        );
-        return;
-      }
-
+      // Open the system picker without requesting broad library access.
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         allowsEditing: true,

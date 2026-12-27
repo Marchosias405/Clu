@@ -5,6 +5,7 @@ const path = require('node:path');
 
 const project = 'udbijakeasbvoycjyghe';
 const origin = 'https://' + project + '.supabase.co';
+const pilot = 'https://clu--pilot.expo.app';
 const expoProject = 'a5524197-aec7-42b0-a8ea-37d5fe714c68';
 const workers = ['account-deletion', 'android-push', 'email-verified', 'sfu-verification', 'mfa-recovery'];
 
@@ -74,10 +75,33 @@ function prepare(root, directory) {
   }
 }
 
+function assertPilotPermissions(policy, source) {
+  // Compare the entire policy so a second, conflicting directive cannot pass.
+  const directives = (policy ?? '').split(',').map(value => value.trim()).sort();
+  assert.deepEqual(directives, ['camera=()', 'geolocation=()', 'microphone=()', 'payment=()', 'usb=()'],
+    'Missing or unexpected Permissions-Policy in ' + source);
+}
+
+async function checkServedPilotPermissions(send = fetch) {
+  for (const route of ['/sign-in', '/sign-up', '/auth/callback', '/auth/social-callback', '/auth/reset-password']) {
+    const response = await send(pilot + route, {
+      method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store',
+      headers: { Accept: 'text/html' }, signal: AbortSignal.timeout(20000),
+    });
+    try {
+      assert.equal(response.status, 200, 'Expected HTTP 200 for pilot ' + route);
+      assert.match(response.headers.get('content-type') ?? '', /^text\/html(?:\s*;|$)/i,
+        'Expected an HTML document for pilot ' + route);
+      assertPilotPermissions(response.headers.get('permissions-policy'), 'pilot response for ' + route);
+    } finally {
+      await response.body?.cancel();
+    }
+  }
+}
+
 // An Android check or a healthy scheduled worker won't catch a blocked browser.
 // OPTIONS exercises the real pilot origin without sending any student's receipt.
 async function checkDeletionPreflight(send = fetch) {
-  const pilot = 'https://clu--pilot.expo.app';
   const response = await send(origin + '/functions/v1/account-deletion', {
     method: 'OPTIONS', redirect: 'error', signal: AbortSignal.timeout(20000),
     headers: { Origin: pilot, 'Access-Control-Request-Method': 'POST',
@@ -101,6 +125,9 @@ async function main() {
     prepare(process.cwd(), args[0]);
   } else if (command === 'verify-build') {
     if (process.env.EAS_BUILD_PROFILE === 'preview') target(process.env);
+  } else if (command === 'verify-pilot') {
+    await checkServedPilotPermissions();
+    console.log('Verified Permissions-Policy on the published pilot authentication pages.');
   } else if (command === 'target' || command === 'smoke') {
     target(process.env);
     const response = await fetch(origin + '/auth/v1/settings', {
@@ -116,5 +143,6 @@ async function main() {
   } else throw Error('Unknown Preview release command');
 }
 
-module.exports = { project, expoProject, eligible, target, prepare, deferred, checkDeletionPreflight };
+module.exports = { project, expoProject, eligible, target, prepare, deferred, checkDeletionPreflight,
+  assertPilotPermissions, checkServedPilotPermissions };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
