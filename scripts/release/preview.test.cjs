@@ -7,13 +7,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight,
-  assertPilotPermissions, checkServedPilotPermissions } = require('./preview.cjs');
+  assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient } = require('./preview.cjs');
 const { checkVersions, submitOrResume, waitForApk } = require('./preview-apk.cjs');
 const { checkTeamClient, checkTeamSource } = require('./request-team-client.cjs');
 
-test('Preview requires team settlement on the actual source and the exported web client', () => {
-  checkTeamSource();
-  const entry = `
+const teamFixture = `
     function map(r) { return [r.team_revision, r.selected_helper_count]; }
     function save(r, a) {
       return db.rpc('change_request_team', {
@@ -25,6 +23,10 @@ test('Preview requires team settlement on the actual source and the exported web
     function select(a) { (0,m.changeRequestTeam)(u,r,a,id); }
     function panel(t) { return [() => t('complete'), () => t('leave', offer)]; }
   `;
+
+test('Preview requires team settlement on the actual source and the exported web client', () => {
+  checkTeamSource();
+  const entry = teamFixture;
   const verify = source => checkTeamClient({ 'entry-minified.js': source });
   verify(entry);
   for (const token of ['change_request_team', 'p_expected_revision', 'team_revision', 'selected_helper_count',
@@ -35,6 +37,39 @@ test('Preview requires team settlement on the actual source and the exported web
   assert.throws(() => verify(entry.replace("t('leave'", "other('leave'")), /team support/);
   assert.throws(() => verify("db.rpc('complete_my_request');"), /team support/);
   assert.throws(() => verify(entry + '{'), /Cannot verify/);
+});
+
+test('the live fallback serves the same Preview team client on sign-in and all request routes', async () => {
+  const host = 'https://clu--pilot.expo.app';
+  const path = '/_expo/static/js/web/entry-' + 'a'.repeat(32) + '.js';
+  const tag = '<script src="' + path + '" defer></script>';
+  const bundle = 'const backend=' + JSON.stringify(env.EXPO_PUBLIC_SUPABASE_URL) + ';' + teamFixture;
+  const seen = [];
+  const serve = (overrides = {}) => async (url, options) => {
+    assert.equal(new URL(url).origin, host);
+    assert.equal(options.method, 'GET');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.cache, 'no-store');
+    const route = new URL(url).pathname;
+    seen.push(route);
+    const script = route === path;
+    const { body, status, type } = overrides[route] ?? {};
+    return new Response(body ?? (script ? bundle : tag), {
+      status: status ?? 200, headers: { 'Content-Type': type ?? (script ? 'application/javascript' : 'text/html') },
+    });
+  };
+  assert.equal(await checkServedTeamClient(serve()), path);
+  assert.deepEqual(seen, ['/sign-in', '/requests', '/requests/offers', '/requests/00000000-0000-4000-8000-000000000001', path]);
+  for (const [override, error] of [
+    [{ '/sign-in': { status: 503 } }, /Unavailable/],
+    [{ '/requests': { body: tag.replace(path, 'https://outside.invalid' + path) } }, /Expo entry/],
+    [{ '/requests/offers': { body: tag.replace('aaaa', 'bbbb') } }, /different builds/],
+    [{ [path]: { status: 404 } }, /Unavailable/],
+    [{ [path]: { type: 'text/html' } }, /content/],
+    [{ [path]: { body: teamFixture } }, /backend/],
+    [{ [path]: { body: bundle.replace("'leave'", "'quit'") } }, /team support/],
+  ]) await assert.rejects(checkServedTeamClient(serve(override)), error);
 });
 
 test('the EAS Preview hook refuses a source tree missing team support', t => {
@@ -423,7 +458,16 @@ test('Preview requires successful smoke and APK verification before sharing the 
     'TESTED_SHA="$APK_SHA" node scripts/release/preview-apk.cjs verify "$RUNNER_TEMP/apk-receipt/build.json"',
     "printf 'Preview deployed at `%s`. [Install the Android APK](%s) built from `%s`.\\n' \"$TESTED_SHA\" \"$APK_PAGE\" \"$APK_SHA\" >> \"$GITHUB_STEP_SUMMARY\"",
   ]);
-  assert.match(workflow, /if: failure\(\) && steps\.publish\.outcome == 'failure'/);
+  const live = 'run: node scripts/release/preview.cjs verify-team-pilot';
+  const before = workflow.indexOf('Submit or resume');
+  const wait = workflow.indexOf('Wait for the recorded');
+  const apply = workflow.indexOf('preview-migrations.cjs apply');
+  assert.ok(workflow.slice(0, before).includes(live));
+  assert.ok(workflow.slice(wait, apply).includes(live));
+  assert.ok(workflow.slice(apply, workflow.indexOf('Verify Preview and publish')).includes(live));
+  assert.match(workflow, /if: failure\(\) && \(steps\.backend\.outcome == 'failure' \|\| steps\.backend\.outcome == 'success'\)/);
+  assert.match(workflow.slice(workflow.indexOf('id: publish')),
+    /if node scripts\/release\/preview\.cjs verify-team-pilot; then/);
 });
 
 test('terminal receipts can be replaced and mismatched builds fail closed', async () => {
@@ -489,6 +533,7 @@ test('Android and web promotion both check the hosted Preview gates', async () =
   };
   await requireReadiness(env, send(), () => now);
   for (const bad of ['worker', 'is_my_sfu_verified', 'confirm_my_sfu_email', 'process_backup_email',
+    'get_request_contact_v3', 'get_request_offer_page_v6', 'submit_my_request_offer_with_notice', 'change_request_team',
     'exposed', 'old-worker', 'missing-worker', 'no-mail']) {
     await assert.rejects(requireReadiness(env, send(bad), () => now), /worker|RPC/);
   }

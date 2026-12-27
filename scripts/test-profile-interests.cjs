@@ -51,7 +51,7 @@ function harness(file, options = {}) {
     replaceProfileSocialLinks: async (id, value) => { calls.push(['social', id, value]); },
   };
   const mocks = {
-    '../lib/serverClock': { serverNow: Date.now },
+    '../lib/serverClock': { serverNow: Date.now, subscribeServerClock: () => () => {} },
     '@/lib/socialSignIn': { isSocialSignup: () => false },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/motion': require('./motion-test-mock.cjs'),

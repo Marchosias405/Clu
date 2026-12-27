@@ -7,6 +7,12 @@ let sample: Sample | undefined;
 let pending: Promise<void> | undefined;
 let retryAfter = 0;
 let displayEstimate: { epoch: number; tick: number } | undefined;
+const clockListeners = new Set<() => void>();
+
+export function subscribeServerClock(listener: () => void) {
+  clockListeners.add(listener);
+  return () => { clockListeners.delete(listener); };
+}
 
 // Keep calendars and countdowns renderable while offline. A provisional clock
 // is never used to project token expiry or to satisfy syncServerClock().
@@ -20,6 +26,7 @@ function recordTime(epoch: number) {
   if (!Number.isSafeInteger(epoch) || epoch <= 0 || !Number.isFinite(new Date(epoch).getTime())) return false;
   sample = { epoch, tick: performance.now(), wall: Date.now() };
   retryAfter = 0;
+  clockListeners.forEach(listener => listener());
   return true;
 }
 

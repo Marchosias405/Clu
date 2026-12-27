@@ -1,4 +1,4 @@
-import { serverNow } from '../lib/serverClock';
+import { serverNow, subscribeServerClock } from '../lib/serverClock';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -50,19 +50,20 @@ export function useProfileVisibility(profile: Profile | null) {
   const until = saved?.hideAvailableAt ? Date.parse(saved.hideAvailableAt) : 0;
   const locked = persisted && until > now;
   useEffect(() => {
-    if (!locked) return;
-    // A clock refresh can move server time back while the original timer is running.
+    if (!persisted || !until) return;
+    // Calibration can move a provisional deadline closer or further away.
+    let timer: ReturnType<typeof setTimeout> | undefined;
     function checkDeadline() {
+      clearTimeout(timer);
       const current = serverNow();
-      if (current < until) {
-        timer = setTimeout(checkDeadline, Math.ceil(until - current));
-        return;
-      }
       setNow(current);
+      // A badly skewed device can exceed the platform's signed 32-bit timer limit.
+      timer = current < until ? setTimeout(checkDeadline, Math.min(2_147_483_647, Math.ceil(until - current))) : undefined;
     }
-    let timer = setTimeout(checkDeadline, Math.max(0, Math.ceil(until - serverNow())));
-    return () => clearTimeout(timer);
-  }, [locked, until]);
+    const unsubscribe = subscribeServerClock(checkDeadline);
+    checkDeadline();
+    return () => { unsubscribe(); clearTimeout(timer); };
+  }, [persisted, until]);
 
   const visible = locked ? true : draft?.visible ?? persisted;
   const hideTime = locked && new Date(Math.ceil(until / 60000) * 60000).toLocaleString(undefined, {

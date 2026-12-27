@@ -77,12 +77,12 @@ export function readRequestDraft(key: string, baseline: string): Promise<Request
         ['', 'Burnaby', 'Surrey', 'Vancouver'].includes(v.campus) &&
         (!v.deadlineAt || Number.isFinite(Date.parse(v.deadlineAt)))) {
       if (legacy) {
-        // The native picker stored a device-local day as an ISO timestamp.
-        // Keep untouched server instants and later builds' Vancouver end-of-day values.
+        // Legacy picker instants lack a source timezone. Use their Vancouver day
+        // regardless of where the draft is reopened. Preserve unchanged server deadlines.
         const instant = Date.parse(v.deadlineAt);
-        if (v.deadlineAt && instant !== Date.parse(original.deadlineAt) &&
-            instant !== campusEndOfDay(campusPickerDay(instant)).getTime()) {
-          v.deadlineAt = campusEndOfDay(new Date(instant)).toISOString();
+        if (v.deadlineAt && instant !== Date.parse(original.deadlineAt)) {
+          const deadline = campusEndOfDay(campusPickerDay(instant));
+          if (instant !== deadline.getTime()) v.deadlineAt = deadline.toISOString();
         }
         // Persist once in the same queue. A failed rewrite must not hide a readable draft.
         await AsyncStorage.setItem(key, JSON.stringify({ baseline, values: v })).catch(() => undefined);

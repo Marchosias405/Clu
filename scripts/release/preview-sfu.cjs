@@ -36,6 +36,16 @@ async function checkHosted(env, send = fetch, { afterDeployment = false } = {}) 
       p_user_id: null, p_session_id: null, p_aal: null, p_email: null,
       p_backup_email: null, p_action: 'backup-status', p_digest: null, p_revision: null,
     }]);
+    // Do not promote a partial rollout that still exposes the old badge readers.
+    rpcs.push(['get_request_contact_v3', { p_request_id: null, p_other_profile_id: null }],
+      ['get_request_offer_page_v6', { p_request_id: null, p_limit: 1, p_offset: 0 }],
+      ['submit_my_request_offer_with_notice', {
+        p_action: null, p_target_id: null, p_expected_round: null, p_expected_points: null, p_message: null,
+      }],
+      ['change_request_team', {
+        p_request_id: null, p_action: null, p_expected_round: null, p_expected_points: null,
+        p_expected_revision: null, p_offer_id: null, p_replace_id: null,
+      }]);
   }
   // Missing RPCs give PGRST202. Every entry point must reject anonymous callers.
   for (const [rpc, body] of rpcs) {

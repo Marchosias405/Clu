@@ -50,7 +50,7 @@ async function call(userId: string, requestId: string, otherProfileId: string, m
   if (!response || response.error) {
     const code = response?.error && typeof response.error === 'object' && 'code' in response.error
       ? response.error.code : null;
-    if (method === 'get_request_contact_v2' && code === 'PGRST202') {
+    if (method === 'get_request_contact_v3' && code === 'PGRST202') {
       throw new MessagingError(code, UNAVAILABLE);
     }
     if (code === '42501' || code === '22023') {
@@ -63,16 +63,17 @@ async function call(userId: string, requestId: string, otherProfileId: string, m
 
 export async function loadRequestContact(userId: string, requestId: string, otherProfileId: string): Promise<RequestContact> {
   try {
-    return await readContact(userId, requestId, otherProfileId, 'get_request_contact_v2');
+    return await readContact(userId, requestId, otherProfileId, 'get_request_contact_v3');
   } catch (error) {
-    // Older servers have no badge RPC. Never retry denied or invalid contacts.
+    // v2 can predate the per-offer disclosure. Fall back to a badge-free
+    // contact on a missing RPC only, never on denied or invalid contacts.
     if (!(error instanceof MessagingError) || error.code !== 'PGRST202') throw error;
     return readContact(userId, requestId, otherProfileId, 'get_request_contact');
   }
 }
 
 async function readContact(userId: string, requestId: string, otherProfileId: string,
-  method: 'get_request_contact' | 'get_request_contact_v2'): Promise<RequestContact> {
+  method: 'get_request_contact' | 'get_request_contact_v3'): Promise<RequestContact> {
   const data = await call(userId, requestId, otherProfileId, method);
   try {
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error();
@@ -83,7 +84,7 @@ async function readContact(userId: string, requestId: string, otherProfileId: st
       || (row.year_of_study !== null && (typeof row.year_of_study !== 'number'
         || !Number.isInteger(row.year_of_study) || row.year_of_study < 1 || row.year_of_study > 8))) throw new Error();
     return { profileId: id(row.profile_id), displayName: row.display_name, major: row.major as string | null,
-      ...(method === 'get_request_contact_v2' && typeof row.is_sfu_verified === 'boolean'
+      ...(method === 'get_request_contact_v3' && typeof row.is_sfu_verified === 'boolean'
         ? { isSfuVerified: row.is_sfu_verified } : {}),
       yearOfStudy: row.year_of_study as number | null, campusDisplayName: row.campus_display_name as string | null };
   } catch {

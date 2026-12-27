@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { project } = require('./preview.cjs');
+const { project, prepare, badgeFile, noticeFile } = require('./preview.cjs');
 const { parsePlan, snapshotPlan, guardMigrations, hasOwnerApproval } = require('./preview-migrations.cjs');
 
 const current = '20261123112233_current.sql';
@@ -36,6 +36,38 @@ function setup(t) {
   const guard = (mode, approved, run = cli) => guardMigrations(mode, root, digest => digest === approved, run, () => {});
   return { root, db, migration, calls, result, cli, guard };
 }
+
+test('badge readers stay private through an interrupted rollout and approval covers the staged grants', t => {
+  const { root, migration, result, guard, cli } = setup(t);
+  const dir = path.join(root, 'prepared');
+  prepare(process.cwd(), dir);
+  const raw = path.join(process.cwd(), 'supabase/migrations', badgeFile);
+  const pair = [badgeFile, noticeFile];
+  for (const file of pair) fs.copyFileSync(path.join(dir, 'supabase/migrations', file), migration(file));
+  const plan = snapshotPlan(project, root, pair);
+  assert.match(fs.readFileSync(raw, 'utf8'), /grant execute on function messaging_private\.request_contact_v2/);
+  assert.doesNotMatch(plan.files[0].sql.toString(), /grant execute/i);
+  assert.match(plan.files[0].sql.toString(), /revoke all on function messaging_private\.request_contact_v2/);
+  assert.match(plan.files[1].sql.toString(), /grant execute on function messaging_private\.request_contact_v2/);
+  for (const names of [[badgeFile], [noticeFile, badgeFile]]) {
+    result.stderr = list(...names);
+    assert.throws(() => guard('apply', plan.digest), /badge readers/);
+  }
+  result.stderr = list(...pair);
+  let pushed = false;
+  guard('apply', plan.digest, args => {
+    if (!args.includes('--yes')) return cli(args);
+    for (const item of plan.files) {
+      assert.deepEqual(fs.readFileSync(path.join(args.at(-1), 'supabase/migrations', item.name)), item.sql);
+    }
+    pushed = true;
+  });
+  assert.ok(pushed);
+  fs.copyFileSync(raw, migration(badgeFile));
+  assert.throws(() => guard('apply', plan.digest), /badge readers/);
+  result.stderr = list(noticeFile);
+  guard('check', snapshotPlan(project, root, [noticeFile]).digest);
+});
 
 test('backup email setup and the shared mail limits must roll out in order together', t => {
   const { root, migration, calls, result, guard } = setup(t);

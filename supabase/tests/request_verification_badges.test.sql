@@ -25,8 +25,12 @@ create function pg_temp.post() returns uuid language sql as $$
     'deadline_at',clock_timestamp()+interval '1 day','points',10,'item_size','small',
     'details','{"pickup_location":"Cafe","dropoff_location":"Library"}'::jsonb));
 $$;
-select ok(not has_function_privilege('anon', p.oid, 'execute'), 'No anonymous access to '||p.proname)
-  from pg_proc p where p.proname in ('request_contact_v2','get_request_contact_v2','offer_page_v5','get_request_offer_page_v5',
+select ok(has_function_privilege('authenticated', p.oid, 'execute')
+    and not has_function_privilege('anon', p.oid, 'execute')
+    and not has_function_privilege('service_role', p.oid, 'execute'),
+    'Only authenticated clients can call '||p.proname)
+  from pg_proc p where p.proname in ('request_contact_v2','get_request_contact_v2','get_request_contact_v3',
+    'offer_page_v5','get_request_offer_page_v5','get_request_offer_page_v6',
     'submit_offer_with_notice','submit_my_request_offer_with_notice');
 select ok(not has_table_privilege('authenticated','request_private.offer_badge_notices','select,insert,update,delete'),
   'Students cannot read or grant a disclosure on their own');
@@ -44,6 +48,9 @@ select is_empty($$select id from public.profiles where id=pg_temp.uid(1)$$,'The 
 select is(public.get_request_contact_v2(pg_temp.job(1),pg_temp.uid(1)),
   public.get_request_contact(pg_temp.job(1),pg_temp.uid(1)) || '{"is_sfu_verified":true}'::jsonb,
   'The only extra field is the verified poster badge');
+select is(public.get_request_contact_v3(pg_temp.job(1),pg_temp.uid(1)),
+  public.get_request_contact_v2(pg_temp.job(1),pg_temp.uid(1)),
+  'The notice-aware contact endpoint keeps the poster badge');
 select public.submit_my_request_offer_with_notice('create',pg_temp.job(1),1,10);
 select pg_temp.login(2);
 select public.submit_my_request_offer_with_notice('create',pg_temp.job(1),1,10);
@@ -86,6 +93,13 @@ select is(public.get_request_contact_v2(pg_temp.job(1),pg_temp.uid(4))->'is_sfu_
   'null'::jsonb,'The request contact cannot reveal a legacy helper badge either');
 select is(public.get_request_contact_v2(pg_temp.job(1),pg_temp.uid(2))->'is_sfu_verified',
   'true'::jsonb,'A helper who submitted with notice can show their badge on the same request');
+select is(public.get_request_contact_v3(pg_temp.job(1),pg_temp.uid(4))->'is_sfu_verified',
+  'null'::jsonb,'The new contact reader withholds the badge for a legacy submission');
+select is(public.get_request_contact_v3(pg_temp.job(1),pg_temp.uid(2))->'is_sfu_verified',
+  'true'::jsonb,'The new contact reader shows a disclosed helper badge');
+select is((select jsonb_agg(to_jsonb(o)) from public.get_request_offer_page_v6(pg_temp.job(1)) o),
+  (select jsonb_agg(to_jsonb(o)) from public.get_request_offer_page_v5(pg_temp.job(1)) o),
+  'The new endpoint matches the corrected list with both disclosed and legacy offers');
 select throws_ok($$select public.submit_my_request_offer_with_notice('reoffer',pg_temp.action('old'),1,10)$$,
   '42501',null,'A poster cannot opt a helper in');
 select pg_temp.login(4);
@@ -132,8 +146,12 @@ select throws_ok($$select public.submit_my_request_offer_with_notice('create',pg
   '42501',null,'A disclosure cannot bypass a student block to make a new offer');
 select throws_ok($$select public.get_request_contact_v2(pg_temp.job(1),pg_temp.uid(1))$$,
   '42501',null,'A blocked contact cannot be read to infer a badge');
+select throws_ok($$select public.get_request_contact_v3(pg_temp.job(1),pg_temp.uid(1))$$,
+  '42501',null,'The new contact endpoint also denies a blocked contact');
 select pg_temp.login(1);
 select is_empty($$select helper_is_sfu_verified from public.get_request_offer_page_v5(pg_temp.job(1))
   where offering_user_id=pg_temp.uid(3)$$,'A blocked offer does not leak a badge');
+select is_empty($$select helper_is_sfu_verified from public.get_request_offer_page_v6(pg_temp.job(1))
+  where offering_user_id=pg_temp.uid(3)$$,'The new endpoint excludes blocked offers');
 select * from finish();
 rollback;

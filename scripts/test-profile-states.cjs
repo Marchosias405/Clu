@@ -76,35 +76,69 @@ function mount(script, mocks, draw, timers = {}) {
     while (effects.length) effects.shift()();
     return tree;
   }
+  render.unmount = () => slots.forEach(slot => slot?.cleanup?.());
   return render;
 }
-test('profile hiding waits out a backwards clock correction and unlocks without refocusing', async () => {
+async function visibilityTimer(remaining) {
   const deadline = Date.parse('2026-12-27T20:00:00Z');
-  let now = deadline - 1000, focus;
+  let now = deadline - remaining, focus;
+  const listeners = new Set();
   const pending = new Map();
   const render = mount(compile('hooks/useProfileVisibility.ts'), {
-    '../lib/serverClock': { serverNow: () => now },
+    '../lib/serverClock': {
+      serverNow: () => now,
+      subscribeServerClock(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    },
     'expo-router': { useFocusEffect: fn => { focus = fn; } },
     'react-native': { AppState: { addEventListener: () => ({ remove() {} }) } },
     '@/lib/profiles': { getOwnProfileVisibility: async () => ({
       revision: 'saved', isDiscoverable: true, hideAvailableAt: new Date(deadline).toISOString(),
     }) },
   }, api => api.useProfileVisibility(bo), {
-    setTimeout(fn, delay) { pending.set(fn, delay); return fn; },
-    clearTimeout(fn) { pending.delete(fn); },
+    setTimeout(fn, delay) { const handle = { fn }; pending.set(handle, delay); return handle; },
+    clearTimeout(handle) { pending.delete(handle); },
   });
   function fire(delay, time) {
     assert.deepEqual([...pending.values()], [delay]);
-    const [fn] = pending.keys();
-    pending.delete(fn);
+    const [handle] = pending.keys();
+    pending.delete(handle);
     now = time;
-    fn();
+    handle.fn();
+    return render();
+  }
+  function calibrate(time) {
+    now = time;
+    listeners.forEach(listener => listener());
     return render();
   }
   render();
   const blur = focus();
   await tick();
   assert.equal(render().disabled, true);
+  function cleanup() {
+    blur();
+    render.unmount();
+    assert.equal(listeners.size, 0);
+    assert.equal(pending.size, 0);
+  }
+  return { fire, calibrate, deadline, pending, render, cleanup };
+}
+
+test('a server sample corrects a slow device and re-arms the profile deadline while focused', async () => {
+  const minute = 60_000;
+  const { fire, calibrate, deadline, pending, cleanup } = await visibilityTimer(70 * minute);
+  assert.deepEqual([...pending.values()], [70 * minute]);
+  assert.equal(calibrate(deadline - 10 * minute).disabled, true);
+  assert.equal(fire(10 * minute, deadline).disabled, false);
+  assert.equal(calibrate(deadline - 1000).disabled, true);
+  assert.equal(calibrate(deadline + 1000).disabled, false);
+  assert.equal(pending.size, 0);
+  assert.equal(calibrate(deadline - 1000).disabled, true);
+  cleanup();
+});
+
+test('profile hiding waits out a backwards clock correction and unlocks without refocusing', async () => {
+  const { fire, deadline, pending, render, cleanup } = await visibilityTimer(1000);
   assert.equal(fire(1000, deadline - 1500.25).disabled, true);
   assert.equal(fire(1501, deadline - 0.25).disabled, true);
   const unlocked = fire(1, deadline);
@@ -112,7 +146,14 @@ test('profile hiding waits out a backwards clock correction and unlocks without 
   assert.equal(pending.size, 0);
   unlocked.change(false);
   assert.equal(render().update, false);
-  blur();
+  cleanup();
+});
+
+test('a slow device more than a month behind does not overflow the profile timer', async () => {
+  const { calibrate, deadline, pending, cleanup } = await visibilityTimer(40 * 86_400_000);
+  assert.deepEqual([...pending.values()], [2_147_483_647]);
+  assert.equal(calibrate(deadline).disabled, false);
+  cleanup();
 });
 
 function account(id = 'a', restoring = false) {

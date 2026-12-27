@@ -69,7 +69,7 @@ function client(data = row()) {
     assert.deepEqual(plain(await api.loadRequestContact(A.toUpperCase(), R.toUpperCase(), B.toUpperCase())), {
       profileId: B, displayName: 'Student', major: 'Computing Science', yearOfStudy: 2, campusDisplayName: 'Burnaby', isSfuVerified: true,
     });
-    assert.deepEqual(state.calls, [['get_request_contact_v2', { p_request_id: R, p_other_profile_id: B }], ['Authorization', 'Bearer original-token']]);
+    assert.deepEqual(state.calls, [['get_request_contact_v3', { p_request_id: R, p_other_profile_id: B }], ['Authorization', 'Bearer original-token']]);
     assert.equal(state.sessionCalls, 2);
   });
   await test('only explicit server booleans count as verification status', async () => {
@@ -80,14 +80,14 @@ function client(data = row()) {
       assert.equal(state.calls.length, 2);
     }
   });
-  await test('only a missing v2 RPC allows a session-checked legacy read without a badge', async () => {
+  await test('a missing v3 skips pre-notice v2 and rechecks the session before a badge-free legacy read', async () => {
     const { api, state } = client();
-    state.onExecute = () => state.calls.length === 2
+    state.onExecute = () => state.calls.at(-2)[0] === 'get_request_contact_v3'
       ? { error: { code: 'PGRST202' } } : { data: row({ is_sfu_verified: true }), error: null };
     const result = await api.loadRequestContact(A, R, B);
     assert.equal(result.displayName, 'Student');
     assert.equal(result.isSfuVerified, undefined);
-    assert.deepEqual(state.calls.map(call => call[0]), ['get_request_contact_v2', 'Authorization', 'get_request_contact', 'Authorization']);
+    assert.deepEqual(state.calls.map(call => call[0]), ['get_request_contact_v3', 'Authorization', 'get_request_contact', 'Authorization']);
     assert.equal(state.sessionCalls, 4);
     state.calls = [];
     state.onExecute = () => {

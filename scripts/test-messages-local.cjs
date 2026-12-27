@@ -184,6 +184,8 @@ async function rpc(user, name, args) {
     await assert.rejects(b.api.loadRequestContact(b.id, requestId, c.id));
     await denied(anon, 'get_request_contact', { p_request_id: requestId, p_other_profile_id: a.id });
     await denied(anon, 'get_request_contact_v2', { p_request_id: requestId, p_other_profile_id: a.id });
+    await denied(anon, 'get_request_contact_v3', { p_request_id: requestId, p_other_profile_id: a.id });
+    await denied(anon, 'get_request_offer_page_v6', { p_request_id: requestId });
     await denied(anon, 'get_my_unread_message_count', {});
     pass('request contact and unread RPCs reject anonymous or unrelated targets');
     const offerId = await rpc(b, 'create_my_request_offer_for_terms', { p_request_id: requestId, p_expected_round: 1, p_expected_points: 10, p_message: null });

@@ -309,18 +309,28 @@ async function syntheticSignIn(client) {
         return new Response(null, { headers: { Date: new Date(epoch + tick).toUTCString() } });
       },
     });
+    const samples = [];
+    const unsubscribe = clock.subscribeServerClock(() => samples.push(clock.serverNow()));
     await assert.rejects(clock.syncServerClock(), /check server time/);
     await Promise.all([clock.syncServerClock(), clock.syncServerClock()]);
     assert.equal(requests, 2);
+    assert.deepEqual(samples, [epoch]);
     tick += 16 * 60_000;
     await clock.syncServerClock();
     tick += 1000;
     await clock.syncServerClock();
     assert.equal(requests, 3);
     assert.equal(clock.serverNow(), epoch + tick);
+    assert.deepEqual(samples, [epoch]);
+    const laterSamples = [];
+    const stopLater = clock.subscribeServerClock(() => laterSamples.push(clock.serverNow()));
+    unsubscribe();
     tick += 30_000;
     await clock.syncServerClock();
     assert.equal(requests, 4);
+    assert.deepEqual(samples, [epoch]);
+    assert.deepEqual(laterSamples, [epoch + tick]);
+    stopLater();
   });
 
   await test('the phone clock cannot postpone a real server expiry', async () => {

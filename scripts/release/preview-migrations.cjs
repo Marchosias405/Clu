@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { stripVTControlCharacters } = require('node:util');
-const { project } = require('./preview.cjs');
+const { project, badgeFile, noticeFile } = require('./preview.cjs');
 
 const version = '2.109.1'; // Its dry-run stdout and stderr contracts are tested below.
 const filename = /^\d{14}_[A-Za-z0-9_-]+\.sql$/;
@@ -79,6 +79,10 @@ function snapshotPlan(projectRef, workdir, names) {
     const file = path.join(workdir, 'supabase', 'migrations', name);
     assert.ok(fs.lstatSync(file).isFile(), 'Expected a regular migration file: ' + name);
     const original = fs.readFileSync(file);
+    if (name === badgeFile) {
+      assert.ok(names.indexOf(noticeFile) > names.indexOf(badgeFile) && !/\bgrant\s+execute\b/i.test(original.toString()),
+        'Stage the badge readers without grants and include the offer notice migration. See docs/preview-deployment.md.');
+    }
     const sql = name === limitsFile ? guardResume(original) : original;
     return { name, sql, hash: sha256(sql) };
   });
@@ -149,6 +153,7 @@ function guardMigrations(mode, workdir, isApproved, cli, report) {
     report('Resuming an empty backup email rollout.');
   }
   if (limits >= 0) report('The limits file hash includes the transaction guard in guardResume.');
+  if (names.includes(badgeFile)) report('The staged badge migration withholds grants until the notice migration.');
   if (!names.length) {
     report('No pending migrations for Preview ' + linked + '.');
     return;

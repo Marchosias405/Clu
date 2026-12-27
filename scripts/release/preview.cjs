@@ -8,6 +8,8 @@ const origin = 'https://' + project + '.supabase.co';
 const pilot = 'https://clu--pilot.expo.app';
 const expoProject = 'a5524197-aec7-42b0-a8ea-37d5fe714c68';
 const workers = ['account-deletion', 'android-push', 'email-verified', 'sfu-verification', 'mfa-recovery'];
+const badgeFile = '20261227051922_request_verification_badges.sql';
+const noticeFile = '20261227061405_offer_badge_notice.sql';
 
 // These local migrations have separate rollout checkpoints. Keep their SQL
 // under CI coverage, but outside the workdir used by Preview db push.
@@ -50,6 +52,18 @@ function target(env) {
     'Preview requires its own public Supabase key');
 }
 
+// The original migration has already run on Preview. For fresh installs only,
+// withhold its grants in the staged copy. The notice migration grants access
+// in the same transaction as the corrected readers. Hash these staged bytes.
+function withholdBadgeGrants(sql) {
+  const grants = `grant execute on function messaging_private.request_contact_v2(uuid,uuid),
+  public.get_request_contact_v2(uuid,uuid), request_private.offer_page_v5(uuid,integer,integer),
+  public.get_request_offer_page_v5(uuid,integer,integer) to authenticated;`;
+  const normalized = sql.replaceAll('\r\n', '\n');
+  assert.ok(normalized.includes(grants), 'Unexpected Preview request badge grants');
+  return normalized.replace(grants, '-- Grants deferred to the offer notice migration.');
+}
+
 function prepare(root, directory) {
   const read = name => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
   const app = read('app.json').expo;
@@ -71,7 +85,12 @@ function prepare(root, directory) {
   fs.mkdirSync(path.join(output, 'migrations'));
   fs.copyFileSync(path.join(root, 'supabase/config.toml'), path.join(output, 'config.toml'));
   for (const file of files.filter(name => !deferred.has(name))) {
-    fs.copyFileSync(path.join(migrations, file), path.join(output, 'migrations', file));
+    const source = path.join(migrations, file);
+    const destination = path.join(output, 'migrations', file);
+    if (file === badgeFile) {
+      assert.ok(files.includes(noticeFile), 'Missing Preview offer notice migration');
+      fs.writeFileSync(destination, withholdBadgeGrants(fs.readFileSync(source, 'utf8')));
+    } else fs.copyFileSync(source, destination);
   }
 }
 
@@ -97,6 +116,45 @@ async function checkServedPilotPermissions(send = fetch) {
       await response.body?.cancel();
     }
   }
+}
+
+// A local export or an old APK receipt says nothing about what students can
+// still open. Check the live alias, including a direct request link. Never
+// execute remote JavaScript or follow an asset URL to a different host.
+async function checkServedTeamClient(send = fetch) {
+  async function read(route, type, limit) {
+    const response = await send(pilot + route, {
+      method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store',
+      signal: AbortSignal.timeout(30000),
+    });
+    try {
+      assert.equal(response.status, 200, 'Unavailable pilot route ' + route);
+      assert.match(response.headers.get('content-type') ?? '', type, 'Unexpected pilot content at ' + route);
+      const parts = [];
+      let size = 0;
+      for await (const chunk of response.body) {
+        size += chunk.length;
+        assert.ok(size <= limit, 'Oversized pilot response at ' + route);
+        parts.push(chunk);
+      }
+      return Buffer.concat(parts).toString('utf8');
+    } finally {
+      if (!response.bodyUsed) await response.body?.cancel();
+    }
+  }
+  const entries = new Set();
+  for (const route of ['/sign-in', '/requests', '/requests/offers', '/requests/00000000-0000-4000-8000-000000000001']) {
+    const html = await read(route, /^text\/html(?:\s*;|$)/i, 1024 * 1024);
+    const scripts = [...html.matchAll(/<script src="(\/_expo\/static\/js\/web\/entry-[a-f0-9]{32}\.js)" defer>/g)];
+    assert.equal(scripts.length, 1, 'Expected one Expo entry on pilot ' + route);
+    entries.add(scripts[0][1]);
+  }
+  assert.equal(entries.size, 1, 'Pilot routes serve different builds');
+  const [entry] = entries;
+  const bundle = await read(entry, /^(?:application|text)\/javascript(?:\s*;|$)/i, 12 * 1024 * 1024);
+  assert.ok(bundle.includes(JSON.stringify(origin)), 'Pilot bundle missing the Clu Preview backend');
+  require('./request-team-client.cjs').checkTeamClient({ [entry]: bundle });
+  return entry;
 }
 
 // An Android check or a healthy scheduled worker won't catch a blocked browser.
@@ -128,9 +186,12 @@ async function main() {
       target(process.env);
       require('./request-team-client.cjs').checkTeamSource();
     }
-  } else if (command === 'verify-pilot') {
-    await checkServedPilotPermissions();
-    console.log('Verified Permissions-Policy on the published pilot authentication pages.');
+  } else if (command === 'verify-pilot' || command === 'verify-team-pilot') {
+    if (command === 'verify-pilot') {
+      await checkServedPilotPermissions();
+      console.log('Verified Permissions-Policy on the published pilot authentication pages.');
+    }
+    console.log('Verified live Preview sign-in, request routes and team controls in', await checkServedTeamClient());
   } else if (command === 'target' || command === 'smoke') {
     target(process.env);
     const response = await fetch(origin + '/auth/v1/settings', {
@@ -146,6 +207,6 @@ async function main() {
   } else throw Error('Unknown Preview release command');
 }
 
-module.exports = { project, expoProject, eligible, target, prepare, deferred, checkDeletionPreflight,
-  assertPilotPermissions, checkServedPilotPermissions };
+module.exports = { project, expoProject, eligible, target, prepare, deferred, badgeFile, noticeFile, checkDeletionPreflight,
+  assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -75,7 +75,7 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | --- | --- |
 | Preview v38 | The three-person test passed on Pixel 7, Samsung Android and web. Feedback from that session led to the changes below. |
 | Preview v42 | A local Android APK and the web pilot are available. The APK signature matches v41. Preview includes the [request badges](supabase/migrations/20261227051922_request_verification_badges.sql) and [profile bio](supabase/migrations/20261227061400_optional_profile_bio.sql) migrations. The [ten deferred migrations](scripts/release/preview.cjs) stay separate. |
-| [PR #57](https://github.com/Marchosias405/Clu/pull/57) | Follow-up fixes are in review. [All six GitHub checks passed on a7ef5bd](https://github.com/Marchosias405/Clu/pull/57/checks). Local testing passed 4,719 database assertions, 35 ratings API checks and 41 release checks. These fixes still need rollout and device testing. |
+| [PR #57](https://github.com/Marchosias405/Clu/pull/57) | [Follow-up checks](https://github.com/Marchosias405/Clu/pull/57/checks) cover the profile timer, legacy draft dates, [team recovery](docs/preview-deployment.md#verify-the-fallback-before-relying-on-it) and [offer badge privacy](docs/preview-deployment.md#offer-badges-during-a-partial-deployment). Local testing passed 4,729 database assertions and 43 release checks. Rollout and device testing remain. |
 | Production | A separate Supabase project, sign-in providers, email delivery and SFU verification are configured. The Production test APK received an SFU code. Recheck the release candidate against Production before Google Play closed testing. |
 
 ## What’s left before launch
@@ -123,7 +123,7 @@ Use one poster and two helpers on separate Preview accounts. Compare wallets bef
 
 - [ ] **Disclosure.** Compare an offer from v42 with one submitted after the new SFU notice. Check the offer list and contact view. Only the disclosed submission should show the helper’s badge. A missing badge does not indicate verification status. Confirm a failed submission keeps its note.
 - [ ] **Compatibility.** Withdraw a resubmitted offer from an older client after refreshing. A stale withdrawal must fail. Older rating screens should wait for both submissions. A new client should show individually published scores and keep pending legacy ratings private. Verify that a session awaiting its second factor cannot load either view.
-- [ ] **Sign-in and clocks.** Finish Google and Discord sign-in on web. Reopen a saved session during a clock-service outage. Check the visibility switch unlocks after the four-hour hold even if the clock corrects itself. Restore an old Android draft and check the selected day survives. Posted deadlines stay on Vancouver time.
+- [ ] **Sign-in and clocks.** Finish Google and Discord sign-in on web. Reopen a saved session during a clock-service outage. Keep Edit Profile open as server time returns. Check the visibility switch unlocks at the four-hour deadline without refreshing. Restore an old Vancouver draft after changing device time zones. The deadline should stay on its Vancouver day.
 
 ### Account protection and recovery
 

@@ -189,10 +189,12 @@ function pass(message) { checks++; console.log('PASS ' + message); }
       setHeader(header, token) {
         assert.equal(header, 'Authorization'); assert.equal(token, 'Bearer fixture');
         calls.push({ name, ...args });
-        if (name === 'get_request_offer_page_v5') {
+        if (name === 'get_request_offer_page_v6') {
           if (changeAccount) actor = 'helper-b';
           return pageError ? { error: pageError } : { data: [{ ...item }] };
         }
+        // During a split rollout, v5 succeeds even for offers without notice.
+        if (name === 'get_request_offer_page_v5') return { data: [{ ...item, helper_is_sfu_verified: true }] };
         if (name === 'get_request_offer_page_v4') return { data: [{ ...item }] };
         return {};
       },
@@ -237,12 +239,13 @@ function pass(message) { checks++; console.log('PASS ' + message); }
     item.helper_is_sfu_verified = true;
     const legacy = await methods.loadOfferPage(actor, 'r1', 20);
     assert.equal(legacy.items[0].helper_is_sfu_verified, null);
-    assert.deepEqual(calls.slice(-2), ['get_request_offer_page_v5', 'get_request_offer_page_v4']
+    assert.ok(!calls.some(call => call.name === 'get_request_offer_page_v5'));
+    assert.deepEqual(calls.slice(-2), ['get_request_offer_page_v6', 'get_request_offer_page_v4']
       .map(name => ({ name, p_request_id: 'r1', p_limit: 20, p_offset: 20 })));
     changeAccount = true;
     await assert.rejects(methods.loadOfferPage(actor, 'r1'), /account changed/);
-    assert.equal(calls.at(-1).name, 'get_request_offer_page_v5');
-    pass('helper verification requires a boolean from v5 and only a missing RPC falls back with the same account and page');
+    assert.equal(calls.at(-1).name, 'get_request_offer_page_v6');
+    pass('helper verification requires v6 and only a missing RPC falls back to v4 with the same account and page');
 
     const notice = 'submit_my_request_offer_with_notice';
     const missing = { code: 'PGRST202', message: `Could not find the function public.${notice}(p_action, p_expected_points, p_expected_round, p_message, p_target_id) in the schema cache` };

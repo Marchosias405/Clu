@@ -36,9 +36,10 @@ export async function assertOfferSession(expectedUserId: string) {
 export async function loadOfferPage(userId: string, requestId: string | null, offset = 0) {
   let session = await assertOfferSession(userId);
   const args = { p_request_id: requestId, p_limit: 20, p_offset: offset };
-  let response = await supabase.rpc('get_request_offer_page_v5', args)
+  let response = await supabase.rpc('get_request_offer_page_v6', args)
     .setHeader('Authorization', `Bearer ${session.access_token}`);
-  // Older servers cannot attest a helper's status. Never downgrade an access error.
+  // v5 can predate the per-offer disclosure. Skip it entirely, including
+  // when the schema cache has not yet picked up the notice migration.
   const legacy = response.error?.code === 'PGRST202';
   if (legacy) {
     session = await assertOfferSession(userId);

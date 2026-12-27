@@ -271,27 +271,32 @@ test('an old Android pickup draft becomes Delivery without dropping its route', 
   assert.equal(form.field('To').props.value, 'Mall');
 });
 
-test('Android restores a Tokyo picker day without shifting server or Vancouver deadlines', async t => {
+test('Android restores legacy deadlines by Vancouver date even when opened in Tokyo', async t => {
   const previousZone = process.env.TZ;
   process.env.TZ = 'Asia/Tokyo';
   t.after(() => {
     if (previousZone === undefined) delete process.env.TZ;
     else process.env.TZ = previousZone;
   });
-  const picked = new Date(2027, 0, 3, 12);
-  assert.equal(picked.toISOString(), '2027-01-03T03:00:00.000Z');
-  const expires = campusTime.campusEndOfDay(picked).toISOString();
+  const savedInVancouver = '2027-01-03T20:00:00.000Z';
+  assert.equal(new Date(savedInVancouver).getDate(), 4);
+  const savedInTokyo = new Date(2027, 0, 3, 12).toISOString();
+  assert.equal(savedInTokyo, '2027-01-03T03:00:00.000Z');
+  const jan2 = campusTime.campusEndOfDay(new Date(2027, 0, 2)).toISOString();
+  const jan3 = campusTime.campusEndOfDay(new Date(2027, 0, 3)).toISOString();
   const row = {
     id: 'request-1', ownerId: 'poster', status: 'open', category: 'DELIVERY', title: 'Original',
     description: 'Deliver some books', pickupLocation: 'Library', dropoffLocation: 'Gym',
     campus: 'Burnaby', points: 10, deadlineAt: '2027-01-02T03:00:00+00:00',
   };
-  for (const { edit, current, saved, expected } of [
-    { saved: picked.toISOString(), expected: expires },
-    { edit: true, saved: picked.toISOString(), expected: expires },
-    { edit: true, saved: row.deadlineAt, expected: row.deadlineAt },
-    { saved: expires, expected: expires }, // The pre-team Vancouver picker already saved end of day.
-    { current: true, saved: expires, expected: expires },
+  for (const { edit, current, saved, expected, day } of [
+    { saved: savedInVancouver, expected: jan3, day: 3 },
+    { edit: true, saved: savedInVancouver, expected: jan3, day: 3 },
+    { saved: savedInTokyo, expected: jan2, day: 2 },
+    { edit: true, saved: savedInTokyo, expected: jan2, day: 2 },
+    { edit: true, saved: row.deadlineAt, expected: row.deadlineAt, day: 1 },
+    { saved: jan3, expected: jan3, day: 3 },
+    { current: true, saved: jan3, expected: jan3, day: 3 },
   ]) {
     const storage = memoryStorage();
     const store = loadDraftStore(storage);
@@ -309,7 +314,7 @@ test('Android restores a Tokyo picker day without shifting server or Vancouver d
     });
     assert.equal(form.field('Title').props.value, 'Book delivery');
     form.press('Next');
-    assert.match(form.text(), expected === expires ? /Jan 3, 2027/ : /Jan 1, 2027/);
+    assert.ok(form.text().includes(`Jan ${day}, 2027`), `Unexpected date for ${saved}`);
     const migrated = JSON.parse(await storage.getItem(key));
     assert.equal(migrated.values.deadlineAt, expected);
     assert.equal(migrated.values.peopleNeeded, '1');
