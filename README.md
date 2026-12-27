@@ -89,6 +89,8 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 
 ## Android Preview v42
 
+If an older app can’t finish an accepted request, [open the web pilot](https://clu--pilot.expo.app/sign-in) with the same Preview account. Under **Requests**, posters can complete or cancel a job in **My requests**. Helpers can leave a job in **My offers**. This applies even with one helper. If the pilot is unavailable, contact support before trying to transfer points again. See [pilot recovery](docs/preview-deployment.md#restore-an-approved-web-pilot).
+
 **Clu-Preview-v42.apk** · 1.0.0 (42) · ARM64 · Pixel 7
 
 Use the separately shared APK for Preview. If you already have v41, choose **Update** to keep your session and data. Stop if Android reports a signing conflict. The [web pilot](https://clu--pilot.expo.app/) works without an APK.

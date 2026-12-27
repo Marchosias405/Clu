@@ -215,7 +215,7 @@ jobs:
           if node scripts/release/preview.cjs verify-team-pilot; then
             echo 'The [web pilot](https://clu--pilot.expo.app/sign-in) serves team controls. Confirm sign-in and all three actions on disposable requests before directing students there.' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo 'No compatible web fallback verified. After the backend checks pass, restore and verify the pilot with `npm run web:publish-pilot` from the tested revision before retrying Android. Follow docs/preview-deployment.md.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'No compatible web fallback verified. Check a previously approved deployment with `node scripts/release/preview.cjs verify-restore DEPLOYMENT_ID SHA256` before restoring the pilot. Follow docs/preview-deployment.md and repeat signed-in team checks before resuming.' >> "$GITHUB_STEP_SUMMARY"
           fi
           if [[ "$RECEIPT_ONLY" == true ]]; then
             echo 'This run reuses a fixed APK. If superseded, start a new eligible release. A retry cannot replace this APK.' >> "$GITHUB_STEP_SUMMARY"

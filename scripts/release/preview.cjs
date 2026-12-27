@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { Buffer } = require('node:buffer');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -130,7 +131,7 @@ async function checkServedPilotPermissions(send = fetch) {
 // A local export or an old APK receipt says nothing about what students can
 // still open. Check the live alias, including a direct request link. Never
 // execute remote JavaScript or follow an asset URL to a different host.
-async function checkServedTeamClient(send = fetch, mobile = false) {
+async function checkServedTeamClient(send = fetch, mobile = false, expectedDigest) {
   async function read(route, type, limit) {
     const response = await send(pilot + route, {
       method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store',
@@ -147,32 +148,53 @@ async function checkServedTeamClient(send = fetch, mobile = false) {
         assert.ok(size <= limit, 'Oversized pilot response at ' + route);
         parts.push(chunk);
       }
-      return Buffer.concat(parts).toString('utf8');
+      return Buffer.concat(parts);
     } finally {
       if (!response.bodyUsed) await response.body?.cancel();
     }
   }
   const entries = new Set();
   for (const route of ['/sign-in', '/requests', '/requests/offers', '/requests/00000000-0000-4000-8000-000000000001']) {
-    const html = await read(route, /^text\/html(?:\s*;|$)/i, 1024 * 1024);
+    const html = (await read(route, /^text\/html(?:\s*;|$)/i, 1024 * 1024)).toString('utf8');
     const scripts = [...html.matchAll(/<script src="(\/_expo\/static\/js\/web\/entry-[a-f0-9]{32}\.js)" defer>/g)];
     assert.equal(scripts.length, 1, 'Expected one Expo entry on pilot ' + route);
     entries.add(scripts[0][1]);
   }
   assert.equal(entries.size, 1, 'Pilot routes serve different builds');
   const [entry] = entries;
-  const bundle = await read(entry, /^(?:application|text)\/javascript(?:\s*;|$)/i, 12 * 1024 * 1024);
+  const bytes = await read(entry, /^(?:application|text)\/javascript(?:\s*;|$)/i, 12 * 1024 * 1024);
+  const bundle = bytes.toString('utf8');
+  if (expectedDigest) {
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), expectedDigest, 'Unapproved pilot entry digest');
+    assert.ok(/['"]get_request_offer_page_v4['"]/.test(bundle) && /['"]get_request_contact['"]/.test(bundle) &&
+      !/['"](?:get_request_offer_page_v5|get_request_contact_v2)['"]/.test(bundle),
+    'Restore a reviewed client with badge-free reads on older servers');
+  }
   assert.ok(bundle.includes(JSON.stringify(origin)), 'Pilot bundle missing the Clu Preview backend');
   require('./request-team-client.cjs').checkTeamClient({ [entry]: bundle });
   return entry;
 }
 
 // A desktop-only fallback leaves Android users stranded if an update fails.
-async function checkTeamRecovery(send = fetch) {
-  const desktop = await checkServedTeamClient(send);
-  const android = await checkServedTeamClient(send, true);
+async function checkTeamRecovery(send = fetch, expectedDigest) {
+  const desktop = await checkServedTeamClient(send, false, expectedDigest);
+  const android = await checkServedTeamClient(send, true, expectedDigest);
   assert.equal(android, desktop, 'Android and desktop received different team clients');
   return desktop;
+}
+
+// Read only. A reviewer supplies an existing deployment ID and the entry hash
+// saved at approval. No publication, alias change or relaxed promotion check.
+async function verifyPilotRestore(id, digest, send = fetch) {
+  assert.ok(typeof id === 'string' && /^[a-z0-9]{1,58}$/.test(id) && id !== 'account',
+    'Expected a Clu deployment ID or pilot');
+  assert.ok(typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest), 'Expected the approved entry SHA-256');
+  const read = (url, options) => {
+    assert.equal(new URL(url).origin, pilot);
+    return send('https://clu--' + id + '.expo.app' + new URL(url).pathname, options);
+  };
+  await checkServedPilotPermissions(read);
+  return checkTeamRecovery(read, digest);
 }
 
 // An Android check or a healthy scheduled worker won't catch a blocked browser.
@@ -204,6 +226,9 @@ async function main() {
       target(process.env);
       require('./request-team-client.cjs').checkTeamSource();
     }
+  } else if (command === 'verify-restore') {
+    assert.equal(args.length, 2, 'Expected deployment ID and approved entry SHA-256');
+    console.log('Verified team recovery entry', await verifyPilotRestore(args[0], args[1]));
   } else if (command === 'verify-pilot' || command === 'verify-team-pilot') {
     if (command === 'verify-pilot') {
       await checkServedPilotPermissions();
@@ -226,6 +251,6 @@ async function main() {
 }
 
 module.exports = { project, expoProject, eligible, target, prepare, deferred, badgeFile, noticeFile, endpointFile, stagedBadges,
-  checkDeletionPreflight, checkTeamRecovery,
+  checkDeletionPreflight, checkTeamRecovery, verifyPilotRestore,
   assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

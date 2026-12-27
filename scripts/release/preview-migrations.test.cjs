@@ -52,9 +52,15 @@ test('an interrupted rollout preserves legacy reads without disclosing badges an
   assert.match(bridge, /o\.has_assignment_history, null::boolean/);
   assert.match(bridge, /grant execute on function messaging_private\.request_contact_v2/);
   assert.match(bridge, /public\.get_request_offer_page_v5\(uuid,integer,integer\) to authenticated/);
-  assert.doesNotMatch(plan.files[1].sql.toString(), /get_request_contact_v3|get_request_offer_page_v6/);
-  // The later repair must not mask an earlier outage in a migration that
-  // replaced the functions while their EXECUTE grants were still withheld.
+  // Stopping after the notice commit must still allow a team-capable web
+  // client to pass the badge checks. A recorded older install needs the repair.
+  const readers = plan.files.slice(1).map(file => {
+    const sql = file.sql.toString().replace(/\s+/g, ' ').trim();
+    const start = sql.indexOf('create or replace function public.get_request_contact_v3(');
+    assert.ok(start > 0 && sql.indexOf('create or replace function public.get_request_offer_page_v6(') > start);
+    return sql.slice(start);
+  });
+  assert.equal(readers[0], readers[1], 'Both installation histories must expose identical readers and grants');
   for (const file of plan.files.slice(1)) {
     const sql = file.sql.toString().replace(/\s+/g, ' ').trim();
     const grant = sql.lastIndexOf('grant execute on function ');
@@ -64,12 +70,11 @@ test('an interrupted rollout preserves legacy reads without disclosing badges an
     assert.match(sql.slice(revoke, grant), / from public, anon, authenticated, service_role; $/);
     assert.doesNotMatch(sql.slice(0, grant), /commit;/);
     for (const signature of ['messaging_private.request_contact_v2(uuid,uuid)', 'public.get_request_contact_v2(uuid,uuid)',
-      'request_private.offer_page_v5(uuid,integer,integer)', 'public.get_request_offer_page_v5(uuid,integer,integer)']) {
+      'request_private.offer_page_v5(uuid,integer,integer)', 'public.get_request_offer_page_v5(uuid,integer,integer)',
+      'public.get_request_contact_v3(uuid,uuid)', 'public.get_request_offer_page_v6(uuid,integer,integer)']) {
       assert.ok(sql.slice(revoke, grant).includes(signature) && sql.slice(grant).includes(signature), signature);
     }
   }
-  assert.match(plan.files[2].sql.toString(), /create or replace function public\.get_request_contact_v3/);
-  assert.match(plan.files[2].sql.toString(), /create or replace function public\.get_request_offer_page_v6/);
   for (const names of [[badgeFile], [noticeFile, badgeFile], [badgeFile, noticeFile], [endpointFile, noticeFile]]) {
     result.stderr = list(...names);
     assert.throws(() => guard('apply', plan.digest), /badge readers/);

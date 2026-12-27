@@ -42,13 +42,24 @@ Keep a signed, team-capable APK and its checksum available independently of the 
 - If the pilot is unavailable, CI allows only an owner-approved plan containing a subset of the offer notice, legacy request compatibility and versioned badge endpoint repairs. Any other pending migration blocks the whole plan. The outage path stops before Edge deployment or an APK build, even after a successful repair. Check the actual history before retrying. Restore the previous compatible web build or, once hosted checks pass, run `npm run web:publish-pilot` from the tested revision. Repeat the signed-in checks before restarting normal delivery.
 - If a check fails, pause distribution and restore a compatible pilot. Keep the working client accessible until its replacement passes. Never roll back the team RPC to work around a failed client.
 
+### Restore an approved web pilot
+
+Use this only to recover a previously approved client. New releases still require the normal backend checks, SFU receipt and owner approvals.
+
+1. At a successful rollout, save the immutable Expo deployment ID, source commit and **Pilot entry SHA-256** printed by `npm run web:pilot` with the signed-in test results. Record the previous working deployment too. Keep this evidence outside the affected site.
+2. During an outage, confirm the saved ID belongs to the Clu project in Expo Hosting. Recheck that the team RPC is still installed. Use the saved hash from the approved release. Never learn the expected hash from a candidate during an outage.
+3. Run `node scripts/release/preview.cjs verify-restore DEPLOYMENT_ID SHA256` with those two values. The command only reads public files. It checks auth-page permissions, the same approved entry bytes on desktop and Android, team controls and support for older servers that return no badge. It needs no new badge RPC, email or build. It cannot confirm sign-in or the state of a wallet.
+4. Stop if the ID, prior approval, digest, test record or check is missing or inconsistent. Keep any working client accessible. Complete the approved repair and use the normal publish procedure if there is no suitable prior deployment.
+5. With release-owner approval, use [Expo’s existing deployment alias procedure](https://docs.expo.dev/eas/hosting/deployments-and-aliases/) from the Clu project. Run `eas deploy:alias --id=DEPLOYMENT_ID --alias=pilot` for that exact deployment only. Keep the production and recovery aliases unchanged.
+6. Run `node scripts/release/preview.cjs verify-restore pilot SHA256` with the same digest. Repeat the signed-in checks above on disposable requests before sending users back to the pilot. Stop distribution if either device fails. Restoring the client does not repair previously installed database readers.
+
 ### Offer badges during a partial deployment
 
 The first badge readers (contact v2 and offer page v5) can show a helper’s SFU status without an offer notice. Before sharing the release, verify `20261227061405_offer_badge_notice.sql` is applied on Preview. With only `20261227051922_request_verification_badges.sql` applied, existing v42 clients can still show those badges. Obtain [database approval](../AGENTS.md) for the correction. Keep the original migration history intact.
 
 On a fresh install, `preview.cjs prepare` stages the first badge migration with **null** badges so older clients can still read authorized rows. Review the staged SQL and its digest.
 
-- If an earlier staging run withheld access, the notice migration restores signed-in access to the four legacy functions in the same transaction that installs both notice checks.
+- The notice migration restores signed-in access to the four legacy functions and installs contact v3 and offer page v6 in the same transaction as both notice checks. An interruption after this commit leaves all six functions ready for the normal release checks.
 - If the project already recorded an earlier notice migration, leave its history intact. `20261227085244_request_badge_endpoints.sql` restores the same grants and installs contact v3 and offer page v6. The gate checks migration order when both files are pending.
 
 The updated app skips v2 and v5 and omits badges on older servers. Before distributing a build, verify the new endpoints reject anonymous calls and confirm an authenticated client can read both offers and contacts. Compare an offer made before the notice with one made after it. Only the latter should show the helper’s status.

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { target, assertPilotPermissions } = require('./preview.cjs');
@@ -31,3 +32,4 @@ for (const section of ['requests', 'students', 'messages']) {
   assert.ok(routes.htmlRoutes.some(route => route.page === '/' + section + '/[id]'), 'Missing shared route for ' + section);
 }
 console.log('Verified Preview backend, publishable key and shared links in the export.');
+console.log('Pilot entry SHA-256:', createHash('sha256').update(bundle).digest('hex'));

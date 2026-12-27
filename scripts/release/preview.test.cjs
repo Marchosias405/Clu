@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight,
-  assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient, checkTeamRecovery } = require('./preview.cjs');
+  assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient, checkTeamRecovery,
+  verifyPilotRestore } = require('./preview.cjs');
 const { checkVersions, submitOrResume, waitForApk } = require('./preview-apk.cjs');
 const { checkTeamClient, checkTeamSource } = require('./request-team-client.cjs');
 
@@ -75,6 +76,42 @@ test('the live fallback serves the same Preview team client on sign-in and all r
     [{ [path]: { body: teamFixture } }, /backend/],
     [{ [path]: { body: bundle.replace("'leave'", "'quit'") } }, /team support/],
   ]) await assert.rejects(checkServedTeamClient(serve(override)), error);
+});
+
+test('pilot restoration verifies the approved entry on both clients without backend or alias changes', async () => {
+  const digest = body => require('node:crypto').createHash('sha256').update(body).digest('hex');
+  const entry = '/_expo/static/js/web/entry-' + 'a'.repeat(32) + '.js';
+  const bundle = 'const backend=' + JSON.stringify(env.EXPO_PUBLIC_SUPABASE_URL) + ';' + teamFixture +
+    "db.rpc('get_request_offer_page_v4'); contact('get_request_contact');";
+  const seen = new Set();
+  const serve = (mobile = bundle, permissions = true) => async (url, options) => {
+    const { origin, pathname } = new URL(url);
+    assert.ok(['https://clu--or1170q9ix.expo.app', 'https://clu--pilot.expo.app'].includes(origin));
+    assert.equal(options.method, 'GET');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    const android = options.headers['User-Agent']?.includes('Android');
+    if (pathname === entry) {
+      seen.add(origin + (android ? '/android' : '/desktop'));
+      return new Response(android ? mobile : bundle, { headers: { 'Content-Type': 'application/javascript' } });
+    }
+    return new Response(`<script src="${entry}" defer></script>`, { headers: {
+      'Content-Type': 'text/html',
+      'Permissions-Policy': permissions ? 'camera=(), geolocation=(), microphone=(), payment=(), usb=()' : '',
+    } });
+  };
+  for (const id of ['or1170q9ix', 'pilot']) {
+    assert.equal(await verifyPilotRestore(id, digest(bundle), serve()), entry);
+  }
+  assert.equal(seen.size, 4);
+  await assert.rejects(verifyPilotRestore('bad.example', digest(bundle), assert.fail), /deployment ID/);
+  await assert.rejects(verifyPilotRestore('pilot', undefined, assert.fail), /SHA-256/);
+  await assert.rejects(verifyPilotRestore('pilot', digest(bundle), serve(bundle, false)), /Permissions-Policy/);
+  await assert.rejects(verifyPilotRestore('pilot', digest(bundle), serve(bundle + ' ')), /digest/);
+  const legacy = bundle.replace('get_request_offer_page_v4', 'get_request_offer_page_v5');
+  await assert.rejects(verifyPilotRestore('pilot', digest(legacy), async (url, options) =>
+    url.endsWith('.js') ? new Response(legacy, { headers: { 'Content-Type': 'application/javascript' } })
+      : serve()(url, options)), /badge-free/);
 });
 
 test('the EAS Preview hook refuses a source tree missing team support', t => {
