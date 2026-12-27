@@ -8,7 +8,6 @@ const { createClient } = require(root + '/node_modules/@supabase/supabase-js');
 const ts = require(root + '/node_modules/typescript');
 const { localClientConfig, localSql: sql, createStudentFixture, cleanupStudentFixtures } = require('./local-student-fixtures.cjs');
 const { url, key } = localClientConfig();
-const users = [];
 const fixtures = [];
 const compiled = ts.transpileModule(fs.readFileSync(root+'/src/lib/offers.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
 const pointsCompiled = ts.transpileModule(fs.readFileSync(root+'/src/lib/points.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
@@ -29,7 +28,7 @@ async function account() {
  const { email, password } = fixture;
  const signup=await client.auth.signUp({email,password}); if(signup.error) throw signup.error;
  const id=signup.data.user.id; assert.match(id,/^[0-9a-f-]{36}$/);
- const user={id,client,api:service(client),points:pointsService(client)}; users.push(user);
+ const user={id,client,api:service(client),points:pointsService(client)};
  sql(`update auth.users set email_confirmed_at=now() where id='${id}'; update public.profiles set display_name='Offer API Tester',major='Testing',year_of_study=2,is_discoverable=false,campus_id=(select id from public.campuses where slug='burnaby') where id='${id}';`);
  const signin=await client.auth.signInWithPassword({email,password}); if(signin.error)throw signin.error;
  return user;
@@ -178,11 +177,9 @@ const pass=message=>console.log('PASS '+message);
   assert.deepEqual(retainedHistory.data.map(row=>row.status).sort(),['accepted','pending','rejected']);
   pass('poster archive preserves the helper page and full pending, accepted and closed history');
  } finally {
-  try {
-   for (const user of users) await user.client.auth.signOut();
-  } finally {
-   cleanupStudentFixtures(fixtures);
-  }
+  // Clients never persist or refresh sessions. Remove the disposable Auth users
+  // and their requests together, even when the Auth service is unavailable.
+  cleanupStudentFixtures(fixtures);
   console.log('Temporary API fixtures removed.');
  }
 })().catch(error=>{console.error(error.message);process.exitCode=1;});
