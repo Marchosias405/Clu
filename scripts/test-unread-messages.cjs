@@ -155,6 +155,7 @@ function wiringHarness(kind) {
       loadConversationPage: (...args) => { pageCalls.push(args); return pageOperation.promise; },
     },
   };
+  modules['@/context/ConfirmationProvider'] = { useConfirmation: () => () => {} };
   const outer = production(kind === 'thread' ? 'src/app/messages/[id].tsx' : 'src/components/messaging/ConversationInbox.tsx', modules).default();
   const content = kind === 'thread' ? outer.props.children[0] : outer;
   content.type(content.props);

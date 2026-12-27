@@ -1,20 +1,13 @@
 /* global __dirname */
 // Local-only integration test. Creates one temporary account and removes its rows in finally.
 const fs = require('fs');
-const cp = require('child_process');
+const { localClientConfig, localSql: sql } = require('./local-student-fixtures.cjs');
 const vm = require('vm');
 const root = require('path').resolve(__dirname, '..');
 const { createClient } = require(root + '/node_modules/@supabase/supabase-js');
 const ts = require(root + '/node_modules/typescript');
-const env = Object.fromEntries(fs.readFileSync(root + '/.env.local', 'utf8').split(/\r?\n/).filter(l=>l.includes('=')&&!l.startsWith('#')).map(l=>{const i=l.indexOf('=');return [l.slice(0,i),l.slice(i+1).trim().replace(/^['"]|['"]$/g,'')];}));
-const url = env.EXPO_PUBLIC_SUPABASE_URL;
-if (url !== 'http://127.0.0.1:54321') throw Error('Local API required');
-const key = env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+const { url, key } = localClientConfig();
 const client = createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
-function sql(query) {
- const out = cp.spawnSync('psql',['-X','-h','127.0.0.1','-p','54322','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c',query],{env:{...process.env,PGPASSWORD:'postgres'},encoding:'utf8'});
- if(out.status!==0) throw Error('SQL fixture operation failed: '+out.stderr);
-}
 const exportsObject = {};
 const compileService = name => ts.transpileModule(fs.readFileSync(root+'/src/lib/'+name+'.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
 const offers = {};
@@ -22,7 +15,7 @@ vm.runInNewContext(compileService('offers'),{exports:offers,require:()=>({supaba
 const points = {};
 vm.runInNewContext(compileService('points'),{exports:points,require:name=>name==='./supabase'?{supabase:client}:offers,Error});
 const compiled = ts.transpileModule(fs.readFileSync(root+'/src/lib/requests.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
-vm.runInNewContext(compiled,{exports:exportsObject,require: name=> name==='./supabase'?{supabase:client}:name==='./points'?points:name==='./offers'?offers:{getCampuses:async()=>{const {data,error}=await client.from('campuses').select('*');if(error)throw error;return data.map(r=>({id:r.id,slug:r.slug,displayName:r.display_name}));}},Date,Map,Error});
+vm.runInNewContext(compiled,{exports:exportsObject,require: name=>name==='./serverClock'?{serverNow:Date.now}: name==='./supabase'?{supabase:client}:name==='./points'?points:name==='./offers'?offers:{getCampuses:async()=>{const {data,error}=await client.from('campuses').select('*');if(error)throw error;return data.map(r=>({id:r.id,slug:r.slug,displayName:r.display_name}));}},Date,Map,Error});
 const check=(v,m)=>{if(!v)throw Error(m);console.log('PASS '+m);};
 const rejectsForPoints=async(action,label)=>{let failure;try{await action();}catch(error){failure=error;}check(failure?.code==='P0002',label);};
 (async()=>{
@@ -36,7 +29,7 @@ const rejectsForPoints=async(action,label)=>{let failure;try{await action();}cat
   sql(`update auth.users set email_confirmed_at=now() where id='${userId}'; update public.profiles set display_name='API Test',major='Testing',year_of_study=2,campus_id=(select id from campuses where slug='burnaby') where id='${userId}';`);
   const signin=await client.auth.signInWithPassword({email,password});if(signin.error)throw signin.error;
   const ids=[];
-  const base={title:'API fixture',description:'Verify request persistence and detail mapping.',campus:'Burnaby',roomLocation:'Library',deadlineAt:new Date(Date.now()+86400000).toISOString(),points:15,itemSize:'Small',timeLabel:'',location:'',pickupLocation:'Cafe',dropoffLocation:'Library',eventName:'Welcome',eventTask:'Chairs',courseOrSubject:'CMPT 120',studyTopic:'Loops'};
+  const base={title:'API fixture',description:"O'Brien's study group, 50% done (week_2).",campus:'Burnaby',roomLocation:'Library',deadlineAt:new Date(Date.now()+86400000).toISOString(),points:15,itemSize:'Small',timeLabel:'',location:'',pickupLocation:'Cafe',dropoffLocation:'Library',eventName:'Welcome',eventTask:'Chairs',courseOrSubject:'CMPT 120',studyTopic:'Loops'};
   for(const category of ['DELIVERY','PICKUP','EVENT HELP','STUDY HELP']) {
    if (ids.length===3) {
     const draft={...base,category},before=JSON.stringify(draft);
@@ -47,6 +40,7 @@ const rejectsForPoints=async(action,label)=>{let failure;try{await action();}cat
    }
    const id=await exportsObject.saveRequest({...base,category});ids.push(id);
    const row=await exportsObject.loadRequest(id);
+   check(row.description===base.description,'Preserve apostrophes and punctuation as data for '+category);
    check(row.category===category && row.ownerId===userId && row.points===15,'Persist and reload '+category);
    check(category==='EVENT HELP'?row.eventTask==='Chairs':category==='STUDY HELP'?row.studyTopic==='Loops':row.dropoffLocation==='Library','Detail mapping '+category);
   }
@@ -98,12 +92,11 @@ const rejectsForPoints=async(action,label)=>{let failure;try{await action();}cat
   // Make archived history newer than every visible row. Filtering after LIMIT
   // would incorrectly return an empty default page and truncate archive pages.
   const visibleIds=(await exportsObject.loadRequests('ALL',userId,0)).items.map(r=>r.id).sort();
-  sql(`begin; set local role authenticated; select set_config('request.jwt.claim.sub','${userId}',true);
-   do $$ declare request_id uuid; begin for i in 1..21 loop
-    request_id:=public.save_my_request('${JSON.stringify({...payload,points:10})}'::jsonb);
-    perform public.cancel_my_request_for_round(request_id,1,'open');
-    perform public.set_my_request_archived(request_id,true);
-   end loop; end $$; commit;`);
+  for (let i = 0; i < 21; i++) {
+    const id = await exportsObject.saveRequest({ ...base, category: 'DELIVERY', points: 10 });
+    await exportsObject.cancelRequest(userId, id, 1, 'open');
+    await exportsObject.setRequestArchived(userId, id, true);
+  }
   const afterArchiveIds=(await exportsObject.loadRequests('ALL',userId,0)).items.map(r=>r.id).sort();
   check(JSON.stringify(visibleIds)===JSON.stringify(afterArchiveIds),'Server-side archive filtering happens before pagination');
   const archivedFirst=await exportsObject.loadRequests('ALL',userId,0,true);

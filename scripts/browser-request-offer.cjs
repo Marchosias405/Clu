@@ -66,7 +66,7 @@ async function checkRequestOffer(poster, helper, title) {
   await poster.getByRole('textbox', { name: 'Course or subject', exact: true }).fill('MATH 151');
   await poster.getByRole('textbox', { name: 'Topic', exact: true }).fill('Differentiation');
   await poster.getByRole('textbox', { name: 'Description', exact: true }).fill('Help me practice differentiating polynomials.');
-  await poster.getByRole('button', { name: 'Deadline (end of day), Pick date', exact: true }).click();
+  await poster.getByRole('button', { name: 'Deadline (end of day in Vancouver), Pick date', exact: true }).click();
   await poster.getByRole('button', { name: 'Next month' }).click();
   await poster.getByRole('button').filter({ has: poster.getByText('1', { exact: true }) }).click();
   await poster.getByLabel('Points offered', { exact: true }).fill('5');
@@ -120,21 +120,26 @@ async function checkRequestOffer(poster, helper, title) {
   const offer = helper.getByRole('button', { name: 'Offer Help', exact: true });
   await checkRequestColumns(helper, helper.getByText(title, { exact: true }).filter({ visible: true }), offer);
   for (const accept of [false, true]) {
-    await Promise.all([
-      helper.waitForEvent('dialog', { timeout: 10000 }).then(async dialog => {
-        const message = dialog.message();
-        if (accept) await dialog.accept(); else await dialog.dismiss();
-        assert.equal(dialog.type(), 'confirm');
-        assert.match(message, /offer to help for 5 points/i);
-      }),
-      offer.click(),
-    ]);
+    await offer.click();
+    const dialog = helper.getByRole('dialog', { name: 'Offer help?', exact: true });
+    await dialog.waitFor();
+    assert.match(await dialog.innerText(), /offer to help for 5 points/i);
+    await dialog.getByRole('button', { name: accept ? 'Confirm offer' : 'Cancel', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
     if (!accept) {
       await offer.waitFor({ state: 'visible' });
       assert.equal(await helper.getByLabel('Optional offer message').inputValue(), note);
     }
   }
   await helper.getByText('Pending', { exact: true }).waitFor({ state: 'visible' });
+  await helper.getByRole('button', { name: 'Withdraw offer', exact: true }).click();
+  await helper.getByRole('dialog', { name: 'Withdraw offer?' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const replacement = "I'm available after class.";
+  await helper.getByLabel('New offer message for ' + title, { exact: true }).fill(replacement);
+  await helper.getByRole('button', { name: 'Offer again', exact: true }).click();
+  await helper.getByRole('dialog', { name: 'Confirm offer again?' }).getByRole('button', { name: 'Confirm offer' }).click();
+  await helper.getByText('Pending', { exact: true }).waitFor({ state: 'visible' });
+  assert.equal(await helper.getByRole('button', { name: 'Withdraw offer', exact: true }).count(), 1);
   await helper.getByRole('button', { name: 'Back', exact: true }).click();
   await helper.getByRole('button', { name: 'My offers', exact: true }).click();
   const refreshOffers = helper.getByRole('button', { name: 'Refresh offers', exact: true });
@@ -147,7 +152,8 @@ async function checkRequestOffer(poster, helper, title) {
   await poster.getByRole('button', { name: /^New offer to help\./ }).first().click();
   await poster.waitForURL(url => url.pathname === requestPath);
   await poster.getByText(title, { exact: true }).waitFor({ state: 'visible' });
-  await poster.getByText(note, { exact: true }).waitFor({ state: 'visible' });
+  await poster.getByText(replacement, { exact: true }).waitFor({ state: 'visible' });
+  assert.equal(await poster.getByText(note, { exact: true }).count(), 0);
   await poster.getByRole('button', { name: 'Accept helper', exact: true }).waitFor({ state: 'visible' });
 }
 

@@ -195,6 +195,7 @@ function harness(initialMessages = [message(1)], options = {}) {
   };
   const refreshUnread = () => {};
   const modules = {
+    '@/context/ConfirmationProvider': { useConfirmation: () => () => {} },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     react,
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
@@ -206,7 +207,6 @@ function harness(initialMessages = [message(1)], options = {}) {
     },
     'react-native': {
       ActivityIndicator: 'ActivityIndicator',
-      Alert: { alert() {} },
       AppState,
       FlatList: 'FlatList',
       KeyboardAvoidingView: 'KeyboardAvoidingView',

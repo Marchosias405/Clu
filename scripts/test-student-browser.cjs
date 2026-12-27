@@ -11,6 +11,37 @@ const { createClient } = require('@supabase/supabase-js');
 const serveStatic = require('serve-static');
 const { localClientConfig, createStudentFixture, cleanupStudentFixtures } = require('./local-student-fixtures.cjs');
 
+// Separate tab, same stored login. Shift only the tab's wall clock, leaving
+// real elapsed time and the local Auth server unchanged.
+async function checkProfileReturn(context, origin) {
+  const page = await context.newPage();
+  try {
+    await page.addInitScript(() => {
+      const wall = Date.now;
+      Date.now = () => wall() + 26 * 60 * 60 * 1000;
+    });
+    const refreshes = [];
+    page.on('request', request => {
+      if (request.url().includes('grant_type=refresh_token')) refreshes.push(request.method());
+    });
+    await page.goto(origin);
+    await page.getByRole('tab', { name: 'Profile', exact: true }).click();
+    const open = page.getByRole('button', { name: 'Delete account', exact: true });
+    const keep = page.getByRole('button', { name: 'Keep my account', exact: true });
+    for (const via of ['keep', 'back']) {
+      await open.press('Enter');
+      // React Native Web activates the dialog’s Back handler after the slide animation.
+      await page.getByRole('dialog').filter({ has: keep }).waitFor({ state: 'visible' });
+      if (via === 'back') await page.keyboard.press('Escape');
+      else await keep.click();
+      await keep.waitFor({ state: 'hidden' });
+      await open.waitFor({ state: 'visible' });
+      assert.equal(new URL(page.url()).pathname, '/profile');
+    }
+    assert.equal(refreshes.length, 0, 'A valid session survives a fast device clock');
+  } finally { await page.close(); }
+}
+
 async function register(page, origin, credentials, name) {
   await page.goto(origin);
   await page.getByText('New to Clu? Create Account', { exact: true }).click();
@@ -31,17 +62,15 @@ async function enroll(page, offering) {
   const add = offering ? page.getByRole('button', { name: 'Add ' + offering, exact: true })
     : page.getByRole('button', { name: /^Add [A-Z]+ [^,]+,/ }).first();
   const label = (await add.getAttribute('aria-label')).slice('Add '.length);
-  for (const confirm of [false, true]) {
-    const [prompt] = await Promise.all([
-      page.waitForEvent('dialog').then(async dialog => {
-        const message = dialog.message();
-        if (confirm) await dialog.accept(); else await dialog.dismiss();
-        return message;
-      }),
-      add.click(),
-    ]);
-    assert.ok(prompt.includes(label.split(',')[0]) && prompt.includes('My Courses?'));
-    if (!confirm) assert.ok(await add.isEnabled());
+  const dialog = page.getByRole('dialog', { name: /My Courses\?/ });
+  for (const choice of ['Escape', 'Cancel', 'Add course']) {
+    await add.click();
+    await dialog.waitFor();
+    assert.ok((await dialog.innerText()).includes(label.split(',')[0]));
+    if (choice === 'Escape') await page.keyboard.press('Escape');
+    else await dialog.getByRole('button', { name: choice, exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    if (choice !== 'Add course') assert.ok(await add.isEnabled());
   }
   await page.getByText('Course added to My Courses.', { exact: true }).waitFor();
   return label;
@@ -400,6 +429,8 @@ async function run() {
     await poster.page.getByText('Hi, ' + poster.name).waitFor();
     console.log('PASS sign-out, fresh sign-in and session restoration on reload');
 
+    await checkProfileReturn(poster.page.context(), origin);
+    console.log('PASS fast clock, restored session and cancellation of account deletion by button and Back');
     await checkCourseReviewBack(poster.page, origin);
     console.log('PASS Back from direct and refreshed course search reaches Home, in-app search returns to Courses, and a direct review returns to search');
     await require('./browser-back-navigation.cjs').checkDirectPageBack(poster.page.context(), origin);

@@ -52,11 +52,11 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
     void signInChallenge(supabase.auth, token, accountId).then(async factors => {
       if (!active) return;
       if (factors.length) {
-        const started = Date.now();
+        const started = performance.now();
         const seconds = await sfuAccessSeconds(supabase, token);
         if (!active) return;
         const expiresAt = started + seconds * 1000;
-        if (seconds && expiresAt > Date.now()) {
+        if (seconds && expiresAt > performance.now()) {
           setRecovery(null);
           setState({ expiresAt });
           return;
@@ -75,9 +75,11 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
       setState('checking');
       retry(value => value + 1);
     };
-    const timer = setTimeout(lock, Math.max(0, until - Date.now()));
+    const timer = setTimeout(lock, Math.max(0, until - performance.now()));
     const resume = AppState.addEventListener('change', status => {
-      if (status === 'active' && Date.now() >= until) lock();
+      // The monotonic clock can pause in deep sleep. Ask the server again
+      // before resuming a temporary session, regardless of the phone date.
+      if (status === 'active') lock();
     });
     return () => { clearTimeout(timer); resume.remove(); };
   }, [until]);

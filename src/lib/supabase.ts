@@ -4,6 +4,7 @@ import "react-native-url-polyfill/auto";
 import { createClient, navigatorLock, processLock } from "@supabase/supabase-js";
 import { Platform } from "react-native";
 
+import { forAuthScheduler } from './serverClock';
 import { env } from "@/lib/env";
 import { credentialStorage, sessionStorageForProject } from './credentialStorage';
 
@@ -33,7 +34,8 @@ export async function withSocialVerifier<T>(verifier: SocialVerifier, operation:
 const authStorage = storage && {
   async getItem(key: string) {
     if (socialVerifier && key === verifierKey) return socialVerifier.value;
-    return storage.getItem(key);
+    const raw = await storage.getItem(key);
+    return key === storageKey ? forAuthScheduler(raw) : raw;
   },
   async setItem(key: string, value: string) {
     if (socialVerifier && key === verifierKey) socialVerifier.value = value;

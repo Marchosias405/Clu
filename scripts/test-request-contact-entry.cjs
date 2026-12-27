@@ -72,10 +72,12 @@ function harness(kind = 'contact', options = {}) {
     list.push({ args, resolve, reject }); return promise;
   };
   const modules = {
+    '../lib/serverClock': { serverNow: Date.now },
+    '@/context/ConfirmationProvider': { useConfirmation: () => () => {} },
     '@/components/RequestLayout': { __esModule: true, default: "View" },
     react,
     'react-native': { AppState, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', TextInput: 'TextInput',
-      Alert: { alert() {} }, StyleSheet: { create: value => value } },
+      StyleSheet: { create: value => value } },
     'expo-router': { useFocusEffect, useRouter: () => ({ push: value => { navigation.push(value); blur(); } }),
       useLocalSearchParams: () => ({ id: CHAT }), Redirect: 'Redirect' },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },

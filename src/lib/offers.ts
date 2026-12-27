@@ -61,10 +61,11 @@ export async function decideOffer(userId: string, offerId: string, action: Offer
   await assertOfferSession(userId);
 }
 
-export async function renewOffer(userId: string, offerId: string, expectedRound: number, message: string, expectedPoints: number) {
+export async function renewOffer(userId: string, offerId: string, expectedRound: number, message: string, expectedPoints: number, sameRoundWithdrawal = false) {
   if (message.trim().length > 1000) throw new Error('Keep your message within 1,000 characters.');
   const session = await assertOfferSession(userId);
-  const { error } = await supabase.rpc('renew_my_request_offer_for_terms', {
+  const rpc = sameRoundWithdrawal ? 'reoffer_my_withdrawn_offer_for_terms' : 'renew_my_request_offer_for_terms';
+  const { error } = await supabase.rpc(rpc, {
     p_offer_id: offerId, p_expected_round: expectedRound, p_expected_points: expectedPoints, p_message: message.trim() || null,
   }).setHeader('Authorization', `Bearer ${session.access_token}`);
   if (error) throw error;
@@ -82,6 +83,7 @@ export async function reopenRequest(userId: string, requestId: string, expectedR
 
 export function offerError(error: unknown) {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+  if (code === 'P0005') return 'You’ve offered several times. Wait five minutes, then refresh and try again.';
   if (code === 'P0004') return 'You can have at most 3 active requests. Complete or cancel an active request and try again.';
   if (code === 'P0002') return 'Not enough available points to accept this helper. Check your balance and reserved points in Profile.';
   if (code === '22023') return 'This request or offer has changed. Refresh to see its latest status.';

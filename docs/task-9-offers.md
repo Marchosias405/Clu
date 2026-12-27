@@ -1,5 +1,11 @@
 # Task 9 — Request Offers
 
+## Changes following v38 testing
+
+Helpers can offer again after withdrawing from the same open round. Each helper can have one active offer per request. To limit repeated alerts, the server allows up to four submissions from that helper per request round in five minutes, including the first offer. The poster must review the latest offer before accepting it. A poster’s decline still requires a new round.
+
+On updated clients, either participant can submit a rating for a completed or cancelled assignment. The recipient sees the score right away and it counts toward their reliability without a reply. Other eligible viewers see only the existing profile summary. Ratings remain final. The earlier blind-rating agreement below still applies to submissions from older clients, including scores already waiting for a reply.
+
 **Current status (September 26, 2026):** All Task 9 local, hosted and manual phone gates passed. All ten migrations through `20260926085648` are applied in Development and Preview, with 770 SQL assertions passing in each and existing data preserved. The user confirmed the cancelled-assignment phone tests on Preview build `016bd2fd`, plus the earlier offline refresh/save test and fresh password-reset link. Final review and required GitHub CI passed on head `861efb1`; [PR #27](https://github.com/Marchosias405/Clu/pull/27) merged into `main` at `2b3c081` on September 26. Task 9 is complete. Earlier sections retain historical checkpoint results.
 
 ## Checkpoint 1: local backend (2026-09-11, America/Vancouver)

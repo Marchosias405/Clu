@@ -1,7 +1,8 @@
+import { useConfirmation } from '@/context/ConfirmationProvider';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { loadRequestRatingPage, ratingError, submitRequestRating, type AssignmentRatingContext } from '../lib/ratings';
 
@@ -10,6 +11,7 @@ type RatingHistory = { scope: string; items: AssignmentRatingContext[]; hasMore:
 type Scoped<T> = { scope: string; value: T };
 
 export default function RequestRating({ requestId, requestRevision = '', disabled = false, onChanged }: Props) {
+  const confirmAction = useConfirmation();
   const { user } = useAuth();
   const userId = user?.id;
   const scope = `${userId}:${requestId}`;
@@ -114,10 +116,9 @@ export default function RequestRating({ requestId, requestRevision = '', disable
     if (!ready || !score || context.my_score !== null) return;
     const epoch = focusEpoch.current;
     const person = context.counterparty_display_name || `this ${context.counterparty_role}`;
-    Alert.alert('Submit your rating?', `Give ${person} ${score} out of 5 stars for the ${context.outcome} assignment (round ${context.offer_round})? You cannot change your rating after saving. Both scores become visible only after you have both rated this assignment.`, [
-      { text: 'Keep editing', style: 'cancel' },
+    confirmAction('Submit your rating?', `Give ${person} ${score} out of 5 stars for the ${context.outcome} assignment (round ${context.offer_round})? They’ll see your rating right away. You can’t change it later.`, 'Keep editing',
       { text: 'Submit rating', onPress: () => { void perform(context, score, epoch); } },
-    ]);
+    );
   };
 
   if (!userId || (visible && !visible.items.length && !error)) return null;
@@ -135,13 +136,14 @@ export default function RequestRating({ requestId, requestRevision = '', disable
         <Text style={styles.text}>Your experience with {context.counterparty_display_name || `the ${context.counterparty_role}`}.</Text>
         {context.outcome === 'cancelled' && <Text style={styles.text}>You can still rate each other after a cancelled job.</Text>}
         {!!actionError && <Text accessibilityRole="alert" style={styles.error}>{actionError}</Text>}
+        {context.received_score !== null && <Text style={styles.label}>Their rating of you: {context.received_score} out of 5 stars</Text>}
         {context.my_score !== null ? <>
           <Text style={styles.label}>Your rating: {context.my_score} out of 5 stars</Text>
-          {context.published && context.received_score !== null
-            ? <><Text style={styles.label}>Their rating of you: {context.received_score} out of 5 stars</Text><Text style={styles.text}>Both ratings now count toward reliability.</Text></>
-            : <Text style={styles.text}>Rating saved. Both scores stay private until the other person rates.</Text>}
+          <Text style={styles.text}>{context.published
+            ? 'Your rating now counts toward their reliability.'
+            : 'You submitted this rating under the earlier rules. It stays private until they rate you.'}</Text>
         </> : <>
-          <Text style={styles.text}>Both scores stay private until you both submit. Your saved rating cannot be changed.</Text>
+          <Text style={styles.text}>They’ll see your rating right away, even if they haven’t rated you. You can’t change it later.</Text>
           <View style={styles.stars}>
             {[1, 2, 3, 4, 5].map(value => <Pressable key={value} accessibilityRole="radio" accessibilityLabel={`Round ${context.offer_round}: ${value} out of 5 stars`} accessibilityState={{ checked: score === value, disabled: !canRate }} disabled={!canRate} style={[styles.star, !canRate && styles.disabled]} onPress={() => setSelections(previous => ({ scope, value: { ...(previous?.scope === scope ? previous.value : {}), [context.offer_round]: value } }))}>
               <Ionicons name={value <= score ? 'star' : 'star-outline'} size={32} color="#9B1C31" />

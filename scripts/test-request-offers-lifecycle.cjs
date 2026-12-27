@@ -71,7 +71,11 @@ function harness() {
       calls.push({ kind: 'write', userId: expectedUser, offerId, action });
       return pending.promise.then(() => { rows.get(expectedUser).find(row => row.id === offerId).status = action; });
     },
-    renewOffer() { throw Error('Unexpected renewal in withdrawal regression'); },
+    async renewOffer(expectedUser, offerId, round, message, points, sameRoundWithdrawal) {
+      calls.push({ kind: 'renew', userId: expectedUser, offerId, round, points, sameRoundWithdrawal });
+      const row = rows.get(expectedUser).find(item => item.id === offerId);
+      Object.assign(row, { status: 'pending', message, offer_round: round, id: 'replacement' });
+    },
     submitOffer() { throw Error('Unexpected creation in withdrawal regression'); },
     offerError: error => error.message,
   };
@@ -88,10 +92,13 @@ function harness() {
   }
   const exports = {};
   const modules = {
+    '../lib/serverClock': { serverNow: Date.now },
+    '@/context/ConfirmationProvider': { useConfirmation: () => (title, message, cancel, action) =>
+      alerts.push({ title, message, cancel, action }) },
     '@/components/RequestLayout': { __esModule: true, default: "View" },
     react,
     'react-native': { Platform: { OS: 'android' }, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', Text: 'Text', TextInput: 'TextInput', View: 'View',
-      StyleSheet: { create: value => value }, Alert: { alert: (title, message, buttons) => alerts.push({ title, message, buttons }) } },
+      StyleSheet: { create: value => value } },
     'expo-router': { useFocusEffect, useRouter: () => ({ push: () => blur() }) },
     '../context/AuthContext': { useAuth: () => ({ user: { id: userId } }) },
     '../context/RequestsContext': { useRequests: () => ({ invalidate: () => { invalidations += 1; } }) },
@@ -153,8 +160,8 @@ function harness() {
   }
   function confirmWithdrawal() {
     press('Withdraw offer');
-    const confirmation = alerts.at(-1).buttons.find(item => item.text === 'Withdraw');
-    assert.ok(confirmation);
+    const confirmation = alerts.at(-1).action;
+    assert.equal(confirmation.text, 'Withdraw');
     confirmation.onPress();
     render();
     assert.equal(button('Refresh offers').props.disabled, true);
@@ -254,12 +261,46 @@ function pass(message) { checks++; console.log('PASS ' + message); }
   {
     const app = harness();
     await app.settle(); app.press('Withdraw offer');
-    const staleConfirmation = app.alerts.at(-1).buttons.find(item => item.text === 'Withdraw');
+    const staleConfirmation = app.alerts.at(-1).action;
+    assert.equal(staleConfirmation.text, 'Withdraw');
     app.blur(); app.focus(); await app.settle();
     staleConfirmation.onPress(); await app.settle();
     assert.equal(app.mutations.length, 0);
     assert.equal(app.button('Withdraw offer').props.disabled, false);
     pass('a confirmation from an earlier focus session cannot submit after returning');
+  }
+  {
+    const app = harness();
+    await app.settle(); app.confirmWithdrawal();
+    app.mutations[0].resolve(); await app.settle();
+    app.press('Offer again');
+    const confirmation = app.alerts.at(-1).action;
+    assert.equal(confirmation.text, 'Confirm offer');
+    confirmation.onPress(); confirmation.onPress();
+    await app.settle();
+    assert.deepEqual(app.calls.filter(c => c.kind === 'renew'), [{
+      kind: 'renew', userId: 'helper-a', offerId: 'offer-helper-a', round: 1, points: 10, sameRoundWithdrawal: true,
+    }]);
+    assert.ok(!app.content().includes('Offer again'));
+    app.confirmWithdrawal();
+    assert.equal(app.mutations[1].offerId, 'replacement');
+    app.mutations[1].resolve(); await app.settle();
+    pass('same-round withdrawal allows one confirmed replacement and subsequent actions use the new ID');
+  }
+  {
+    const app = harness();
+    const row = app.rows.get('helper-a')[0];
+    row.status = 'rejected';
+    await app.settle(); app.press('Refresh offers'); await app.settle();
+    assert.ok(!app.content().includes('Offer again'));
+    row.request_offer_round = 2;
+    app.press('Refresh offers'); await app.settle();
+    app.press('Offer again'); app.alerts.at(-1).action.onPress(); await app.settle();
+    assert.equal(app.calls.find(c => c.kind === 'renew').sameRoundWithdrawal, false);
+    row.status = 'withdrawn'; row.request_status = 'cancelled';
+    app.press('Refresh offers'); await app.settle();
+    assert.ok(!app.content().includes('Offer again'));
+    pass('poster declines still require a new round and closed requests stay closed');
   }
   console.log('Offer lifecycle checks passed: ' + checks + '.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,3 +1,4 @@
+import { ConfirmationProvider } from "@/context/ConfirmationProvider";
 import { LegalDocumentsProvider } from "@/context/LegalDocumentsProvider";
 import { LoadingState } from "@/components/LoadingState";
 import { DefaultTheme, ThemeProvider } from "@react-navigation/native";
@@ -192,7 +193,7 @@ function RootNavigator() {
   }
 
   return (
-    <>
+    <ConfirmationProvider>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Protected
           guard={
@@ -266,7 +267,7 @@ function RootNavigator() {
             : "dark"
         }
       />
-    </>
+    </ConfirmationProvider>
   );
 }
 

@@ -1,8 +1,9 @@
+import { useConfirmation } from '@/context/ConfirmationProvider';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import ScreenHeader from '../../../../components/ScreenHeader';
 import { useAuth } from '../../../../context/AuthContext';
 import { getCourseClassmates } from '../../../../lib/courses';
@@ -56,6 +57,7 @@ function InviteGroupMemberScreen() {
 }
 
 function AccountInvite({ userId, conversationId }: { userId: string; conversationId: string }) {
+  const confirmAction = useConfirmation();
   const router = useRouter();
   const storageKey = useMemo(() => `campusclutch:group-invitation-attempt:v1:${encodeURIComponent(env.supabaseUrl)}:${userId}:${conversationId}`,
     [conversationId, userId]);
@@ -198,45 +200,43 @@ function AccountInvite({ userId, conversationId }: { userId: string; conversatio
     ? item.profileId === savedAttempt.profileId
     : !query || `${item.displayName} ${item.major ?? ''}`.toLocaleLowerCase().includes(query));
 
-  const discardAttempt = () => Alert.alert('Discard this saved invitation attempt?',
-    'The invitation may already have been created. Refresh first if possible. Discarding lets you choose someone else and gives the next invite a new retry identity; it does not revoke an existing invitation.', [
-      { text: 'Keep attempt', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => {
-        if (!active() || actionBusy.current || loadBusy.current) return;
-        actionBusy.current = true;
-        setInvitingId(savedAttempt?.profileId ?? null);
-        void persistAttempt(null).then(() => {
-          if (!active()) return;
-          actionBusy.current = false;
-          setInvitingId(null);
-          setError('');
-          void load();
-        }).catch(() => {
-          if (!active()) return;
-          actionBusy.current = false;
-          setInvitingId(null);
-          setStorageError('Unable to discard the saved invitation attempt. It remains available for an exact retry.');
-        });
-      } },
-    ]);
+  const discardAttempt = () => confirmAction('Discard this saved invitation attempt?',
+    'The invitation may already have been created. Refresh first if possible. Discarding lets you choose someone else and gives the next invite a new retry identity; it does not revoke an existing invitation.', 'Keep attempt',
+    { text: 'Discard', style: 'destructive', onPress: () => {
+      if (!active() || actionBusy.current || loadBusy.current) return;
+      actionBusy.current = true;
+      setInvitingId(savedAttempt?.profileId ?? null);
+      void persistAttempt(null).then(() => {
+        if (!active()) return;
+        actionBusy.current = false;
+        setInvitingId(null);
+        setError('');
+        void load();
+      }).catch(() => {
+        if (!active()) return;
+        actionBusy.current = false;
+        setInvitingId(null);
+        setStorageError('Unable to discard the saved invitation attempt. It remains available for an exact retry.');
+      });
+    } },
+  );
 
-  const resetUnreadableAttempt = () => Alert.alert('Reset unreadable invitation data?',
-    'An earlier invitation may already exist. Resetting only removes the unreadable retry data from this device; it does not revoke an invitation.', [
-      { text: 'Keep data', style: 'cancel' },
-      { text: 'Reset', style: 'destructive', onPress: () => {
-        if (!active() || actionBusy.current || loadBusy.current) return;
-        actionBusy.current = true;
-        void persistAttempt(null).then(() => {
-          if (!active()) return;
-          actionBusy.current = false;
-          void load();
-        }).catch(() => {
-          if (!active()) return;
-          actionBusy.current = false;
-          setStorageError('Unable to reset the saved invitation data. Try again when device storage is available.');
-        });
-      } },
-    ]);
+  const resetUnreadableAttempt = () => confirmAction('Reset unreadable invitation data?',
+    'An earlier invitation may already exist. Resetting only removes the unreadable retry data from this device; it does not revoke an invitation.', 'Keep data',
+    { text: 'Reset', style: 'destructive', onPress: () => {
+      if (!active() || actionBusy.current || loadBusy.current) return;
+      actionBusy.current = true;
+      void persistAttempt(null).then(() => {
+        if (!active()) return;
+        actionBusy.current = false;
+        void load();
+      }).catch(() => {
+        if (!active()) return;
+        actionBusy.current = false;
+        setStorageError('Unable to reset the saved invitation data. Try again when device storage is available.');
+      });
+    } },
+  );
 
   const invite = async (classmate: CourseClassmate) => {
     if (!active() || !restored || storageError || operation.current || actionBusy.current || loadBusy.current

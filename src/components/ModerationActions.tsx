@@ -1,3 +1,4 @@
+import { serverNow } from '../lib/serverClock';
 import { router, type Href } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TextInput, View } from 'react-native';
@@ -60,7 +61,7 @@ export default function ModerationActions({ userId, reportId, expectedVersion, r
     <Text style={styles.heading}>Student account</Text>
     <Text style={styles.body}>Warnings · {context.warning_count}</Text>
     <Text style={styles.small}>Every third warning suspends the student for 7 days.</Text>
-    {context.suspended_until && Date.parse(context.suspended_until) > Date.now() ? <Text style={styles.body}>Suspended until {new Date(context.suspended_until).toLocaleString()}</Text> : null}
+    {context.suspended_until && Date.parse(context.suspended_until) > serverNow() ? <Text style={styles.body}>Suspended until {new Date(context.suspended_until).toLocaleString(undefined, { timeZone: 'America/Vancouver' })}</Text> : null}
     {context.review_removed ? <Text style={styles.body}>Review hidden from the course page and statistics. The student can post a revision.</Text> : null}
     {context.current_review && !context.review_removed ? <View style={styles.notice}>
       <Text style={styles.subheading}>Current review</Text>
@@ -74,7 +75,7 @@ export default function ModerationActions({ userId, reportId, expectedVersion, r
     </View> : null}
     {context.actions.filter(item => !corrections.some(c => c.id === item.id)).map(action => <View key={action.id} style={styles.notice}>
       <Text style={styles.subheading}>{{ warn: 'Warning sent', suspend_7_days: '7-day suspension', remove_review: 'Review hidden', remove_request: 'Request removed' }[action.kind]}</Text>
-      <Text style={styles.small}>{new Date(action.created_at).toLocaleString()}</Text>
+      <Text style={styles.small}>{new Date(action.created_at).toLocaleString(undefined, { timeZone: 'America/Vancouver' })}</Text>
       {action.revoked_at && <Text style={styles.subheading}>Removed</Text>}
       <Text style={styles.value}>{action.reason}</Text>
       {action.automatic_suspension && <Text style={styles.body}>This warning led to a 7-day suspension.</Text>}

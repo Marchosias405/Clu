@@ -15,6 +15,16 @@ See what a course is like before enrolling. Clu brings student-written reviews, 
 
 Screens show sample reviews, profiles and postings.
 
+## After the Preview v38 friend test
+
+The three-person test passed on v38. These follow-up fixes still need a new build and a phone retest. Apply the [individual ratings](supabase/migrations/20261227014659_individual_assignment_ratings.sql) and [repeat offers](supabase/migrations/20261227014718_reoffer_after_withdrawal.sql) migrations before testing the updated clients.
+
+- [ ] Add a course and cancel a request action. Check that Clu shows its own dialog and that Cancel leaves the request unchanged.
+- [ ] From Profile, open Delete account and use Android Back. Repeat with Keep my account. Both should return to Profile and clear the form.
+- [ ] While signed in, move the phone clock ahead two hours, then one day. Reopen Clu each time and check account access, course dates and Vancouver request deadlines. Restore automatic time before testing authenticator codes.
+- [ ] Offer help, withdraw and offer again with a new note. The poster should see one active offer. A stale acceptance of the withdrawn offer must fail.
+- [ ] Complete the request and have only one student rate it. Refresh the other profile and check the score and count. The other student can rate independently. Older ratings submitted under the mutual-rating policy keep their original privacy terms.
+
 ## Backup email · next release
 
 Students with two-step verification can add one independent inbox under **Profile → Two-step verification → Add backup email**. Confirm the address with the emailed code, then choose **Use my backup email** at sign-in if you can’t use the authenticator. The code gives access on one device for up to eight hours. Your usual authenticator stays on. A separate verified SFU address remains available to eligible students without a custom backup.
@@ -73,7 +83,7 @@ Clu began as a five-tab prototype with sample data. These milestones track its d
 | 6 · Student profiles | Added onboarding, editable profiles, interests, private avatars and controls for who can discover a student. |
 | 7 · Courses and reviews | Imported Fall 2026 and Spring 2027 SFU offerings and connected classmates through enrolment. Students can read reviews before joining and review courses taken in earlier terms. |
 | 8 · Campus requests | Students can post delivery, pickup, event and study requests with deadlines, filter the feed by category, and edit or cancel their own requests. |
-| 9 · Offers and points | Accepting an offer reserves the points for one helper. Completion pays the helper, cancellation releases the reservation, and ratings appear after both students submit. |
+| 9 · Offers and points | Accepting an offer reserves the points for one helper. Completion pays the helper, cancellation releases the reservation, and the updated app shows each new rating as soon as it is submitted. |
 | 10 · Messaging | Built private realtime DMs, request-linked conversations, read receipts and unread counts. Students can open a classmate’s profile from a conversation. |
 | 11 · Notifications | Connected the bell inbox and Android push to messages and offer decisions. Confirmed background DM delivery on a phone. Public requests stay in the feed by default. |
 | 12 · Automated tests | Added component tests, pgTAP checks for row-level security and two-student browser tests to CI. A local run passed 59 concurrency cases, including competing offers and points transfers. [CI workflow](.github/workflows/ci.yml) |

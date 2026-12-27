@@ -1,3 +1,4 @@
+import { serverNow, syncServerClock } from './serverClock';
 import type { User } from '@supabase/supabase-js';
 import { Linking, Platform } from 'react-native';
 import { credentialStorage, webOperationStorage } from './credentialStorage';
@@ -27,7 +28,7 @@ async function pruneAbandonedAttempts() {
   for (const key of await webOperationStorage.getAllKeys()) {
     if (!key.startsWith(attemptPrefix)) continue;
     const expires = Number(key.slice(attemptPrefix.length).split(':')[0]);
-    if (expires <= Date.now()) await webOperationStorage.removeItem(key);
+    if (expires <= serverNow()) await webOperationStorage.removeItem(key);
   }
 }
 
@@ -67,7 +68,8 @@ export async function startSocialSignIn(provider: SocialProvider, invite = '') {
       || target.searchParams.get('code_challenge_method')?.toLowerCase() !== 's256') {
     throw new Error('A secure sign-in connection is unavailable on this device.');
   }
-  const expires = Date.now() + lifetime;
+  await syncServerClock();
+  const expires = serverNow() + lifetime;
   const id = Platform.OS === 'web' ? expires + ':' + challenge : 'native';
   const attempt = JSON.stringify({ code, provider, expires, verifier: verifier.value });
   await credentialStorage.setItem(attemptPrefix + id, attempt);
@@ -102,7 +104,8 @@ async function exchangeOnce(code: string) {
     if (!key || !raw || !draft) return;
     await credentialStorage.compareExchange(key, raw, null);
     if (Platform.OS === 'web' && currentAttemptKey() === key) window.sessionStorage.removeItem(attemptPrefix);
-    if (draft.expires > Date.now() && draft.provider === data.user.app_metadata.provider && invitePattern.test(draft.code)) {
+    await syncServerClock();
+    if (draft.expires > serverNow() && draft.provider === data.user.app_metadata.provider && invitePattern.test(draft.code)) {
       await credentialStorage.setItem(draftKey + ':' + data.user.id, JSON.stringify({ code: draft.code, expires: draft.expires }));
     }
   } catch { /* The student can enter the invite during onboarding. */ }
@@ -119,7 +122,7 @@ export async function getSocialInvite(userId: string): Promise<string> {
   const raw = await credentialStorage.getItem(draftKey + ':' + userId);
   if (!raw) return '';
   const draft = JSON.parse(raw);
-  return draft.expires > Date.now() && invitePattern.test(draft.code) ? draft.code : '';
+  return draft.expires > serverNow() && invitePattern.test(draft.code) ? draft.code : '';
 }
 
 export async function attachSocialInvite(invite: string) {

@@ -9,6 +9,7 @@ export type RequestRatingContext = {
   counterparty_display_name: string | null;
   counterparty_role: 'poster' | 'helper';
   my_score: number | null;
+  /** Publication of my outgoing rating. A received score is independent. */
   published: boolean;
   received_score: number | null;
 };
@@ -45,7 +46,7 @@ export async function loadRequestRatingPage(userId: string, requestId: string, o
 export async function submitRequestRating(userId: string, requestId: string, expectedRound: number, score: number): Promise<void> {
   if (!Number.isInteger(score) || score < 1 || score > 5) throw new Error('Choose a rating from 1 to 5 stars.');
   const session = await assertOfferSession(userId);
-  const { error } = await supabase.rpc('submit_request_rating', {
+  const { error } = await supabase.rpc('submit_individual_request_rating', {
     p_request_id: requestId, p_expected_round: expectedRound, p_score: score,
   }).setHeader('Authorization', `Bearer ${session.access_token}`);
   if (error) throw error;

@@ -1,18 +1,14 @@
 /* global __dirname */
 // Exercise the actual typed rating service through local Auth/PostgREST only.
 const fs = require('node:fs');
-const cp = require('node:child_process');
+const { localClientConfig, localSql: sql } = require('./local-student-fixtures.cjs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const root = require('node:path').resolve(__dirname, '..');
 const { createClient } = require(root + '/node_modules/@supabase/supabase-js');
 const ts = require(root + '/node_modules/typescript');
-const env = Object.fromEntries(fs.readFileSync(root + '/.env.local', 'utf8').split(/\r?\n/)
-  .filter(line => line.includes('=') && !line.startsWith('#'))
-  .map(line => { const index = line.indexOf('='); return [line.slice(0, index), line.slice(index + 1).trim().replace(/^['"]|['"]$/g, '')]; }));
-if (env.EXPO_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321') throw Error('Local API required');
-const key = env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+const { url, key } = localClientConfig();
 const users = [];
 const compiled = Object.fromEntries(['offers', 'ratings', 'points'].map(name => [name, ts.transpileModule(
   fs.readFileSync(root + '/src/lib/' + name + '.ts', 'utf8'),
@@ -20,11 +16,6 @@ const compiled = Object.fromEntries(['offers', 'ratings', 'points'].map(name => 
 let checks = 0;
 const pass = message => { checks += 1; console.log('PASS ' + message); };
 
-function sql(query) {
-  const out = cp.spawnSync('psql', ['-X', '-h', '127.0.0.1', '-p', '54322', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', query],
-    { env: { ...process.env, PGPASSWORD: 'postgres' }, encoding: 'utf8' });
-  if (out.status !== 0) throw Error(out.stderr);
-}
 
 function service(client, name = 'ratings') {
   const exports = {};
@@ -42,7 +33,7 @@ async function rpc(user, name, args) {
 }
 
 async function account() {
-  const client = createClient(env.EXPO_PUBLIC_SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const email = 'rating-api-' + crypto.randomUUID() + '@sfu.ca', password = crypto.randomBytes(24).toString('hex');
   const signup = await client.auth.signUp({ email, password });
   if (signup.error) throw signup.error;
@@ -58,7 +49,7 @@ async function account() {
 
 async function fixture(owner, helper, campus) {
   const request = await rpc(owner, 'save_my_request', { p_payload: {
-    category: 'delivery', title: 'Mutual ratings API fixture', description: 'Temporary rating integration request.',
+    category: 'delivery', title: 'Individual ratings API fixture', description: 'Temporary rating integration request.',
     campus_id: campus, room_location: 'Library', deadline_at: '2099-01-01T00:00:00Z', points: 10,
     item_size: 'small', details: { pickup_location: 'Cafe', dropoff_location: 'Library' },
   } });
@@ -102,7 +93,7 @@ async function fixture(owner, helper, campus) {
     await assert.rejects(() => summary(other, helper, request), error => error.code === '42501');
     pass('private helper reliability cannot be exposed by guessing a profile and request ID');
     await assert.rejects(() => owner.api.submitRequestRating(owner.id, request, 2, 5), error => error.code === '22023');
-    const badScore = await owner.client.rpc('submit_request_rating', { p_request_id: request, p_expected_round: 1, p_score: 6 });
+    const badScore = await owner.client.rpc('submit_individual_request_rating', { p_request_id: request, p_expected_round: 1, p_score: 6 });
     assert.equal(badScore.error?.code, '22023');
     pass('server rejects stale round and out-of-range scores through PostgREST');
 
@@ -115,9 +106,9 @@ async function fixture(owner, helper, campus) {
       },
     }) };
     await assert.rejects(() => service(ambiguousClient).submitRequestRating(owner.id, request, 1, 5), /connection lost/);
-    const waiting = await context(owner);
-    assert.equal(waiting.my_score, 5); assert.equal(waiting.received_score, null); assert.equal(waiting.published, false);
-    pass('refresh recovers the saved private rating after an ambiguous offline response');
+    const saved = await context(owner);
+    assert.equal(saved.my_score, 5); assert.equal(saved.received_score, null); assert.equal(saved.published, true);
+    pass('refresh recovers the published rating after an ambiguous offline response');
     await rate(owner, 5);
     await assert.rejects(() => rate(owner, 4), error => error.code === '23505');
     const ownRows = await owner.client.from('request_ratings').select('*').eq('request_id', request);
@@ -125,17 +116,18 @@ async function fixture(owner, helper, campus) {
     assert.equal(ownRows.data.length, 1); assert.equal(ownRows.data[0].score, 5);
     assert.equal(ownRows.data[0].ratee_id, helper.id);
     pass('exact retry preserves one immutable rating addressed to the correct helper');
-    const hidden = await context(helper);
-    assert.equal(hidden.my_score, null); assert.equal(hidden.received_score, null); assert.equal(hidden.published, false);
-    assert.deepEqual(Object.keys(hidden).sort(), ['eligible', 'request_id', 'offer_round', 'counterparty_id', 'counterparty_display_name', 'counterparty_role', 'my_score', 'published', 'received_score'].sort());
-    pass('counterparty context returns no hidden score or additional private fields');
-    const hiddenRows = await helper.client.from('request_ratings').select('*').eq('request_id', request);
-    if (hiddenRows.error) throw hiddenRows.error;
-    assert.equal(hiddenRows.data.length, 0);
-    pass('direct REST table reads cannot reveal the incoming private rating');
-    assert.equal((await summary(helper, helper)).rating_count, 0);
-    assert.equal((await summary(owner, helper, request)).rating_count, 0);
-    pass('both self and authorized helper summaries exclude unpublished ratings');
+    const incoming = await context(helper);
+    assert.equal(incoming.my_score, null); assert.equal(incoming.received_score, 5); assert.equal(incoming.published, false);
+    assert.deepEqual(Object.keys(incoming).sort(), ['eligible', 'request_id', 'offer_round', 'counterparty_id', 'counterparty_display_name', 'counterparty_role', 'my_score', 'published', 'received_score'].sort());
+    pass('helper receives the first rating before giving one back');
+    const incomingRows = await helper.client.from('request_ratings').select('score').eq('request_id', request);
+    if (incomingRows.error) throw incomingRows.error;
+    assert.deepEqual(incomingRows.data, [{ score: 5 }]);
+    pass('the recipient can read their published rating through REST');
+    assert.equal((await summary(helper, helper)).rating_count, 1);
+    assert.equal((await summary(owner, helper, request)).rating_count, 1);
+    assert.equal((await summary(owner, owner)).rating_count, 0);
+    pass('only the recipient’s summary changes on the first submission');
     const forged = await helper.client.from('request_ratings').insert({ request_id: request, offer_round: 1, rater_id: owner.id, ratee_id: helper.id, score: 1 });
     const overwritten = await owner.client.from('request_ratings').update({ score: 1 }).eq('request_id', request);
     const erased = await owner.client.from('request_ratings').delete().eq('request_id', request);
@@ -146,7 +138,7 @@ async function fixture(owner, helper, campus) {
     const publicOwner = await context(owner), publicHelper = await context(helper);
     assert.equal(publicOwner.published, true); assert.equal(publicOwner.my_score, 5); assert.equal(publicOwner.received_score, 3);
     assert.equal(publicHelper.published, true); assert.equal(publicHelper.my_score, 3); assert.equal(publicHelper.received_score, 5);
-    pass('second submission publishes both correctly attributed scores');
+    pass('the second submission adds the other score independently');
     assert.equal((await summary(owner, owner)).average_score, 3);
     assert.equal((await summary(helper, helper)).average_score, 5);
     assert.equal((await summary(owner, helper, request)).rating_count, 1);
@@ -169,12 +161,14 @@ async function fixture(owner, helper, campus) {
     await assert.rejects(() => summary(other, helper), error => error.code === '42501');
     pass('published individual ratings and private profile summaries remain hidden from unrelated viewers');
     sql(`update public.profiles set is_discoverable=true where id='${helper.id}';`);
+    await assert.rejects(() => summary(other, helper), error => error.code === '42501');
+    sql(`update public.profiles set is_discoverable=true where id='${other.id}';`);
     const discoverable = await summary(other, helper);
     assert.deepEqual(Object.keys(discoverable).sort(), ['profile_id', 'rating_count', 'average_score'].sort());
     assert.equal(discoverable.rating_count, 1); assert.equal(discoverable.average_score, 5);
     pass('discoverable profile summary exposes only approved aggregate fields');
-    const anon = createClient(env.EXPO_PUBLIC_SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
-    const anonRating = await anon.rpc('submit_request_rating', { p_request_id: request, p_expected_round: 1, p_score: 5 });
+    const anon = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    const anonRating = await anon.rpc('submit_individual_request_rating', { p_request_id: request, p_expected_round: 1, p_score: 5 });
     const anonSummary = await anon.rpc('get_profile_rating_summary', { p_profile_id: helper.id });
     const anonContext = await anon.rpc('get_request_rating_context', { p_request_id: request });
     assert.equal(anonRating.error?.code, '42501'); assert.equal(anonSummary.error?.code, '42501'); assert.equal(anonContext.error?.code, '42501');
@@ -184,12 +178,13 @@ async function fixture(owner, helper, campus) {
     await rpc(owner, 'decide_request_offer_for_round', { p_offer_id: second.offer, p_action: 'accepted', p_expected_round: 1, p_expected_points: 10 });
     await rpc(owner, 'complete_my_request', { p_request_id: second.request, p_expected_round: 1 });
     await owner.api.submitRequestRating(owner.id, second.request, 1, 1);
-    assert.equal((await summary(other, helper)).average_score, 5);
+    assert.equal((await summary(other, helper)).average_score, 3);
+    assert.equal((await summary(owner, owner)).average_score, 3);
     await helper.api.submitRequestRating(helper.id, second.request, 1, 5);
     assert.equal((await summary(other, helper)).average_score, 3);
     assert.equal((await summary(other, helper)).rating_count, 2);
     assert.equal((await summary(owner, owner)).average_score, 4);
-    pass('second request changes each average only after mutual publication');
+    pass('each submission on the second request immediately changes its recipient’s average');
 
     const cancelled = await fixture(owner, helper, campus.data.id);
     const cancellationOwnerWallet = await rpc(owner, 'get_my_points');
@@ -212,12 +207,12 @@ async function fixture(owner, helper, campus) {
     assert.equal((await other.api.loadRequestRatingPage(other.id, cancelled.request)).items.length, 0);
     pass('cancelled history is paged by assignment and never substituted into the current-round context');
     await owner.api.submitRequestRating(owner.id, cancelled.request, 1, 2);
-    const cancelledHidden = (await helper.api.loadRequestRatingPage(helper.id, cancelled.request)).items[0];
-    assert.equal(cancelledHidden.received_score, null); assert.equal(cancelledHidden.published, false);
+    const cancelledIncoming = (await helper.api.loadRequestRatingPage(helper.id, cancelled.request)).items[0];
+    assert.equal(cancelledIncoming.received_score, 2); assert.equal(cancelledIncoming.my_score, null);
     await helper.api.submitRequestRating(helper.id, cancelled.request, 1, 4);
     const cancelledPublished = (await helper.api.loadRequestRatingPage(helper.id, cancelled.request)).items[0];
     assert.equal(cancelledPublished.received_score, 2); assert.equal(cancelledPublished.published, true);
-    pass('cancelled assignment scores stay private until both participants rate');
+    pass('a cancelled assignment also shows an incoming rating before a reply');
     const replacementOffer = await rpc(other, 'create_my_request_offer_for_terms', { p_request_id: cancelled.request, p_expected_round: 2, p_expected_points: 10 });
     await rpc(owner, 'decide_request_offer_for_round', { p_offer_id: replacementOffer, p_action: 'accepted', p_expected_round: 2, p_expected_points: 10 });
     await service(helper.client, 'points').cancelAcceptedHelp(helper.id, cancelled.request, 1);

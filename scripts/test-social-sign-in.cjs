@@ -56,6 +56,7 @@ function harness(os = 'web', records = new Map(), tab = new Map()) {
   }
   const env = { supabaseUrl: endpoint, supabasePublishableKey: 'public-fixture' };
   const modules = {
+    './serverClock': { forAuthScheduler: raw => raw, serverNow: Date.now, syncServerClock: async () => {} },
     'react-native': { Platform: { OS: os }, Linking: { openURL: url => native.push(url) } },
     './credentialStorage': { credentialStorage: storage, sessionStorageForProject: () => storage,
       webOperationStorage: os === 'web' ? storage : undefined },

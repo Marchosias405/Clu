@@ -35,6 +35,7 @@ function harness() {
   }},
   'react-native':{},'expo-web-browser':{},
  };
+ mocks['./serverClock']={serverNow:Date.now};
  mocks['./sessionIdentity']={};
  mocks['./mfa']=loadLib('mfa',mocks);
  mocks['./deletionVerification']=loadLib('deletionVerification',mocks);

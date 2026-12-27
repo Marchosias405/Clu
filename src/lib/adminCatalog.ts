@@ -1,3 +1,4 @@
+import { serverNow } from './serverClock';
 import { moderationRpc } from './moderation';
 import { isReportId } from './safetyReports';
 
@@ -46,7 +47,7 @@ const date = (s: unknown): s is string => label(s) && /^\d{4}-\d{2}-\d{2}$/.test
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const validYear = (year: number) => Number.isInteger(year) && year >= 2000 && year <= 2200;
 
-export function semesterIssue(input: Semester, school: University, terms: CatalogTerm[], now = new Date()) {
+export function semesterIssue(input: Semester, school: University, terms: CatalogTerm[], now = new Date(serverNow())) {
   const { year, season, starts_on, ends_on } = input;
   if (school.code !== input.university) return 'Select a university.';
   if (!validYear(year)) return 'Enter a year from 2000 to 2200.';

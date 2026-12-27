@@ -1,3 +1,4 @@
+import { serverNow } from './serverClock';
 import { AppState } from "react-native";
 import { getAcademicTerms, getMyCourses } from "@/lib/courses";
 import type { MyCourse } from "@/types";
@@ -11,7 +12,7 @@ const calendar = new Intl.DateTimeFormat("en-CA", {
 });
 
 function campusDay() {
-  const parts = calendar.formatToParts(new Date());
+  const parts = calendar.formatToParts(new Date(serverNow()));
   return ["year", "month", "day"].map(type => parts.find(p => p.type === type)?.value).join("-");
 }
 

@@ -1,10 +1,12 @@
+import { serverNow } from '../../lib/serverClock';
+import { useConfirmation } from "@/context/ConfirmationProvider";
 import { LoadingSkeleton, LoadingNotice } from '@/components/LoadingState';
 import { MotionPressable as Pressable } from '@/components/motion';
 import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "../../components/ScreenHeader";
@@ -27,6 +29,7 @@ export default function AddCourseRoute() {
 }
 
 function AddCourseScreen({ userId }: { userId: string }) {
+  const confirmAction = useConfirmation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const active = useRef(false);
@@ -165,7 +168,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
       // Keep the confirmed membership visible on this screen, including upcoming terms.
       setMyCourses((previous) => [
         ...previous.filter((membership) => membership.id !== course.id),
-        { ...course, membershipStatus: "enrolled", joinedAt: new Date().toISOString(), endedAt: null },
+        { ...course, membershipStatus: "enrolled", joinedAt: new Date(serverNow()).toISOString(), endedAt: null },
       ]);
       setSubmitMessage(result === "already_enrolled"
         ? "This course is already in your Clu courses."
@@ -187,14 +190,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
     if (!active.current || submitBusy.current || renderedSearchEpoch !== searchEpoch.current || joinedCourseIds.current.includes(course.id)) return;
     const title = `Add ${course.code} to My Courses?`;
     const details = [course.title, course.term.displayName, courseDetailsLabel(course)].filter(Boolean).join(" · ");
-    if (Platform.OS === "web") {
-      if (window.confirm(`${title}\n\n${details}`)) void addCourse(course);
-    } else {
-      Alert.alert(title, details, [
-        { text: "Cancel", style: "cancel" },
-        { text: "Add course", onPress: () => void addCourse(course) },
-      ], { cancelable: true });
-    }
+    confirmAction(title, details, "Cancel", { text: "Add course", onPress: () => void addCourse(course) });
   };
 
   return (

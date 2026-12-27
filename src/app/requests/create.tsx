@@ -1,3 +1,5 @@
+import { serverNow } from '../../lib/serverClock';
+import { campusPickerDay, campusEndOfDay } from '../../lib/campusTime';
 import { MotionPressable as Pressable } from '@/components/motion';
 import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import DateTimePicker, {
@@ -132,7 +134,7 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
   const [form, setForm] = useState(emptyRequestForm);
   const { selectedRequestType, requestTitle, campus, roomLocation, pickupLocation, dropoffLocation,
     eventName, eventTask, courseOrSubject, studyTopic, description, pointsOffered, deadlineAt } = form;
-  const deadlineDate = deadlineAt ? new Date(deadlineAt) : null;
+  const deadlineDate = deadlineAt ? campusPickerDay(Date.parse(deadlineAt)) : null;
   const deadline = deadlineDate ? formatDeadlineDate(deadlineDate) : "";
   const baseline = useRef(JSON.stringify(emptyRequestForm));
   const lastForm = useRef(emptyRequestForm);
@@ -141,7 +143,7 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
   const [showCampusOptions, setShowCampusOptions] = useState(false);  
   const [showDeadlinePicker, setShowDeadlinePicker] = useState(false);
   const [showWebCalendar, setShowWebCalendar] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(new Date());
+  const [calendarMonth, setCalendarMonth] = useState(campusPickerDay(serverNow()));
   const [validationError, setValidationError] = useState("");
   const [invalidField, setInvalidField] = useState<ValidationField | null>(null);
 
@@ -294,7 +296,7 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
 
 
 const isDateBeforeToday = (date: Date) => {
-  const today = new Date();
+  const today = campusPickerDay(serverNow());
   today.setHours(0, 0, 0, 0);
 
   const targetDate = new Date(date);
@@ -342,7 +344,7 @@ const formatCalendarMonthLabel = (date: Date) => {
       setValidationError("");
 
       if (Platform.OS === "web") {
-        setCalendarMonth(deadlineDate ?? new Date());
+        setCalendarMonth(deadlineDate ?? campusPickerDay(serverNow()));
         setShowWebCalendar((currentValue) => !currentValue);
         return;
       }
@@ -351,7 +353,7 @@ const formatCalendarMonthLabel = (date: Date) => {
     };
 
     const handleSelectDeadlineDate = (date: Date) => {
-      setForm(current => ({ ...current, deadlineAt: date.toISOString() }));
+      setForm(current => ({ ...current, deadlineAt: campusEndOfDay(date).toISOString() }));
       setShowWebCalendar(false);
       setValidationError("");
       setInvalidField(null);
@@ -390,7 +392,7 @@ const formatCalendarMonthLabel = (date: Date) => {
       }
 
       if (selectedDate) {
-        setForm(current => ({ ...current, deadlineAt: selectedDate.toISOString() }));
+        setForm(current => ({ ...current, deadlineAt: campusEndOfDay(selectedDate).toISOString() }));
         setValidationError("");
         setInvalidField(null);
       }
@@ -609,9 +611,9 @@ const formatCalendarMonthLabel = (date: Date) => {
 
 
 
-      const expires = new Date(deadlineDate!);
-      if (!originalDeadline.current || expires.getTime() !== Date.parse(originalDeadline.current)) expires.setHours(23, 59, 59, 999);
-      if (expires.getTime() <= Date.now()) throw new Error("Select a future deadline.");
+      const expires = originalDeadline.current && deadlineAt === originalDeadline.current
+        ? new Date(originalDeadline.current) : campusEndOfDay(deadlineDate!);
+      if (expires.getTime() <= serverNow()) throw new Error("Select a future deadline.");
       const newRequest = await addRequest({
         category: mapRequestTypeToCategory(selectedRequestType),
         title: requestTitle.trim(),
@@ -627,7 +629,7 @@ const formatCalendarMonthLabel = (date: Date) => {
         itemSize: (editId && originalItemSize.current) || "Medium",
 
         status: "open",
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(serverNow()).toISOString(),
         isUrgent: urgent,
 
         ...requestDetails,
@@ -1118,11 +1120,11 @@ const formatCalendarMonthLabel = (date: Date) => {
 
 
               <View style={[fieldColumn, showWebCalendar && styles.fullColumn]}>
-                <Text style={styles.inputLabel}>Deadline (end of day)</Text>
+                <Text style={styles.inputLabel}>Deadline (end of day in Vancouver)</Text>
 
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Deadline (end of day), ${deadline || "Pick date"}`}
+                  accessibilityLabel={`Deadline (end of day in Vancouver), ${deadline || "Pick date"}`}
                   aria-expanded={showWebCalendar || showDeadlinePicker}
                   style={[
                     styles.iconInputWrapSmall,
@@ -1226,10 +1228,10 @@ const formatCalendarMonthLabel = (date: Date) => {
 
                 {Platform.OS !== "web" && showDeadlinePicker && (
                   <DateTimePicker
-                    value={deadlineDate ?? new Date()}
+                    value={deadlineDate ?? campusPickerDay(serverNow())}
                     mode="date"
                     display={Platform.OS === "ios" ? "spinner" : "default"}
-                    minimumDate={new Date()}
+                    minimumDate={campusPickerDay(serverNow())}
                     onChange={handleDeadlineChange}
                   />
                 )}

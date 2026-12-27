@@ -459,6 +459,7 @@ function rootProfile(profile, auth) {
   return mount(layout, {
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
+    '@/context/ConfirmationProvider': { ConfirmationProvider: 'ConfirmationProvider' },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' },
     '@react-navigation/native': { ThemeProvider: 'Theme' }, 'expo-router': { Stack },
     'expo-status-bar': { StatusBar: 'StatusBar' }, 'react-native': native, 'react-native-reanimated': {},

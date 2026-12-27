@@ -1,5 +1,7 @@
+import { serverNow } from '../lib/serverClock';
+import { useConfirmation } from '@/context/ConfirmationProvider';
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View, type AlertButton } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { useRequests } from '../context/RequestsContext';
@@ -13,15 +15,8 @@ type Props = { request?: CampusRequest; requestId?: string; ratingsRevision?: nu
 type OfferTerms = { round: number; points: number };
 const labels = { pending: 'Pending', accepted: 'Accepted', rejected: 'Not selected', withdrawn: 'Withdrawn' };
 
-function confirmAction(title: string, message: string, cancelText: string, action: AlertButton & { onPress: () => void }) {
-  if (Platform.OS === 'web') {
-    if (window.confirm(`${title}\n\n${message}`)) action.onPress();
-    return;
-  }
-  Alert.alert(title, message, [{ text: cancelText, style: 'cancel' }, action]);
-}
-
 export default function RequestOffers({ request, requestId, ratingsRevision = 0, onChanged }: Props) {
+  const confirmAction = useConfirmation();
   const { user } = useAuth();
   const router = useRouter();
   const { invalidate } = useRequests();
@@ -79,7 +74,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
   const saving = savingOperation?.scope === scope;
   const owner = !!request && request.ownerId === userId;
   const ready = loadedScope === scope && !loading && !saving && !error;
-  const canOffer = !!request && request.status === 'open' && Date.parse(request.deadlineAt ?? '') > Date.now();
+  const canOffer = !!request && request.status === 'open' && Date.parse(request.deadlineAt ?? '') > serverNow();
 
   const perform = async (action: OfferAction | 'renew' | 'create', terms: OfferTerms, epoch: number, offer?: RequestOffer, offerMessage = '') => {
     if (!userId || mutation.current?.scope === scope || busy.current || !active.current || currentScope.current !== scope || focusEpoch.current !== epoch) return;
@@ -87,8 +82,10 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
     mutation.current = operation; setSavingOperation(operation); setNotice(''); setError('');
     let committed = false;
     try {
-      if (action === 'renew' && offer) await renewOffer(userId, offer.id, terms.round, offerMessage, terms.points);
-      else if (action !== 'renew' && action !== 'create' && offer) await decideOffer(userId, offer.id, action, terms.round, terms.points);
+      if (action === 'renew' && offer) {
+        const sameRoundWithdrawal = offer.status === 'withdrawn' && offer.offer_round === terms.round;
+        await renewOffer(userId, offer.id, terms.round, offerMessage, terms.points, sameRoundWithdrawal);
+      } else if (action !== 'renew' && action !== 'create' && offer) await decideOffer(userId, offer.id, action, terms.round, terms.points);
       else if (action === 'create' && requestId) await submitOffer(userId, requestId, offerMessage, terms.round, terms.points);
       else return;
       committed = true;
@@ -121,7 +118,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
     const text = action === 'accepted'
       ? `Accept this helper and reserve ${terms.points} points from your available balance? Points transfer only after you confirm completion. Other pending offers will be declined. Reopening releases the reservation and requires fresh offers.`
       : action === 'rejected' ? 'Decline this offer? This helper can offer again after you change the reward or reopen the request.'
-      : 'Withdraw your offer? You can offer again after the poster changes the reward or reopens the request.';
+      : 'Withdraw your offer? You can offer again while this request is open.';
     confirmAction(action === 'accepted' ? 'Accept helper?' : action === 'rejected' ? 'Decline offer?' : 'Withdraw offer?', text, 'Keep as is',
       { text: action === 'accepted' ? 'Accept' : action === 'rejected' ? 'Decline' : 'Withdraw', style: action === 'accepted' ? 'default' : 'destructive', onPress: () => { void perform(action, terms, epoch, offer); } },
     );
@@ -165,10 +162,11 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
     </View>}
     <RequestLayout area="offer-cards">
       {visible.map(offer => {
-        const open = offer.request_status === 'open' && Date.parse(offer.request_deadline_at) > Date.now();
+        const open = offer.request_status === 'open' && Date.parse(offer.request_deadline_at) > serverNow();
         const currentRound = offer.offer_round === offer.request_offer_round;
         const actionable = ready && open && currentRound && offer.status === 'pending';
-        const canRenew = open && !currentRound && offer.offering_user_id === userId && ['rejected', 'withdrawn'].includes(offer.status);
+        const canRenew = open && offer.offering_user_id === userId &&
+          (offer.status === 'withdrawn' || (!currentRound && offer.status === 'rejected'));
         return <View key={offer.id} style={styles.card}>
           <Text style={styles.title}>{requestId ? owner ? offer.helper_display_name || 'Campus helper' : 'Your offer' : offer.request_title}</Text>
           <Text style={styles.status}>{open && !currentRound ? 'Confirmation needed' : labels[offer.status]}</Text>
@@ -189,6 +187,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
           </>}
           {offer.offering_user_id === userId && offer.status === 'pending' && open && currentRound && <Pressable accessibilityRole="button" disabled={!actionable} style={[styles.secondary, !actionable && styles.disabled]} onPress={() => confirm('withdrawn', offer)}><Text style={styles.secondaryText}>Withdraw offer</Text></Pressable>}
           {canRenew && <>
+            <Text style={styles.text}>Offering again shares your name, major, year and reliability rating with the poster.</Text>
             <Text style={styles.label}>New message (optional)</Text>
             <TextInput accessibilityLabel={`New offer message for ${offer.request_title}`} style={styles.input} multiline maxLength={1000} value={renewMessages[offer.id] ?? ''} editable={!saving} onChangeText={value => setRenewMessages(previous => ({ ...previous, [offer.id]: value }))} placeholder="Confirm you are available to help" textAlignVertical="top" />
             <Pressable accessibilityRole="button" disabled={!ready} style={[styles.primary, !ready && styles.disabled]} onPress={() => confirmOffer(offer)}><Text style={styles.primaryText}>Offer again</Text></Pressable>

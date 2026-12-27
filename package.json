@@ -49,7 +49,7 @@
     "test:profiles": "node scripts/test-profile-interests.cjs && node --test scripts/test-profile-states.cjs scripts/test-student-profile-states.cjs",
     "test:loading": "node --test scripts/test-loading-state.cjs scripts/test-loading-gates.cjs",
     "test:motion": "node --test scripts/test-motion.cjs",
-    "test:interface-usability": "node scripts/test-interface-usability.cjs",
+    "test:interface-usability": "node scripts/test-interface-usability.cjs && node scripts/test-confirmation-dialog.cjs",
     "test:student-journey-local": "node scripts/test-student-journey-local.cjs",
     "test:student-browser": "expo export --platform web --max-workers 1 --output-dir .expo/task12-web && node scripts/test-student-browser.cjs",
     "test:course-reviews": "node scripts/test-course-reviews-client.cjs && node scripts/test-course-reviews-ui.cjs",

@@ -1,10 +1,11 @@
+import { useConfirmation } from '@/context/ConfirmationProvider';
 import { LoadingSkeleton } from '@/components/LoadingState';
 import { Ionicons } from '@expo/vector-icons';
 import { privateDrafts } from '../../lib/privateDrafts';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ActivityIndicator, Alert, AppState, FlatList, KeyboardAvoidingView, Platform,
+  ActivityIndicator, AppState, FlatList, KeyboardAvoidingView, Platform,
   Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewToken,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -56,6 +57,7 @@ function Unavailable({ signedOut }: { signedOut: boolean }) {
 }
 
 function MessageThread({ userId, conversationId }: { userId: string; conversationId: string }) {
+  const confirmAction = useConfirmation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { refreshUnread, subscribeMessages } = useUnreadMessages();
@@ -154,11 +156,10 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
   </>;
   const count = Array.from(state.pending?.body ?? state.draft.trim()).length;
   const send = () => { if (canSend) void model.send(); };
-  const discard = () => Alert.alert('Discard this saved attempt?',
-    'The message may already have been delivered. Discarding removes this draft and its retry ID from this device; it does not delete a sent message. Refresh or retry first to check its status.', [
-      { text: 'Keep message', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => { if (focused.current && foreground.current) void model.discardPending(); } },
-    ]);
+  const discard = () => confirmAction('Discard this saved attempt?',
+    'The message may already have been delivered. Discarding removes this draft and its retry ID from this device; it does not delete a sent message. Refresh or retry first to check its status.', 'Keep message',
+    { text: 'Discard', style: 'destructive', onPress: () => { if (focused.current && foreground.current) void model.discardPending(); } },
+  );
 
   // Also gate the shared route: an old conversation link must not reopen a
   // group while its dedicated screens are deferred.

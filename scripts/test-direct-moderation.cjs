@@ -59,6 +59,7 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
     access={status:'allowed',role:'admin'};entry().props.onPress();
     assert.deepEqual(paths,['/moderation/students']);
     const route = load('src/app/moderation/students.tsx', {
+      '../../lib/serverClock': { serverNow: Date.now },
       ...ui, '../../context/AuthContext':{useAuth:()=>({user:{id:id(1)}})},
       '../../components/ModerationRegion':'Region', '../../components/ModerationShell':{ModerationGate:'Gate', ModerationFrame:'Frame'},
       '../../lib/moderation':moderation, '../../lib/directModeration':api,
@@ -78,7 +79,8 @@ async function test(name, fn) { failure=null; calls=[]; entries.clear(); diskFai
         return [state[index],v=>{state[index]=v;}];},
       useRef:()=>({current:null}),useEffect:effect=>effect(),
     };
-    const route=load('src/app/moderation/students.tsx',{
+    const route=load('src/app/moderation/students.tsx', {
+      '../../lib/serverClock': { serverNow: Date.now },
       react:React, 'react-native':{StyleSheet:{create:s=>s}}, 'expo-router':{useRouter:()=>({})},
       '../../context/AuthContext':{useAuth:()=>({user:{id:accountId}})},
       '../../components/ModerationRegion':'Region',

@@ -55,7 +55,7 @@ function client(responses, userIds = [], storage = localStore(), timers = {}) {
     return exports;
   }
   const offers = load(offersCode, { './supabase': { supabase } });
-  return { calls, ...load(requestsCode, { './supabase': { supabase }, './offers': offers, './profiles': {}, './points': {} }),
+  return { calls, ...load(requestsCode, { './serverClock': { serverNow: Clock.now }, './supabase': { supabase }, './offers': offers, './profiles': {}, './points': {} }),
     ...load(boardCode, { './supabase': { supabase }, './offers': offers, './env': { env: { supabaseUrl: 'https://fixture.invalid' } },
       '@react-native-async-storage/async-storage': { default: storage } }) };
 }
@@ -262,13 +262,13 @@ test('rows which stop matching the public feed between selection and detail load
   assert.equal(page.nextOffset, 5);
 });
 
-test('owner history expires an open request at its exact deadline and displays the device-local deadline', async () => {
+test('owner history expires an open request at its exact deadline and displays the Vancouver deadline', async () => {
   const data = [row('before', { deadline_at: new Date(now - 1).toISOString() }),
     row('equal', { deadline_at: new Date(now).toISOString() }), row('after', { deadline_at: new Date(now + 1).toISOString() }),
     row('accepted', { status: 'accepted', deadline_at: '2026-10-31T03:30:00-07:00' })];
   const page = await client([data]).loadRequests('ALL', 'poster', 0);
   assert.deepEqual(Array.from(page.items, item => item.status), ['expired', 'expired', 'open', 'accepted']);
-  const localTime = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'numeric', day: 'numeric',
+  const localTime = new Intl.DateTimeFormat(undefined, { timeZone: 'America/Vancouver', year: 'numeric', month: 'numeric', day: 'numeric',
     hour: 'numeric', minute: 'numeric', second: 'numeric' });
   for (const item of page.items) assert.equal(item.timeLabel, localTime.format(new Date(item.deadlineAt)));
 });

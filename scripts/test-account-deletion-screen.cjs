@@ -14,7 +14,7 @@ function harness(restored=null, options={}) {
     const next=slots[i]={deps};effects.push(()=>{old?.cleanup?.();next.cleanup=fn();});
   }},
  };
- const mocks={'@/components/LoadingState':require('./loading-test-mock.cjs'),react:React,'@expo/vector-icons':{Ionicons:'Icon'},'react-native':{StyleSheet:{create:s=>s},Pressable:'Pressable',Keyboard:{dismiss:()=>{dismissals++;}},ActivityIndicator:'Spinner',KeyboardAvoidingView:'Keyboard',Platform:{OS:'android'},ScrollView:'Scroll',Text:'Text',TextInput:'Input',View:'View'},
+ const mocks={'../lib/serverClock':{serverNow: Date.now},'@/components/LoadingState':require('./loading-test-mock.cjs'),react:React,'@expo/vector-icons':{Ionicons:'Icon'},'react-native':{StyleSheet:{create:s=>s},Pressable:'Pressable',Keyboard:{dismiss:()=>{dismissals++;}},ActivityIndicator:'Spinner',KeyboardAvoidingView:'Keyboard',Platform:{OS:'android'},Modal:'Modal',ScrollView:'Scroll',Text:'Text',TextInput:'Input',View:'View'},
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:24,bottom:24})},
   '../lib/supabase':{reconcileDeletedSession:async id=>{
    if (!options.signedOut && id === (options.otherUser?'other-user':'fixture-user')) calls.push('signout');
@@ -52,6 +52,20 @@ function harness(restored=null, options={}) {
  render();return{state,calls,button,press,fill,settle,reads:()=>reads,dismissals:()=>dismissals,open(){tree.props.value();render();},text:()=>text(tree),tree:()=>tree,receipt};
 }
 (async()=>{
+ for (const back of ['hardware', 'button']) {
+   const preview=harness();await preview.settle();preview.open();
+   assert.equal(preview.tree().props.children[0],'Normal app','Keep the original navigator in place behind the modal');
+   preview.fill('Account password','temporary');preview.fill('Type DELETE to confirm','DELETE');
+   if(back==='hardware') {
+     nodes(preview.tree()).find(n=>n.type==='Modal').props.onRequestClose();
+     await preview.settle();
+   } else preview.press('Keep my account');
+   assert.equal(preview.tree().props.children[0],'Normal app');
+   assert.ok(!nodes(preview.tree()).some(n=>n.type==='Modal'));
+   assert.deepEqual(preview.calls,[]);
+   preview.open();
+   assert.ok(nodes(preview.tree()).filter(n=>n.type==='Input').every(n=>n.props.value===''));
+ }
  const h=harness();
  assert.equal(nodes(h.tree()).find(n=>n.type==='LoadingState')?.props.title,'Opening Clu');
  assert.doesNotMatch(h.text(),/Delete your account|Permanently delete account/);
@@ -69,6 +83,8 @@ function harness(restored=null, options={}) {
  h.fill('Type DELETE to confirm','delete');h.press('Permanently delete account');assert.equal(h.calls.length,0);
  h.fill('Type DELETE to confirm','DELETE');h.state.blocked=true;h.press('Permanently delete account');await h.settle();assert.match(h.text(),/Finish or cancel accepted jobs/);assert.ok(h.button('Keep my account'));assert.equal(h.calls.includes('signout'),false);
  h.state.blocked=false;h.fill('Account password','not-stored');h.fill('Type DELETE to confirm','DELETE');h.press('Permanently delete account');await h.settle();assert.match(h.text(),/Finishing account deletion/);assert.equal(h.button('Keep my account'),undefined);assert.equal(h.button('Permanently delete account'),undefined);
+ assert.doesNotMatch(h.text(),/Normal app/,'Saved receipts block access');
+ assert.ok(!nodes(h.tree()).some(n=>n.type==='Modal'));
  h.state.finish='complete';h.press('Check deletion status');await h.settle();assert.match(h.text(),/Account deleted/);assert.deepEqual(h.calls.slice(-3),['drafts:fixture-user','signout','clear']);h.press('Return to sign in');assert.match(h.text(),/Normal app/);
  const resumed=harness(h.receipt);await resumed.settle();assert.match(resumed.text(),/Finishing account deletion/);
  resumed.state.finish='unconfirmed';resumed.press('Check deletion status');await resumed.settle();

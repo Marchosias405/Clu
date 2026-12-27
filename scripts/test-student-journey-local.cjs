@@ -10,7 +10,11 @@ const { createStudentFixture, cleanupStudentFixtures, localClientConfig } = requ
 
 function appServices(client) {
   const src = path.resolve('src');
-  const cache = new Map([[path.join(src, 'lib/supabase'), { supabase: client }]]);
+  const cache = new Map([
+    [path.join(src, 'lib/supabase'), { supabase: client }],
+    // The disposable database shares this machine’s time. No native runtime here.
+    [path.join(src, 'lib/serverClock'), { serverNow: Date.now }],
+  ]);
   function load(file) {
     if (cache.has(file)) return cache.get(file);
     const filename = file + '.ts';

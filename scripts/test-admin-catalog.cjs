@@ -51,7 +51,7 @@ function client(respond) {
       return structuredClone(await respond(args.p_action, args.p_payload));
     },
   };
-  const api = load('lib/adminCatalog.ts', { './moderation': moderation, './safetyReports': reports });
+  const api = load('lib/adminCatalog.ts', { './serverClock': { serverNow: Date.now }, './moderation': moderation, './safetyReports': reports });
   return { api, calls, moderation };
 }
 module.exports = { load, client, preview, actor, job, school, term, dashboard };

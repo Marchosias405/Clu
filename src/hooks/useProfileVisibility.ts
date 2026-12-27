@@ -1,3 +1,4 @@
+import { serverNow } from '../lib/serverClock';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -13,7 +14,7 @@ export function useProfileVisibility(profile: Profile | null) {
   const [saved, setSaved] = useState<Visibility | null>(null);
   const [draft, setDraft] = useState<{ visible: boolean; revision: string } | null>(null);
   const [checking, setChecking] = useState(true);
-  const [now, setNow] = useState(Date.now);
+  const [now, setNow] = useState(serverNow);
   const request = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -29,7 +30,7 @@ export function useProfileVisibility(profile: Profile | null) {
     } finally {
       if (version === request.current) {
         setChecking(false);
-        setNow(Date.now());
+        setNow(serverNow());
       }
     }
   }, [id]);
@@ -38,7 +39,7 @@ export function useProfileVisibility(profile: Profile | null) {
     void refresh();
     const sub = AppState.addEventListener('change', state => {
       if (state === 'active') {
-        setNow(Date.now());
+        setNow(serverNow());
         void refresh();
       }
     });
@@ -50,13 +51,13 @@ export function useProfileVisibility(profile: Profile | null) {
   const locked = persisted && until > now;
   useEffect(() => {
     if (!locked) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()));
+    const timer = setTimeout(() => setNow(serverNow()), Math.max(0, until - serverNow()));
     return () => clearTimeout(timer);
   }, [locked, until]);
 
   const visible = locked ? true : draft?.visible ?? persisted;
   const hideTime = locked && new Date(Math.ceil(until / 60000) * 60000).toLocaleString(undefined, {
-    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    timeZone: 'America/Vancouver', timeZoneName: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   });
   const hint = locked
     ? `Your profile is visible. You can hide it after ${hideTime}.`
@@ -73,7 +74,7 @@ export function useProfileVisibility(profile: Profile | null) {
         ? new Date(Date.parse(updated.updatedAt) + 4 * 60 * 60 * 1000).toISOString()
         : updated.isDiscoverable ? saved?.hideAvailableAt ?? null : null,
     });
-    setNow(Date.now());
+    setNow(serverNow());
     void refresh();
   }
 
@@ -90,7 +91,7 @@ export function useProfileVisibility(profile: Profile | null) {
       setDraft(null);
       if ('details' in error && typeof error.details === 'string' && Number.isFinite(Date.parse(error.details))) {
         setSaved({ isDiscoverable: true, hideAvailableAt: error.details, revision: '' });
-        setNow(Date.now());
+        setNow(serverNow());
       }
       void refresh();
     }

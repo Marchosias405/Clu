@@ -49,13 +49,13 @@ function SignedInStanding({ userId, signOut, children }: {
     <ModerationRegion area="context">
       {!standing ? <Text accessibilityRole="header" style={styles.heading}>Unable to check your account</Text> : <>
         <Text accessibilityRole="header" style={styles.heading}>{standing.suspended ? 'Account temporarily suspended' : 'Account notice'}</Text>
-        {standing.suspended && <Text style={styles.body}>Your Clu access resumes after {new Date(standing.suspended_until!).toLocaleString()}. Your points and request history are preserved.</Text>}
+        {standing.suspended && <Text style={styles.body}>Your Clu access resumes after {new Date(standing.suspended_until!).toLocaleString(undefined, { timeZone: 'America/Vancouver', timeZoneName: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. Your points and request history are preserved.</Text>}
         <Text style={styles.body}>{standing.warning_count} formal warnings</Text>
         <Text style={styles.body}>{standing.warning_count % 3}/3 warnings this cycle</Text>
         <Text style={styles.body}>Every third warning results in a 7-day suspension.</Text>
         {notices.map(notice => <View key={notice.id} style={styles.notice}>
           <Text style={styles.subheading}>{notice.kind === 'warn' ? 'Formal warning' : notice.kind === 'remove_review' ? 'Course review removed' : notice.kind === 'remove_request' ? 'Request removed' : '7-day suspension'}</Text>
-          <Text style={styles.small}>{new Date(notice.created_at).toLocaleString()}</Text>
+          <Text style={styles.small}>{new Date(notice.created_at).toLocaleString(undefined, { timeZone: 'America/Vancouver', timeZoneName: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</Text>
           <Text style={styles.value}>{notice.reason}</Text>
           {notice.automatic_suspension && <Text style={styles.body}>The third warning started a 7-day suspension.</Text>}
         </View>)}

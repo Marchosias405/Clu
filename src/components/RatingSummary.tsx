@@ -61,7 +61,7 @@ export default function RatingSummary({ profileId, requestId }: Props) {
         <Text style={styles.score}>{Number(visible.average_score).toFixed(1)} / 5</Text>
         <Text style={styles.text}>Based on {visible.rating_count} {visible.rating_count === 1 ? 'rating' : 'ratings'}</Text>
       </View> : <Text style={styles.text}>No published ratings yet.</Text>}
-      <Text style={styles.text}>Ratings appear after both people rate a completed or cancelled job.</Text>
+      <Text style={styles.text}>Each rating from a completed or cancelled job counts as soon as it’s submitted.</Text>
     </>}
   </View>;
 }

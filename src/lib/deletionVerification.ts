@@ -1,3 +1,4 @@
+import { serverNow } from './serverClock';
 import '@/lib/crypto';
 import { createClient, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
@@ -111,10 +112,10 @@ export async function verifyDeletionProvider(user: User, provider: SocialProvide
     }
 
     const session = login.data.session;
-    const expiresAt = Date.now() + 5 * 60_000;
+    const expiresAt = serverNow() + 5 * 60_000;
     let used = false;
     function checkActive(account: string) {
-      if (disposed || user.id !== account || Date.now() >= expiresAt) {
+      if (disposed || user.id !== account || serverNow() >= expiresAt) {
         throw new Error('Verify your account again before deleting.');
       }
     }

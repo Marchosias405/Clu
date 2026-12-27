@@ -90,14 +90,13 @@ function harness(screen = 'add', initial = {}) {
       item.units == null ? null : `${item.units} units`].filter(Boolean).join(separator),
   };
   const modules = {
+    '../../lib/serverClock': { serverNow: Date.now },
     '@/components/CoursePage': { default: 'View', __esModule: true },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/motion': require('./motion-test-mock.cjs'),
     react,
-    'react-native': { Platform: { OS: 'android' }, Alert: { alert(title, details, actions) {
-      if (initial.confirmAdd) initial.confirmAdd(title, details, actions);
-      else actions.find(action => action.text === 'Add course').onPress();
-    } }, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', FlatList: 'FlatList',
+    '@/context/ConfirmationProvider': { useConfirmation: () => initial.confirmAdd ?? ((title, details, cancel, action) => action.onPress()) },
+    'react-native': { Platform: { OS: 'android' }, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', FlatList: 'FlatList',
       TextInput: 'TextInput', ScrollView: 'ScrollView', StyleSheet: { create: value => value } },
     '@react-navigation/native': { useFocusEffect },
     'expo-router': { useRouter: () => ({ push: value => navigation.push(value), back: () => blur() }) },
@@ -177,9 +176,9 @@ async function ready(initial) { const app = harness('add', initial); await app.s
 (async () => {
   await test('course confirmation identifies the offering and cancel leaves memberships untouched', async () => {
     let confirm;
-    const app = await ready({ confirmAdd(title, details, actions) {
+    const app = await ready({ confirmAdd(title, details, cancel, action) {
       assert.match(title, /CMPT 120/); assert.match(details, /Fall 2026/);
-      assert.equal(actions[0].style, 'cancel'); confirm = actions[1].onPress;
+      assert.equal(cancel, 'Cancel'); assert.equal(action.text, 'Add course'); confirm = action.onPress;
     } });
     app.searches[0].resolve(page([course()])); await app.settle();
     app.press('Add CMPT 120'); assert.equal(app.joins.length, 0);

@@ -26,6 +26,7 @@ function navigator() {
     '@/components/SharedWebLink': { default: 'SharedWebLink' },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
+    '@/context/ConfirmationProvider': { ConfirmationProvider: 'ConfirmationProvider' },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' },
     react: { useState: initial => [initial, () => {}] },
     'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' },

@@ -14,8 +14,20 @@ function compile(fileName) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
   }).outputText;
 }
+const campusTime = {};
+vm.runInNewContext(compile(path.resolve(__dirname, '../src/lib/campusTime.ts')), { exports: campusTime, Date });
 const source = compile(filename);
 const draftSource = compile(path.resolve(__dirname, '../src/lib/requestFormDraft.ts'));
+
+test('Vancouver deadlines and day boundaries work away from campus and over DST', () => {
+  const before = campusTime.campusPickerDay(Date.parse('2025-03-09T07:59:59.999Z'));
+  const after = campusTime.campusPickerDay(Date.parse('2025-03-09T08:00:00.000Z'));
+  assert.equal(before.getDate(), 8);
+  assert.equal(after.getDate(), 9);
+  assert.equal(campusTime.campusEndOfDay(before).toISOString(), '2025-03-09T07:59:59.999Z');
+  assert.equal(campusTime.campusEndOfDay(after).toISOString(), '2025-03-10T06:59:59.999Z');
+  assert.equal(campusTime.campusEndOfDay(new Date(2025, 10, 2)).toISOString(), '2025-11-03T07:59:59.999Z');
+});
 
 function loadDraftStore(storage) {
   const exports = {};
@@ -84,6 +96,8 @@ function makeForm(save = async () => 'created-id', {
     },
   };
   const mocks = {
+    '../../lib/serverClock': { serverNow: Date.now },
+    '../../lib/campusTime': campusTime,
     '@/components/RequestLayout': { __esModule: true, default: "View" },
     '@/components/motion': require('./motion-test-mock.cjs'),
     react,
@@ -139,7 +153,7 @@ function makeForm(save = async () => 'created-id', {
     return result;
   }
   function date(value) {
-    field('Deadline (end of day)', 'Pressable').props.onPress();
+    field('Deadline (end of day in Vancouver)', 'Pressable').props.onPress();
     render();
     const picker = find(tree, n => n.type === 'DateTimePicker', 'date picker');
     picker.props.onChange({ type: value ? 'set' : 'dismissed' }, value);
@@ -243,8 +257,7 @@ test('reopening after Android background recreation restores the right studentâ€
   assert.equal(reopened.calls.length, 0, 'restoring a draft must never post it');
   await reopened.submit();
   const [payload] = reopened.calls[0];
-  due.setHours(23, 59, 59, 999);
-  assert.equal(payload.deadlineAt, due.toISOString());
+  assert.equal(payload.deadlineAt, campusTime.campusEndOfDay(due).toISOString());
   reopened.unmount();
 
   const afterPost = await openForm(undefined, { storage });
@@ -430,7 +443,7 @@ test('the Android form names its controls and exposes selection, disclosure and 
   assert.deepEqual(campusRadios.map(node => node.props['aria-checked']), [true, false]);
   form.press('Surrey');
   assert.equal(campusSelector().accessibilityLabel, 'Campus, Surrey');
-  const deadline = () => form.field('Deadline (end of day)', 'Pressable').props;
+  const deadline = () => form.field('Deadline (end of day in Vancouver)', 'Pressable').props;
   assert.match(deadline().accessibilityLabel, /Deadline.*Pick date/);
   assert.equal(deadline()['aria-expanded'], false);
   form.date(relativeDay(2));
@@ -448,7 +461,7 @@ test('paired form fields reserve more space when Android system text size increa
   }
   const normal = await openForm();
   const enlarged = await openForm(undefined, { fontScale: 2 });
-  for (const label of ['Campus', 'Room/Specific Location', 'Deadline (end of day)', 'Points Offered']) {
+  for (const label of ['Campus', 'Room/Specific Location', 'Deadline (end of day in Vancouver)', 'Points Offered']) {
     assert.ok(columnWidth(enlarged, label) > columnWidth(normal, label), label);
   }
 });
@@ -511,8 +524,7 @@ for (const [category, fields] of Object.entries(categories)) {
     assert.equal(payload.description, 'Help with my project');
     assert.equal(payload.points, 20);
     assert.equal(payload.itemSize, 'Medium');
-    date.setHours(23, 59, 59, 999);
-    assert.equal(payload.deadlineAt, date.toISOString());
+    assert.equal(payload.deadlineAt, campusTime.campusEndOfDay(date).toISOString());
     for (const [label, key] of fields) assert.equal(payload[key], `${label} value`);
     for (const [, key] of categories[staleCategory]) assert.ok(!(key in payload), `unexpected ${key}`);
     assert.match(form.text(), /Request posted successfully/i);

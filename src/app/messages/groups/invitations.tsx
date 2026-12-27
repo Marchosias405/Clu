@@ -1,7 +1,8 @@
+import { useConfirmation } from '@/context/ConfirmationProvider';
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import ScreenHeader from '../../../components/ScreenHeader';
 import { useAuth } from '../../../context/AuthContext';
 import { GROUP_MESSAGING_ENABLED } from '../../../lib/messagingFeatures';
@@ -21,6 +22,7 @@ function GroupInvitationsScreen() {
 }
 
 function AccountInvitations({ userId }: { userId: string }) {
+  const confirmAction = useConfirmation();
   const router = useRouter();
   const focused = useRef(false);
   const foreground = useRef(AppState.currentState === 'active');
@@ -103,11 +105,10 @@ function AccountInvitations({ userId }: { userId: string }) {
       if (ticket === generation.current) { busy.current = false; setActingId(null); }
     }
   };
-  const decline = (item: GroupInvitationSummary) => Alert.alert('Decline group invitation?',
-    `You will need a new invitation to join ${item.group_title} later.`, [
-      { text: 'Keep invitation', style: 'cancel' },
-      { text: 'Decline', style: 'destructive', onPress: () => { void respond(item, 'declined'); } },
-    ]);
+  const decline = (item: GroupInvitationSummary) => confirmAction('Decline group invitation?',
+    `You will need a new invitation to join ${item.group_title} later.`, 'Keep invitation',
+    { text: 'Decline', style: 'destructive', onPress: () => { void respond(item, 'declined'); } },
+  );
   // A failed response can be an accepted/declined write whose response was
   // lost. Require a confirmed refresh before allowing any different action.
   const actionDisabled = !!actingId || loading || loadingMore || !!error;

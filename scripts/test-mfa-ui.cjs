@@ -124,7 +124,7 @@ function fixture(verified = false, platform = 'android') {
       module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
     } });
     const exports = {};
-    vm.runInNewContext(output.outputText, { exports, crypto, Error, TextEncoder, AbortController,
+    vm.runInNewContext(output.outputText, { exports, crypto, Error, TextEncoder, AbortController, performance,
       setTimeout(fn, delay) {
         if (delay === 1200) return fn();
         if (delay === 15000) { state.deadline = fn; return fn; }

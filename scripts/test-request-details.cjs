@@ -58,6 +58,8 @@ function screen({ userId = 'owner', requestId = 'r1' } = {}) {
     return new Promise((resolve, reject) => { list.push({ kind, args, resolve, reject }); });
   }
   const modules = {
+    '@/context/ConfirmationProvider': { useConfirmation: () => (title, message, cancel, action) =>
+      alerts.push({ title, message, cancel, action }) },
     '@/components/RequestLayout': { __esModule: true, default: "View" },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '../../lib/useDirectAdmin': { useDirectAdmin: () => ({ allowed: false, open() {} }) },
@@ -66,7 +68,6 @@ function screen({ userId = 'owner', requestId = 'r1' } = {}) {
       ...Object.fromEntries(['Pressable', 'Text', 'View', 'ScrollView', 'RefreshControl'].map(name => [name, name])),
       StyleSheet: { create: styles => styles },
       useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
-      Alert: { alert: (title, message, buttons) => alerts.push({ title, message, buttons }) },
     },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-router': {
@@ -126,9 +127,10 @@ function screen({ userId = 'owner', requestId = 'r1' } = {}) {
     found.props.onPress(); render();
   }
   function confirm(label) {
-    const choice = alerts.at(-1)?.buttons.find(item => item.text === label);
-    assert.ok(choice, 'Expected alert option ' + label);
-    choice.onPress?.(); render();
+    const prompt = alerts.at(-1);
+    if (prompt.cancel === label) return;
+    assert.equal(prompt.action.text, label);
+    prompt.action.onPress(); render();
   }
   function pull() { component('ScrollView').props.refreshControl.props.onRefresh(); render(); }
   function tick() { for (const callback of timers) callback(); render(); }

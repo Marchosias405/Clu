@@ -22,6 +22,7 @@ function fixture(platform, scenario = 'success') {
   const env = { supabaseUrl: 'https://fixture.invalid', supabasePublishableKey: 'public-test' };
   const window = { opener: {}, location: { origin: 'https://clu.invalid', pathname: '/auth/social-callback' } };
   const modules = {
+    './serverClock': { serverNow: () => state.now },
     '@/lib/crypto': {}, './env': { env }, './mfa': mfa, 'react-native': { Platform: { OS: platform } },
     '@supabase/supabase-js': {
       createClient(url, key, options) {

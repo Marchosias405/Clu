@@ -1,3 +1,4 @@
+import { serverNow } from './serverClock';
 import { supabase } from './supabase';
 import { getCampuses } from './profiles';
 import { readWallet } from './points';
@@ -28,9 +29,9 @@ function mapRow(row: Row): CampusRequest {
     category: Object.keys(categories).find(key => categories[key as keyof typeof categories] === row.category) as CampusRequest['category'],
     title: row.title, description: row.description, campus: row.campuses ? row.campuses.slug[0].toUpperCase() + row.campuses.slug.slice(1) : undefined,
     roomLocation: row.room_location, location: `${row.campuses?.display_name ?? 'Campus'}, ${row.room_location}`,
-    deadlineAt: row.deadline_at, timeLabel: new Date(row.deadline_at).toLocaleString(),
+    deadlineAt: row.deadline_at, timeLabel: new Date(row.deadline_at).toLocaleString(undefined, { timeZone: 'America/Vancouver' }),
     points: row.points, itemSize: (row.item_size[0].toUpperCase() + row.item_size.slice(1)) as CampusRequest['itemSize'],
-    status: row.status === 'open' && Date.parse(row.deadline_at) <= Date.now() ? 'expired' : row.status,
+    status: row.status === 'open' && Date.parse(row.deadline_at) <= serverNow() ? 'expired' : row.status,
     createdAt: row.created_at, isUrgent: row.is_urgent, secondaryCategory: row.is_urgent ? 'URGENT' : undefined,
     pickupLocation: delivery?.pickup_location ?? pickup?.pickup_location,
     dropoffLocation: delivery?.dropoff_location ?? pickup?.destination,

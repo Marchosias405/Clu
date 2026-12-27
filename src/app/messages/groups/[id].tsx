@@ -1,7 +1,8 @@
+import { useConfirmation } from '@/context/ConfirmationProvider';
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import ScreenHeader from '../../../components/ScreenHeader';
 import { useAuth } from '../../../context/AuthContext';
 import {
@@ -37,6 +38,7 @@ function Unavailable() {
 }
 
 function AccountGroupDetails({ userId, conversationId }: { userId: string; conversationId: string }) {
+  const confirmAction = useConfirmation();
   const router = useRouter();
   const focused = useRef(false);
   const foreground = useRef(AppState.currentState === 'active');
@@ -129,10 +131,9 @@ function AccountGroupDetails({ userId, conversationId }: { userId: string; conve
   };
   const revoke = (invitationId: string, name: string) => {
     if (!managerRevision) return;
-    Alert.alert('Revoke invitation?', `${name} will need a new invitation to join.`, [
-      { text: 'Keep invitation', style: 'cancel' },
+    confirmAction('Revoke invitation?', `${name} will need a new invitation to join.`, 'Keep invitation',
       { text: 'Revoke', style: 'destructive', onPress: () => { void mutate('Revoking invitation…', () => revokeGroupInvitation(userId, invitationId, managerRevision)); } },
-    ]);
+    );
   };
   const memberMutation = (member: GroupManagementMemberSummary, action: 'remove' | 'administrator' | 'member' | 'owner') => {
     if (!managerRevision) return;
@@ -140,8 +141,7 @@ function AccountGroupDetails({ userId, conversationId }: { userId: string; conve
     const details = action === 'remove' ? `${member.display_name} will keep only the history from their membership period.`
       : action === 'owner' ? `${member.display_name} will become the owner. You will become an administrator.`
         : `${member.display_name}'s group role will change.`;
-    Alert.alert(labels[action], details, [
-      { text: 'Cancel', style: 'cancel' },
+    confirmAction(labels[action], details, 'Cancel',
       { text: action === 'owner' ? 'Transfer' : action === 'remove' ? 'Remove' : 'Change role', style: action === 'remove' ? 'destructive' : 'default', onPress: () => {
         const work = action === 'remove'
           ? () => removeGroupMember(userId, conversationId, member.profile_id, member.membership_period, managerRevision)
@@ -150,14 +150,13 @@ function AccountGroupDetails({ userId, conversationId }: { userId: string; conve
             : () => setGroupMemberRole(userId, conversationId, member.profile_id, member.membership_period, action, managerRevision);
         void mutate(action === 'remove' ? 'Removing member…' : action === 'owner' ? 'Transferring ownership…' : 'Changing role…', work);
       } },
-    ]);
+    );
   };
-  const leave = () => summary && Alert.alert('Leave this group?', 'You will keep read-only access only to messages from your membership period. Rejoining requires a new invitation.', [
-    { text: 'Stay', style: 'cancel' },
+  const leave = () => summary && confirmAction('Leave this group?', 'You will keep read-only access only to messages from your membership period. Rejoining requires a new invitation.', 'Stay',
     { text: 'Leave', style: 'destructive', onPress: () => { void mutate('Leaving group…',
       () => leaveGroupConversation(userId, conversationId, summary.my_membership_period),
       () => router.replace({ pathname: '/messages/[id]', params: { id: conversationId } })); } },
-  ]);
+  );
 
   const manager = summary?.my_role === 'owner' || summary?.my_role === 'administrator';
   const refreshDisabled = !!busyLabel || loading;

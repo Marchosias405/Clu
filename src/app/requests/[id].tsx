@@ -1,10 +1,10 @@
+import { useConfirmation } from "@/context/ConfirmationProvider";
 import { LoadingSkeleton } from '@/components/LoadingState';
 import { useDirectAdmin } from '../../lib/useDirectAdmin';
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import React, { useCallback, useRef, useState } from "react";
 import {
-  Alert,
   RefreshControl,
   Pressable,
   ScrollView,
@@ -45,6 +45,7 @@ export default function RequestDetailsScreen() {
 }
 
 function RequestDetails({ userId, requestId }: { userId?: string; requestId?: string }) {
+  const confirmAction = useConfirmation();
   const router = useRouter();
   const admin = useDirectAdmin(userId ?? '');
   const { width, fontScale } = useWindowDimensions();
@@ -100,12 +101,11 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
   const handleCancel = () => {
     const epoch = focusEpoch.current;
     const accepted = request?.status === 'accepted';
-    Alert.alert(accepted ? 'Cancel accepted request?' : 'Cancel request?', accepted
+    confirmAction(accepted ? 'Cancel accepted request?' : 'Cancel request?', accepted
       ? 'This ends the arrangement with your helper and releases reserved points to your available balance. No points will be paid. You can both rate the cancelled assignment. If the work is finished, use Confirm completion instead.'
-      : 'It will leave the campus feed and remain in your history.', [
-      { text: 'Keep request', style: 'cancel' },
+      : 'It will leave the campus feed and remain in your history.', 'Keep request',
       { text: 'Cancel request', style: 'destructive', onPress: () => { void performOwnerAction('cancel', epoch); } },
-    ]);
+    );
   };
   const firstPostExpired = request?.status === 'expired' && (request.offerRound ?? 1) === 1;
   const handleArchive = () => {
@@ -117,10 +117,9 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
         ? 'This returns the post to My requests. If it received no offers, its 90-day window starts again.'
         : 'This returns the request to your main list. Its status and points history stay the same.';
     }
-    Alert.alert(restoring ? 'Restore request?' : 'Archive request?', message, [
-      { text: 'Keep as is', style: 'cancel' },
+    confirmAction(restoring ? 'Restore request?' : 'Archive request?', message, 'Keep as is',
       { text: restoring ? 'Restore' : 'Archive', onPress: () => { void performOwnerAction(restoring ? 'restore' : 'archive', epoch); } },
-    ]);
+    );
   };
 
   const handleBack = () => router.canGoBack() ? router.back() : router.replace("/(tabs)/requests");

@@ -40,6 +40,11 @@ function production(os, storage, createClient, browserWindow, returnModule = fal
   modules['expo-secure-store'] = storage.keychain;
   modules['react-native-quick-crypto'] = { ...crypto, Buffer };
   modules['./credentialStorage'] = load(os === 'web' ? 'credentialStorage.ts' : 'credentialStorage.native.ts', modules, globals);
+  modules['./serverClock'] = load('serverClock.ts', {
+    './env': modules['@/lib/env'], 'react-native': modules['react-native'], 'base64-js': require('base64-js'),
+  }, { ...globals, Date, performance, AbortController, setTimeout, clearTimeout,
+    fetch: async () => new Response(null, { headers: { Date: new Date().toUTCString() } }),
+  });
   const runtime = load('supabase.ts', modules, globals);
   return returnModule ? runtime : runtime.supabase;
 }
@@ -184,6 +189,76 @@ async function syntheticSignIn(client) {
     assert.equal(supplied.values.size, 0);
     assert.equal(first.requests.length, 1);
     assert.equal(next.requests.length, 0);
+  });
+
+  await test('Android clock jumps and a skewed cold start preserve the same live login without refresh loops', async () => {
+    const native = nativeStorage();
+    const first = realClient('android', native.storage);
+    await syntheticSignIn(first.supabase);
+    const initial = await session(first.supabase);
+    const originalNow = Date.now;
+    try {
+      for (const jump of [2 * 3600, 86400, -86400, 0]) {
+        Date.now = () => originalNow() + jump * 1000;
+        const current = await session(first.supabase);
+        assert.equal(current.access_token, initial.access_token);
+        assert.ok(Math.abs(current.expires_at - Date.now() / 1000 - 3600) < 10);
+        const reopened = realClient('android', native.storage);
+        assert.equal((await session(reopened.supabase)).access_token, initial.access_token);
+        assert.equal(reopened.requests.length, 0);
+      }
+      assert.equal(first.requests.length, 1);
+    } finally { Date.now = originalNow; }
+  });
+
+  await test('a failed clock refresh shares a retry delay and keeps elapsed server time', async () => {
+    let tick = 0, requests = 0;
+    const epoch = Date.parse('2026-12-27T01:00:00Z');
+    const clock = load('serverClock.ts', {
+      './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+      'base64-js': require('base64-js'), 'react-native': { Platform: { OS: 'android' } },
+    }, {
+      performance: { now: () => tick }, AbortController, setTimeout, clearTimeout,
+      fetch: async () => {
+        requests++;
+        if (requests === 1 || requests === 3) throw new Error('Offline');
+        return new Response(null, { headers: { Date: new Date(epoch + tick).toUTCString() } });
+      },
+    });
+    await assert.rejects(clock.syncServerClock(), /check server time/);
+    await Promise.all([clock.syncServerClock(), clock.syncServerClock()]);
+    assert.equal(requests, 2);
+    tick += 16 * 60_000;
+    await clock.syncServerClock();
+    tick += 1000;
+    await clock.syncServerClock();
+    assert.equal(requests, 3);
+    assert.equal(clock.serverNow(), epoch + tick);
+    tick += 30_000;
+    await clock.syncServerClock();
+    assert.equal(requests, 4);
+  });
+
+  await test('the phone clock cannot postpone a real server expiry', async () => {
+    const fixture = fakeSession();
+    const claim = Buffer.from(JSON.stringify({ sub: userId, exp: Math.floor(Date.now()/1000)-120 })).toString('base64url');
+    fixture.access_token = 'header.' + claim + '.test';
+    const raw = JSON.stringify(fixture);
+    const module = load('serverClock.ts', {
+      './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+      'base64-js': require('base64-js'), 'react-native': { Platform: { OS: 'android' } },
+    }, { Date: class extends Date { static now() { return Date.now() - 86400000; } },
+      performance, AbortController, setTimeout, clearTimeout,
+      fetch: async (url, options) => {
+        assert.equal(url, backend + '/auth/v1/settings');
+        assert.deepEqual(Object.keys(options.headers), ['apikey']);
+        return new Response(null, { headers: { Date: new Date().toUTCString() } });
+      },
+    });
+    const projected = JSON.parse(await module.forAuthScheduler(raw));
+    assert.ok(projected.expires_at * 1000 < Date.now() - 86400000);
+    assert.equal(projected.access_token, fixture.access_token);
+    assert.equal(projected.refresh_token, fixture.refresh_token);
   });
 
   await test('browser removes legacy plaintext credentials before opening protected storage', async () => {

@@ -17,6 +17,7 @@ module.exports = function courseListFixture(api, now = '2026-10-15T12:00:00Z') {
     exports,
     Date: class extends Date { constructor() { super(now); } },
     require(name) {
+      if (name === './serverClock') return { serverNow: () => new Date(now).getTime() };
       if (name === 'react-native') return { AppState };
       if (name === '@/lib/courses') return api;
       throw new Error('Unexpected import ' + name);
