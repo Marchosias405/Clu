@@ -9,6 +9,52 @@ const path = require('node:path');
 const { eligible, target, prepare, project, expoProject, deferred, checkDeletionPreflight,
   assertPilotPermissions, checkServedPilotPermissions } = require('./preview.cjs');
 const { checkVersions, submitOrResume, waitForApk } = require('./preview-apk.cjs');
+const { checkTeamClient, checkTeamSource } = require('./request-team-client.cjs');
+
+test('Preview requires team settlement on the actual source and the exported web client', () => {
+  checkTeamSource();
+  const entry = `
+    function map(r) { return [r.team_revision, r.selected_helper_count]; }
+    function save(r, a) {
+      return db.rpc('change_request_team', {
+        p_request_id:r.id, p_action:a, p_expected_round:r.round, p_expected_points:r.points,
+        p_expected_revision:r.rev, p_offer_id:r.offer, p_replace_id:null
+      });
+    }
+    function poster() { (0,m.changeRequestTeam)(u,r,'cancel'); }
+    function select(a) { (0,m.changeRequestTeam)(u,r,a,id); }
+    function panel(t) { return [() => t('complete'), () => t('leave', offer)]; }
+  `;
+  const verify = source => checkTeamClient({ 'entry-minified.js': source });
+  verify(entry);
+  for (const token of ['change_request_team', 'p_expected_revision', 'team_revision', 'selected_helper_count',
+    "'cancel'", "'complete'", "'leave'", 'changeRequestTeam)(u,r,a,id']) {
+    // Comments, inactive UI copy and older single-helper calls are insufficient.
+    assert.throws(() => verify(entry.replace(token, token.replace(/[a-z]/, 'X')) + '//' + token), /team support/);
+  }
+  assert.throws(() => verify(entry.replace("t('leave'", "other('leave'")), /team support/);
+  assert.throws(() => verify("db.rpc('complete_my_request');"), /team support/);
+  assert.throws(() => verify(entry + '{'), /Cannot verify/);
+});
+
+test('the EAS Preview hook refuses a source tree missing team support', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-old-client-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.throws(() => execFileSync(process.execPath, [require.resolve('./preview.cjs'), 'verify-build'], {
+    cwd: dir, env: { ...process.env, ...env, EAS_BUILD_PROFILE: 'preview' }, stdio: 'pipe',
+  }), /Cannot verify request team support.*requests\.ts/);
+});
+
+test('Android never substitutes a newer checkout if the tested commit is unavailable', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-no-history-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const command of ['submit', 'wait', 'verify']) {
+    // An empty GIT_DIR makes the SHA unreadable, despite the compatible working tree.
+    assert.throws(() => execFileSync(process.execPath, [require.resolve('./preview-apk.cjs'), command, dir], {
+      env: { ...process.env, GIT_DIR: dir, TESTED_SHA: sha }, stdio: 'pipe',
+    }), /Cannot verify request team support.*requests\.ts/);
+  }
+});
 
 test('Auth keeps existing authenticators usable while new enrollment waits for rollout', () => {
   const config = fs.readFileSync(path.resolve(__dirname, '../../supabase/config.toml'), 'utf8');
@@ -186,7 +232,7 @@ test('the Preview bundle includes the pilot, backup email and request migrations
     '20261223064000', '20261223074500', '20261223081000', '20261224070500', '20261224075501', '20261224094539',
     '20261226071604', '20261227014659', '20261227014718',
     '20261227021000', '20261227021100', '20261227021200', '20261227041943',
-    '20261227051922', '20261227061400',
+    '20261227051922', '20261227061400', '20261227061405',
   ]) {
     assert.equal(versions.filter(v => v === version).length, 1, 'Missing or duplicate Preview migration ' + version);
   }

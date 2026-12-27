@@ -15,6 +15,12 @@ See what a course is like before enrolling. Clu brings student-written reviews, 
 
 Screens show sample reviews, profiles and postings.
 
+## Changes under review after v42
+
+- **Offer privacy.** After the [notice migration](supabase/migrations/20261227061405_offer_badge_notice.sql), offers submitted without the SFU status notice have no badge. A new offer with the notice can show the helper’s current status. A missing badge says nothing about verification.
+- **Phone check.** Compare a v42 offer with one from the updated client. Check the offer list and contact, then withdraw and offer again from My offers. Confirm that a failed submission keeps the note on the same visit.
+- **Team assignments.** Follow the [release and rollback checks](docs/preview-deployment.md#request-teams-and-rollbacks) to keep completion, cancellation and helper exit available while points are reserved.
+
 ## After the Preview v38 friend test
 
 The three-person test passed on v38. The local v42 Android APK and [web pilot](https://clu--pilot.expo.app/) include the follow-up changes below. The migrations through [optional profile bios](supabase/migrations/20261227061400_optional_profile_bio.sql) are on Preview, excluding the [deferred migrations](scripts/release/preview.cjs). Physical checks are still open.

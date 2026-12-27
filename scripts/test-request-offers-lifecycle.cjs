@@ -243,6 +243,67 @@ function pass(message) { checks++; console.log('PASS ' + message); }
     await assert.rejects(methods.loadOfferPage(actor, 'r1'), /account changed/);
     assert.equal(calls.at(-1).name, 'get_request_offer_page_v5');
     pass('helper verification requires a boolean from v5 and only a missing RPC falls back with the same account and page');
+
+    const notice = 'submit_my_request_offer_with_notice';
+    const missing = { code: 'PGRST202', message: `Could not find the function public.${notice}(p_action, p_expected_points, p_expected_round, p_message, p_target_id) in the schema cache` };
+    const absent = { status: 404, error: missing };
+    const saved = { status: 200, data: 'saved-offer', error: null };
+    let result = saved;
+    actor = 'helper-a';
+    changeAccount = false;
+    supabase.rpc = (name, args) => ({
+      setHeader(header, token) {
+        assert.deepEqual([header, token], ['Authorization', 'Bearer fixture']);
+        calls.push({ name, ...args });
+        if (changeAccount) actor = 'helper-b';
+        if (name !== notice) return saved;
+        if (result instanceof Error) throw result;
+        return result;
+      },
+    });
+    for (const [action, legacyName] of [
+      ['create', 'create_my_request_offer_for_terms'],
+      ['renew', 'renew_my_request_offer_for_terms'],
+      ['reoffer', 'reoffer_my_withdrawn_offer_for_terms'],
+    ]) {
+      const create = action === 'create';
+      const target = create ? 'r1' : 'current-offer-id';
+      const terms = { p_expected_round: 3, p_expected_points: 30, p_message: create ? null : 'After class' };
+      const submit = () => create ? methods.submitOffer(actor, target, '  ', 3, 30)
+        : methods.renewOffer(actor, target, 3, '  After class  ', 30, action === 'reoffer');
+      const expected = { name: notice, p_action: action, p_target_id: target, ...terms };
+      calls.length = 0;
+      result = saved;
+      assert.equal(await submit(), create ? saved.data : undefined);
+      assert.deepEqual(calls, [expected]);
+      calls.length = 0;
+      result = absent;
+      assert.equal(await submit(), create ? saved.data : undefined);
+      assert.deepEqual(calls, [expected, { name: legacyName, [create ? 'p_request_id' : 'p_offer_id']: target, ...terms }]);
+    }
+    pass('create, renew and re-offer disclose status once and preserve terms and targets on older servers');
+
+    for (result of [
+      { status: 403, error: { code: '42501' } },
+      { status: 404, error: { ...missing, message: missing.message.replace(notice, notice + '_other') } },
+      { status: 404, error: { code: 'PGRST202' } },
+      { status: 503, error: missing },
+      new Error('Lost response'),
+    ]) {
+      calls.length = 0;
+      await assert.rejects(methods.submitOffer(actor, 'r1', '', 3, 30), error => error === (result.error ?? result));
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].name, notice);
+    }
+    changeAccount = true;
+    for (result of [absent, saved]) {
+      actor = 'helper-a';
+      calls.length = 0;
+      await assert.rejects(methods.renewOffer(actor, 'current-offer-id', 3, '', 30, true), /account changed/);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].name, notice);
+    }
+    pass('uncertain writes, unrelated errors and session changes never retry through a legacy mutation');
   }
   for (const fails of [false, true]) {
     const app = harness();

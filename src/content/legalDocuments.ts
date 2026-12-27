@@ -70,7 +70,8 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
       { title: 'Requests, offers and ratings', paragraphs: [
         'Eligible signed-in students see the task, locations, points, dates and staffing status, plus the poster’s name, major, year and reliability.',
         'Offering shows the poster your note, name, major, year and reliability even if your profile is hidden.',
-        'Students who can see a request can check whether the poster verified an SFU email. The poster sees that status on offers too. The email stays private.',
+        'Students who can see a request can check whether the poster verified an SFU email. The email stays private.',
+        'When the offer screen tells you it shares your SFU status, the poster can see that status for the offer. No badge means the status is unavailable.',
         'We keep offers, assignments and outcomes to manage holds, transfers and disputes.',
         'New ratings count right away. The other person sees your score. The number beside the average counts distinct raters.',
       ] },

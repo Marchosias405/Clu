@@ -124,7 +124,10 @@ async function main() {
   } else if (command === 'prepare') {
     prepare(process.cwd(), args[0]);
   } else if (command === 'verify-build') {
-    if (process.env.EAS_BUILD_PROFILE === 'preview') target(process.env);
+    if (process.env.EAS_BUILD_PROFILE === 'preview') {
+      target(process.env);
+      require('./request-team-client.cjs').checkTeamSource();
+    }
   } else if (command === 'verify-pilot') {
     await checkServedPilotPermissions();
     console.log('Verified Permissions-Policy on the published pilot authentication pages.');

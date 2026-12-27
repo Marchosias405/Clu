@@ -3,6 +3,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { target, assertPilotPermissions } = require('./preview.cjs');
+const { checkTeamClient } = require('./request-team-client.cjs');
 
 const output = '.expo/clu-web-pilot';
 target(process.env);
@@ -14,6 +15,7 @@ const scripts = path.join(output, 'client/_expo/static/js/web');
 const entries = fs.readdirSync(scripts).filter(file => /^entry-.*\.js$/.test(file));
 assert.equal(entries.length, 1, 'Expected one web entry bundle');
 const bundle = fs.readFileSync(path.join(scripts, entries[0]), 'utf8');
+checkTeamClient({ [entries[0]]: bundle });
 for (const name of ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY']) {
   assert.ok(bundle.includes(JSON.stringify(process.env[name])), 'Export must contain the Preview value for ' + name);
 }

@@ -1,0 +1,76 @@
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const ts = require('typescript');
+
+// Once assigned, even a one-person team must use the revision-aware RPC.
+// Inspect calls rather than comments, translations, or a claimed app version.
+// Metro emits imported functions as (0, module.method)(...) on the web.
+function callName(expression) {
+  const callee = ts.skipParentheses(expression);
+  if (ts.isBinaryExpression(callee) && callee.operatorToken.kind === ts.SyntaxKind.CommaToken) {
+    return callName(callee.right);
+  }
+  return ts.isPropertyAccessExpression(callee) ? callee.name.text : callee.text;
+}
+
+function checkTeamClient(files) {
+  let rpc = false, cancel = false, dispatch = false;
+  const reads = new Set(), complete = new Set(), leave = new Set();
+  for (const [file, source] of Object.entries(files)) {
+    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+    assert.equal(tree.parseDiagnostics.length, 0, 'Cannot verify team support in ' + file);
+    function visit(node) {
+      if (ts.isPropertyAccessExpression(node)) reads.add(node.name.text);
+      if (ts.isCallExpression(node)) {
+        const name = callName(node.expression);
+        const [first, second, action] = node.arguments;
+        const literal = first && ts.isStringLiteralLike(first) ? first.text : null;
+        if (name === 'rpc' && literal === 'change_request_team' && second && ts.isObjectLiteralExpression(second)) {
+          const keys = new Set(second.properties.map(p => p.name?.text));
+          rpc ||= ['p_request_id', 'p_action', 'p_expected_round', 'p_expected_points', 'p_expected_revision',
+            'p_offer_id', 'p_replace_id'].every(key => keys.has(key));
+        }
+        if (name === 'changeRequestTeam' && action) {
+          if (ts.isStringLiteralLike(action) && action.text === 'cancel') cancel = true;
+          if (ts.isIdentifier(action)) dispatch = true;
+        }
+        // The panel shares one callback for completion and a helper leaving.
+        // Its local variable name can change in a minified bundle.
+        if (name && literal === 'complete' && !second) complete.add(file + ':' + name);
+        if (name && literal === 'leave' && second) leave.add(file + ':' + name);
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(tree);
+  }
+  assert.ok(rpc && reads.has('team_revision') && reads.has('selected_helper_count') &&
+    cancel && dispatch && [...complete].some(name => leave.has(name)),
+  'Missing request team support. Keep a client that can complete, cancel and leave teams. See docs/preview-deployment.md.');
+}
+
+// A receipt can refer to the parent of the release commit. Inspect its exact
+// source, even if the current working tree already has a compatible client.
+function checkTeamSource(sha) {
+  if (sha !== undefined) assert.match(sha, /^[a-f0-9]{40}$/);
+  const files = ['src/lib/requests.ts', 'src/lib/offers.ts', 'src/app/requests/[id].tsx',
+    'src/components/RequestOffers.tsx', 'src/components/RequestOfferPanel.tsx'];
+  const sources = {};
+  for (const file of files) {
+    try {
+      sources[file] = sha
+        ? execFileSync('git', ['cat-file', 'blob', sha + ':' + file], { encoding: 'utf8', stdio: 'pipe' })
+        : fs.readFileSync(file, 'utf8');
+    } catch (cause) {
+      throw new Error('Cannot verify request team support. Missing ' + file + ' in ' + (sha || 'the build source'), { cause });
+    }
+  }
+  checkTeamClient(sources);
+}
+
+module.exports = { checkTeamClient, checkTeamSource };
+if (require.main === module) {
+  const [commit] = process.argv.slice(2);
+  checkTeamSource(commit);
+  console.log('Verified request team support in ' + (commit || 'the local app source'));
+}

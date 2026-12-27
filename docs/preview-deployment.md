@@ -8,6 +8,31 @@ GitHub Actions builds an internal Android APK for the commit that passed CI on `
 
 Before rolling back the web pilot or an Android release, [reconcile saved admin actions](admin-profile-reviews.md#before-rolling-back-an-admin-client). Older clients cannot retry a saved warning or suspension with a 1–9 character note. Keep the original admin session and a compatible client available for recovery.
 
+## Request teams and rollbacks
+
+**Keep team support on both clients after `20261227021000_request_teams.sql`.** Even one selected helper can be on a team. The original single-helper controls cannot complete, cancel or leave that assignment. Expiring the post closes offers but leaves the points reserved.
+
+1. Pause competing releases. Keep the current compatible web pilot and signed APK available. From a current, reviewed checkout with dependencies installed, run `node scripts/release/request-team-client.cjs FULL_COMMIT_SHA` for the proposed revision. Use the actual 40-character commit from the build record. Run the command without an argument for local source. Missing history, unknown provenance or a failed check stops the rollback.
+2. In the SQL Editor for **Clu Preview** (`udbijakeasbvoycjyghe`), use the owner account to check the totals in one read-only snapshot. A restricted client may see only its own rows.
+
+   ```sql
+   begin read only;
+   select
+     (select count(*) from public.requests
+       where status = 'accepted' and team_revision is not null) as active_teams,
+     (select count(*) from public.request_point_reservations
+       where status = 'reserved' and team_round is not null) as team_holds,
+     (select count(*) from public.request_point_reservations
+       where status = 'reserved') as all_holds,
+     (select coalesce(sum(reserved), 0) from public.points_wallets) as held_points;
+   rollback;
+   ```
+
+3. If the query fails or any total is positive, stop the rollback. Preserve the working client and investigate discrepancies. For a real job, the poster can open **Requests → My requests** and use **Confirm completion → Confirm and transfer** only for completed work, or **Details → Cancel Request** to release the holds without payment. A helper can use **My offers → View request → Leave request** to release only their hold. Do not force a decision to clear a deployment check. Never edit wallets, offers or reservations manually.
+4. Recheck the totals. Even four zeros cannot prevent another installed app from selecting a helper immediately afterwards. Keep the team RPC and migrations in place. Restore a compatible web build first if access was lost, then distribute a higher-version signed Android build. Revert only the unrelated change on a team-capable revision. If issues remain, keep releases paused and obtain approval for any database repair under the [database guard](../AGENTS.md).
+
+The [compatibility check](../scripts/release/request-team-client.cjs) runs on the actual web entry bundle before publication, the Android source uploaded to EAS, and the exact Android commit at submission, receipt reuse and final link verification. It checks for revision-aware team actions even with zero active jobs. A direct alias switch or an old checkout can bypass current release scripts. Avoid repointing the alias to an old export or sharing an old APK. Use the current guarded release path and test completion, cancellation and leaving on separate disposable requests.
+
 ## Android updates
 
 Clu uses [Expo's remote Android version counter](https://docs.expo.dev/build-reference/app-versions/). The local Pixel 7 APK used code **42**. Android Preview increments that counter for each new build, so the next cloud build should use **43 or higher**. Production shares the same Android package and counter. The displayed version can stay at 1.0.0.
@@ -181,7 +206,7 @@ Row-level `UPDATE` and `DELETE`, object storage API file deletion and project de
    TESTED_SHA="$(git rev-parse origin/main)" node scripts/release/preview-apk.cjs verify .github/preview-apk.json
    ```
 
-3. Continue only if verification succeeds. The unexpired internal Preview APK must match the project, package, source and CI message. Its `appBuildVersion` must be **31 or higher** and exceed every other finished build's valid code for this package. For example, after v32, a v31 receipt fails even if its link works.
+3. Continue only if verification succeeds. The unexpired internal Preview APK must match the project, package, source and CI message. Its source must pass the [team compatibility check](#request-teams-and-rollbacks). Its `appBuildVersion` must exceed the local minimum and every other finished build's valid code for this package.
 4. The pull request may change only the receipt, the Preview workflow and this guide. GitHub checks the build again and skips submission. If the receipt fails, choose an eligible APK of the required commit or leave the tracked receipt unchanged and use a normal release. Re-running a receipt-only release never creates a replacement.
 
 ## What gets released

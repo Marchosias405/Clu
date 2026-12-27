@@ -192,6 +192,7 @@ test('privacy covers actual Preview disclosures without promising deferred clean
     'optional bio appears on your full profile',
     'at least four hours', 'top 50', 'even if your profile is hidden', 'current major', 'not end-to-end encrypted',
     'Temporary recovery access', 'protected email fingerprints', 'no confirmed deletion date',
+    'No badge means the status is unavailable',
     'one year after use', 'withdraw consent', 'verified sign-in email', 'outside Canada',
   ]) assert.ok(body.includes(phrase), phrase);
   assert.doesNotMatch(body, /At launch|expire 30 days|expire 180 days|90 days after/);

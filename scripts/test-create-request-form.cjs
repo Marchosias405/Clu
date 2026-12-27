@@ -533,6 +533,7 @@ for (const type of categories) {
     fillTask(form, type);
     form.press('Next');
     assert.equal(form.field('People needed').props.value, '1');
+    assert.match(form.text(), /Students who see your post can see your SFU verification status/);
     assert.equal(form.button('Decrease people').props.disabled, true);
     form.fill('Points per person', '30');
     assert.match(form.text(), /30 ptsTotal for 1 person/);

@@ -72,15 +72,39 @@ export async function loadOfferPage(userId: string, requestId: string | null, of
   return { items, hasMore: items.length === 20, nextOffset: offset + items.length };
 }
 
-export async function submitOffer(userId: string, requestId: string, message: string, expectedRound: number, expectedPoints: number) {
-  if (message.trim().length > 1000) throw new Error('Keep your message within 1,000 characters.');
+const noticeRpc = 'submit_my_request_offer_with_notice';
+const legacyOfferRpcs = {
+  create: 'create_my_request_offer_for_terms',
+  renew: 'renew_my_request_offer_for_terms',
+  reoffer: 'reoffer_my_withdrawn_offer_for_terms',
+} as const;
+
+async function submitOfferWithNotice(
+  userId: string, action: keyof typeof legacyOfferRpcs, targetId: string,
+  message: string, expectedRound: number, expectedPoints: number,
+) {
+  const note = message.trim();
+  if (note.length > 1000) throw new Error('Keep your message within 1,000 characters.');
+  const terms = { p_expected_round: expectedRound, p_expected_points: expectedPoints, p_message: note || null };
   const session = await assertOfferSession(userId);
-  const { data, error } = await supabase.rpc('create_my_request_offer_for_terms', {
-    p_request_id: requestId, p_expected_round: expectedRound, p_expected_points: expectedPoints, p_message: message.trim() || null,
+  let response = await supabase.rpc(noticeRpc, {
+    p_action: action, p_target_id: targetId, ...terms,
   }).setHeader('Authorization', `Bearer ${session.access_token}`);
-  if (error) throw error;
+  // Only a schema-cache miss for this exact RPC proves the write never ran.
+  if (response.status === 404 && response.error?.code === 'PGRST202' &&
+      response.error.message?.startsWith(`Could not find the function public.${noticeRpc}(`)) {
+    const current = await assertOfferSession(userId);
+    const target = action === 'create' ? { p_request_id: targetId } : { p_offer_id: targetId };
+    response = await supabase.rpc(legacyOfferRpcs[action], { ...target, ...terms })
+      .setHeader('Authorization', `Bearer ${current.access_token}`);
+  }
+  if (response.error) throw response.error;
   await assertOfferSession(userId);
-  return data as string;
+  return response.data as string;
+}
+
+export async function submitOffer(userId: string, requestId: string, message: string, expectedRound: number, expectedPoints: number) {
+  return submitOfferWithNotice(userId, 'create', requestId, message, expectedRound, expectedPoints);
 }
 
 export async function decideOffer(userId: string, offerId: string, action: OfferAction, expectedRound: number, expectedPoints?: number) {
@@ -93,14 +117,7 @@ export async function decideOffer(userId: string, offerId: string, action: Offer
 }
 
 export async function renewOffer(userId: string, offerId: string, expectedRound: number, message: string, expectedPoints: number, sameRoundWithdrawal = false) {
-  if (message.trim().length > 1000) throw new Error('Keep your message within 1,000 characters.');
-  const session = await assertOfferSession(userId);
-  const rpc = sameRoundWithdrawal ? 'reoffer_my_withdrawn_offer_for_terms' : 'renew_my_request_offer_for_terms';
-  const { error } = await supabase.rpc(rpc, {
-    p_offer_id: offerId, p_expected_round: expectedRound, p_expected_points: expectedPoints, p_message: message.trim() || null,
-  }).setHeader('Authorization', `Bearer ${session.access_token}`);
-  if (error) throw error;
-  await assertOfferSession(userId);
+  await submitOfferWithNotice(userId, sameRoundWithdrawal ? 'reoffer' : 'renew', offerId, message, expectedRound, expectedPoints);
 }
 
 export async function reopenRequest(userId: string, requestId: string, expectedRound: number, deadlineIso: string) {

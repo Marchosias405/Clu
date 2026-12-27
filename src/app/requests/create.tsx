@@ -389,6 +389,7 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
         </Pressable>
       </View>
       {menu === 'date' && <RequestExpiry value={form.deadlineAt} onSelect={value => change('deadlineAt', value)} />}
+      <Text style={s.caption}>Students who see your post can see your SFU verification status. Your email stays private.</Text>
     </View>
   );
 
