@@ -81,7 +81,7 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 ## What’s left before launch
 
 - [ ] Finish the [manual phone tests](#manual-phone-tests) on Android and web. Record the version, device and result for each check. Carry earlier passes forward only as history.
-- [ ] Review [PR #57](https://github.com/Marchosias405/Clu/pull/57). Obtain separate [database approval](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database) for the [offer notice](supabase/migrations/20261227061405_offer_badge_notice.sql) and [legacy client compatibility](supabase/migrations/20261227064831_legacy_request_compatibility.sql) migrations before applying them to Preview.
+- [ ] Review [PR #57](https://github.com/Marchosias405/Clu/pull/57). Obtain separate [database approval](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database) for the [offer notice](supabase/migrations/20261227061405_offer_badge_notice.sql), [legacy client compatibility](supabase/migrations/20261227064831_legacy_request_compatibility.sql) and [versioned badge endpoints](supabase/migrations/20261227085244_request_badge_endpoints.sql) migrations before applying them to Preview.
 - [ ] Run a fresh [SFU delivery check](docs/preview-deployment.md#sfu-verification-before-promotion). Test the updated web pilot and a locally signed APK together. Keep a [team-capable client](docs/preview-deployment.md#request-teams-and-rollbacks) available while any helpers have points reserved.
 - [ ] Review the Production migration plan independently. Verify sign-in, recovery, email delivery, the SFU catalog worker, retention and cleanup, backup restoration and rollback on the intended release environment.
 - [ ] Finalize the [privacy policy and terms](docs/privacy-and-terms-review.md), operator and support contacts, audience, store listing and Google Play disclosures. Verify monitoring and support procedures.
@@ -123,7 +123,7 @@ Use one poster and two helpers on separate Preview accounts. Compare wallets bef
 
 - [ ] **Disclosure.** Compare an offer from v42 with one submitted after the new SFU notice. Check the offer list and contact view. Only the disclosed submission should show the helper’s badge. A missing badge does not indicate verification status. Confirm a failed submission keeps its note.
 - [ ] **Compatibility.** Withdraw a resubmitted offer from an older client after refreshing. A stale withdrawal must fail. Older rating screens should wait for both submissions. A new client should show individually published scores and keep pending legacy ratings private. Verify that a session awaiting its second factor cannot load either view.
-- [ ] **Sign-in and clocks.** Finish Google and Discord sign-in on web. Reopen a saved session during a clock-service outage. Keep Edit Profile open as server time returns. Check the visibility switch unlocks at the four-hour deadline without refreshing. Restore an old Vancouver draft after changing device time zones. The deadline should stay on its Vancouver day.
+- [ ] **Sign-in and clocks.** Finish Google and Discord sign-in on web. Reopen a saved session during a clock-service outage. Keep Edit Profile open as server time returns. Check the visibility switch unlocks at the four-hour deadline without refreshing. Change device time zones and reopen a draft. Known Vancouver dates and unchanged server deadlines must stay intact. If an older Android draft lacks a reliable date, check that Clu asks you to choose it and keeps your other edits after reopening.
 
 ### Account protection and recovery
 

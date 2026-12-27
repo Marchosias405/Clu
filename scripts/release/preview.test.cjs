@@ -267,7 +267,7 @@ test('the Preview bundle includes the pilot, backup email and request migrations
     '20261223064000', '20261223074500', '20261223081000', '20261224070500', '20261224075501', '20261224094539',
     '20261226071604', '20261227014659', '20261227014718',
     '20261227021000', '20261227021100', '20261227021200', '20261227041943',
-    '20261227051922', '20261227061400', '20261227061405', '20261227064831',
+    '20261227051922', '20261227061400', '20261227061405', '20261227064831', '20261227085244',
   ]) {
     assert.equal(versions.filter(v => v === version).length, 1, 'Missing or duplicate Preview migration ' + version);
   }
@@ -458,13 +458,27 @@ test('Preview requires successful smoke and APK verification before sharing the 
     'TESTED_SHA="$APK_SHA" node scripts/release/preview-apk.cjs verify "$RUNNER_TEMP/apk-receipt/build.json"',
     "printf 'Preview deployed at `%s`. [Install the Android APK](%s) built from `%s`.\\n' \"$TESTED_SHA\" \"$APK_PAGE\" \"$APK_SHA\" >> \"$GITHUB_STEP_SUMMARY\"",
   ]);
+  // The old alias may lack team controls while its replacement needs new
+  // RPCs. Never require the alias to work before the approved backend repair.
+  const main = 'test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TESTED_SHA"';
   const live = 'run: node scripts/release/preview.cjs verify-team-pilot';
-  const before = workflow.indexOf('Submit or resume');
-  const wait = workflow.indexOf('Wait for the recorded');
-  const apply = workflow.indexOf('preview-migrations.cjs apply');
-  assert.ok(workflow.slice(0, before).includes(live));
-  assert.ok(workflow.slice(wait, apply).includes(live));
-  assert.ok(workflow.slice(apply, workflow.indexOf('Verify Preview and publish')).includes(live));
+  const hosted = 'run: ' + commands[0];
+  const order = [
+    'preview-migrations.cjs check', 'request-team-client.cjs "$APK_SHA"', main,
+    'preview-migrations.cjs apply', '"$cli" functions deploy', hosted, live,
+    'preview-apk.cjs submit', 'preview-apk.cjs wait', main, live, 'id: publish',
+  ];
+  let previous = -1;
+  for (const command of order) {
+    const position = workflow.indexOf(command, previous + 1);
+    assert.ok(position > previous, 'Missing or out of order: ' + command);
+    previous = position;
+  }
+  assert.doesNotMatch(workflow.slice(0, workflow.indexOf(hosted)), /verify-(team-)?pilot/);
+  for (const step of steps.filter(step => step.includes(live) || step.includes(hosted))) {
+    assert.doesNotMatch(step, /continue-on-error|^        if:/m);
+    assert.ok(step.trimEnd().endsWith(live) || step.trimEnd().endsWith(hosted));
+  }
   assert.match(workflow, /if: failure\(\) && \(steps\.backend\.outcome == 'failure' \|\| steps\.backend\.outcome == 'success'\)/);
   assert.match(workflow.slice(workflow.indexOf('id: publish')),
     /if node scripts\/release\/preview\.cjs verify-team-pilot; then/);
@@ -542,7 +556,7 @@ test('Android and web promotion both check the hosted Preview gates', async () =
     await assert.rejects(requireReadiness({ ...env, CLU_PREVIEW_SFU_CHECK: stamp }, send(), () => now), /delivery check/);
   }
   const publish = require('../../package.json').scripts['web:publish-pilot'];
-  assert.match(publish, /web:pilot && node scripts\/release\/preview\.cjs smoke && eas deploy .*--alias pilot && npm run web:verify-pilot$/);
+  assert.match(publish, /^npm run web:pilot && node scripts\/release\/preview\.cjs smoke && eas deploy .*--alias pilot && npm run web:verify-pilot$/);
   assert.equal(require('../../package.json').scripts['web:verify-pilot'], 'node scripts/release/preview.cjs verify-pilot');
   const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/deploy-preview.yml'), 'utf8');
   assert.match(workflow, /functions deploy[^]*CLU_PREVIEW_SFU_CHECK[^]*preview\.cjs smoke[^]*Install the Android APK/);

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { project, prepare, badgeFile, noticeFile } = require('./preview.cjs');
+const { project, prepare, badgeFile, noticeFile, endpointFile } = require('./preview.cjs');
 const { parsePlan, snapshotPlan, guardMigrations, hasOwnerApproval } = require('./preview-migrations.cjs');
 
 const current = '20261123112233_current.sql';
@@ -37,23 +37,29 @@ function setup(t) {
   return { root, db, migration, calls, result, cli, guard };
 }
 
-test('badge readers stay private through an interrupted rollout and approval covers the staged grants', t => {
+test('an interrupted rollout preserves legacy reads without disclosing badges and supports both notice histories', t => {
   const { root, migration, result, guard, cli } = setup(t);
   const dir = path.join(root, 'prepared');
   prepare(process.cwd(), dir);
   const raw = path.join(process.cwd(), 'supabase/migrations', badgeFile);
-  const pair = [badgeFile, noticeFile];
-  for (const file of pair) fs.copyFileSync(path.join(dir, 'supabase/migrations', file), migration(file));
-  const plan = snapshotPlan(project, root, pair);
+  const rollout = [badgeFile, noticeFile, endpointFile];
+  for (const file of rollout) fs.copyFileSync(path.join(dir, 'supabase/migrations', file), migration(file));
+  const plan = snapshotPlan(project, root, rollout);
   assert.match(fs.readFileSync(raw, 'utf8'), /grant execute on function messaging_private\.request_contact_v2/);
-  assert.doesNotMatch(plan.files[0].sql.toString(), /grant execute/i);
-  assert.match(plan.files[0].sql.toString(), /revoke all on function messaging_private\.request_contact_v2/);
-  assert.match(plan.files[1].sql.toString(), /grant execute on function messaging_private\.request_contact_v2/);
-  for (const names of [[badgeFile], [noticeFile, badgeFile]]) {
+  const bridge = plan.files[0].sql.toString();
+  assert.doesNotMatch(bridge, /public\.profiles|\.is_sfu_verified/);
+  assert.match(bridge, /'is_sfu_verified', null::boolean/);
+  assert.match(bridge, /o\.has_assignment_history, null::boolean/);
+  assert.match(bridge, /grant execute on function messaging_private\.request_contact_v2/);
+  assert.match(bridge, /public\.get_request_offer_page_v5\(uuid,integer,integer\) to authenticated/);
+  assert.doesNotMatch(plan.files[1].sql.toString(), /get_request_contact_v3|get_request_offer_page_v6/);
+  assert.match(plan.files[2].sql.toString(), /create or replace function public\.get_request_contact_v3/);
+  assert.match(plan.files[2].sql.toString(), /create or replace function public\.get_request_offer_page_v6/);
+  for (const names of [[badgeFile], [noticeFile, badgeFile], [badgeFile, noticeFile], [endpointFile, noticeFile]]) {
     result.stderr = list(...names);
     assert.throws(() => guard('apply', plan.digest), /badge readers/);
   }
-  result.stderr = list(...pair);
+  result.stderr = list(...rollout);
   let pushed = false;
   guard('apply', plan.digest, args => {
     if (!args.includes('--yes')) return cli(args);
@@ -65,8 +71,10 @@ test('badge readers stay private through an interrupted rollout and approval cov
   assert.ok(pushed);
   fs.copyFileSync(raw, migration(badgeFile));
   assert.throws(() => guard('apply', plan.digest), /badge readers/);
-  result.stderr = list(noticeFile);
-  guard('check', snapshotPlan(project, root, [noticeFile]).digest);
+  for (const remaining of [[noticeFile, endpointFile], [endpointFile]]) {
+    result.stderr = list(...remaining);
+    guard('check', snapshotPlan(project, root, remaining).digest);
+  }
 });
 
 test('backup email setup and the shared mail limits must roll out in order together', t => {

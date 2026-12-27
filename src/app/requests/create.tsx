@@ -14,8 +14,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useRequests } from '../../context/RequestsContext';
 import { campusEndOfDay, campusPickerDay } from '../../lib/campusTime';
 import {
-  clearRequestDraft, emptyRequestForm, formFromRequest, readRequestDraft, requestDraftKey, saveRequestDraft,
-  type RequestFormValues, type RequestType,
+  clearRequestDraft, draftNeedsDeadlineConfirmation, emptyRequestForm, formFromRequest,
+  readRequestDraft, requestDraftKey, saveRequestDraft, type RequestFormValues, type RequestType,
 } from '../../lib/requestFormDraft';
 import { loadRequest, requestError } from '../../lib/requests';
 import { serverNow } from '../../lib/serverClock';
@@ -83,6 +83,7 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
   const [editRetry, setEditRetry] = useState(0);
   const [editLoadError, setEditLoadError] = useState('');
   const [form, setForm] = useState(emptyRequestForm);
+  const [needsDeadlineConfirmation, setNeedsDeadlineConfirmation] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
   const [step, setStep] = useState<'task' | 'people'>('task');
   const [menu, setMenu] = useState<'type' | 'date' | null>(null);
@@ -103,7 +104,7 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
   const count = wholeNumber(form.peopleNeeded);
   const points = wholeNumber(form.pointsOffered);
   const total = count * points;
-  const dateLabel = expiryLabel(form.deadlineAt);
+  const dateLabel = needsDeadlineConfirmation ? 'Choose date' : expiryLabel(form.deadlineAt);
 
   useEffect(() => {
     mounted.current = true;
@@ -132,6 +133,7 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
         return null;
       }) : null;
       if (!active) return;
+      setNeedsDeadlineConfirmation(!!restored && draftNeedsDeadlineConfirmation(restored, initial));
       let values = restored ?? initial;
       if (!editId && !values.deadlineAt) {
         const tomorrow = campusPickerDay(serverNow());
@@ -164,6 +166,7 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
     if (submitLock.current) return;
     setMenu(null);
     setProblem(undefined);
+    if (field === 'deadlineAt') setNeedsDeadlineConfirmation(false);
     setForm(current => ({ ...current, [field]: value }));
   }
 
@@ -220,6 +223,9 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
     if (!count) return setProblem({ field: 'peopleNeeded', message: 'Enter at least one person using whole numbers.' });
     if (!points || total > maxInt) {
       return setProblem({ field: 'pointsOffered', message: 'Enter whole points per person for a total of 1–2,147,483,647.' });
+    }
+    if (needsDeadlineConfirmation) {
+      return setProblem({ field: 'deadlineAt', message: 'Choose an expiry date in Vancouver to continue.' });
     }
     if (!form.deadlineAt || Date.parse(form.deadlineAt) <= serverNow()) {
       return setProblem({ field: 'deadlineAt', message: 'Choose a date that hasn’t passed.' });
@@ -388,7 +394,11 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
           <Ionicons name={menu === 'date' ? 'chevron-up' : 'chevron-down'} size={16} color={muted} />
         </Pressable>
       </View>
-      {menu === 'date' && <RequestExpiry value={form.deadlineAt} onSelect={value => change('deadlineAt', value)} />}
+      {needsDeadlineConfirmation && (
+        <Text style={s.caption}>This draft didn’t save a time zone. Choose the expiry date again in Vancouver time.</Text>
+      )}
+      {menu === 'date' && <RequestExpiry value={form.deadlineAt} needsConfirmation={needsDeadlineConfirmation}
+        onSelect={value => change('deadlineAt', value)} />}
       <Text style={s.caption}>Students who see your post can see your SFU verification status. Your email stays private.</Text>
     </View>
   );

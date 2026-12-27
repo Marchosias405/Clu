@@ -15,6 +15,15 @@ export const emptyRequestForm = {
 };
 export type RequestFormValues = typeof emptyRequestForm;
 
+// The old native picker saved an instant without the student's time zone.
+// An intervening app version could carry it into a newer draft unchanged.
+// Only an unedited server deadline or a Vancouver end-of-day value is certain.
+export function draftNeedsDeadlineConfirmation(draft: RequestFormValues, initial: RequestFormValues) {
+  const instant = Date.parse(draft.deadlineAt);
+  return !!draft.deadlineAt && instant !== Date.parse(initial.deadlineAt) &&
+    instant !== campusEndOfDay(campusPickerDay(instant)).getTime();
+}
+
 export function formFromRequest(row: CampusRequest): RequestFormValues {
   const labels = { DELIVERY: 'Delivery', PICKUP: 'Pickup', 'EVENT HELP': 'Event Help', 'STUDY HELP': 'Study Help', OTHER: 'Other' } as const;
   return {
@@ -77,13 +86,6 @@ export function readRequestDraft(key: string, baseline: string): Promise<Request
         ['', 'Burnaby', 'Surrey', 'Vancouver'].includes(v.campus) &&
         (!v.deadlineAt || Number.isFinite(Date.parse(v.deadlineAt)))) {
       if (legacy) {
-        // Legacy picker instants lack a source timezone. Use their Vancouver day
-        // regardless of where the draft is reopened. Preserve unchanged server deadlines.
-        const instant = Date.parse(v.deadlineAt);
-        if (v.deadlineAt && instant !== Date.parse(original.deadlineAt)) {
-          const deadline = campusEndOfDay(campusPickerDay(instant));
-          if (instant !== deadline.getTime()) v.deadlineAt = deadline.toISOString();
-        }
         // Persist once in the same queue. A failed rewrite must not hide a readable draft.
         await AsyncStorage.setItem(key, JSON.stringify({ baseline, values: v })).catch(() => undefined);
       }

@@ -11,7 +11,9 @@ const dayName = new Intl.DateTimeFormat('en-CA', { dateStyle: 'full' });
 const monthName = new Intl.DateTimeFormat('en-CA', { month: 'long', year: 'numeric' });
 
 /** All calendar arithmetic uses civil days. Only a chosen date becomes a Vancouver instant. */
-export default function RequestExpiry({ value, onSelect }: { value: string; onSelect: (iso: string) => void }) {
+export default function RequestExpiry({ value, needsConfirmation, onSelect }: {
+  value: string; needsConfirmation?: boolean; onSelect: (iso: string) => void;
+}) {
   const today = campusPickerDay(serverNow());
   const selected = campusPickerDay(Date.parse(value));
   const [month, setMonth] = useState(() => {
@@ -41,7 +43,7 @@ export default function RequestExpiry({ value, onSelect }: { value: string; onSe
         {Array.from({ length: first + days }, (_, i) => {
           if (i < first) return <View key={i} style={s.cell} />;
           const day = new Date(year, index, i - first + 1, 12);
-          const active = day.getTime() === selected.getTime();
+          const active = !needsConfirmation && day.getTime() === selected.getTime();
           const past = day < today;
           return (
             <Pressable key={i} accessibilityRole="button" accessibilityState={{ selected: active, disabled: past }}

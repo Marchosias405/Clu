@@ -10,6 +10,7 @@ const expoProject = 'a5524197-aec7-42b0-a8ea-37d5fe714c68';
 const workers = ['account-deletion', 'android-push', 'email-verified', 'sfu-verification', 'mfa-recovery'];
 const badgeFile = '20261227051922_request_verification_badges.sql';
 const noticeFile = '20261227061405_offer_badge_notice.sql';
+const endpointFile = '20261227085244_request_badge_endpoints.sql';
 
 // These local migrations have separate rollout checkpoints. Keep their SQL
 // under CI coverage, but outside the workdir used by Preview db push.
@@ -52,16 +53,24 @@ function target(env) {
     'Preview requires its own public Supabase key');
 }
 
-// The original migration has already run on Preview. For fresh installs only,
-// withhold its grants in the staged copy. The notice migration grants access
-// in the same transaction as the corrected readers. Hash these staged bytes.
-function withholdBadgeGrants(sql) {
-  const grants = `grant execute on function messaging_private.request_contact_v2(uuid,uuid),
-  public.get_request_contact_v2(uuid,uuid), request_private.offer_page_v5(uuid,integer,integer),
-  public.get_request_offer_page_v5(uuid,integer,integer) to authenticated;`;
-  const normalized = sql.replaceAll('\r\n', '\n');
-  assert.ok(normalized.includes(grants), 'Unexpected Preview request badge grants');
-  return normalized.replace(grants, '-- Grants deferred to the offer notice migration.');
+// Preview already recorded the original badge migration. Stage a safe bridge
+// for new installs only. Older clients still get the same authorized rows,
+// with an unknown badge until the notice-aware readers replace these bodies.
+function stagedBadges() {
+  const sql = fs.readFileSync(path.join(__dirname, '../../supabase/migrations', badgeFile), 'utf8')
+    .replaceAll('\r\n', '\n');
+  const contact = `return contact || jsonb_build_object('is_sfu_verified', (
+    select p.is_sfu_verified from public.profiles p
+    where p.id = (contact->>'profile_id')::uuid and p.deleted_at is null
+  ));`;
+  const join = '  left join public.profiles p on p.id = o.offering_user_id and p.deleted_at is null\n';
+  assert.ok(sql.includes(contact) && sql.includes(join) && sql.includes('o.has_assignment_history, p.is_sfu_verified'),
+    'Unexpected Preview badge reader definitions');
+  const bridge = sql.replace(contact, "return contact || jsonb_build_object('is_sfu_verified', null::boolean);")
+    .replace('o.has_assignment_history, p.is_sfu_verified', 'o.has_assignment_history, null::boolean')
+    .replace(join, '');
+  assert.doesNotMatch(bridge, /public\.profiles|\.is_sfu_verified/);
+  return Buffer.from(bridge);
 }
 
 function prepare(root, directory) {
@@ -88,8 +97,8 @@ function prepare(root, directory) {
     const source = path.join(migrations, file);
     const destination = path.join(output, 'migrations', file);
     if (file === badgeFile) {
-      assert.ok(files.includes(noticeFile), 'Missing Preview offer notice migration');
-      fs.writeFileSync(destination, withholdBadgeGrants(fs.readFileSync(source, 'utf8')));
+      assert.ok(files.includes(noticeFile) && files.includes(endpointFile), 'Incomplete Preview badge migrations');
+      fs.writeFileSync(destination, stagedBadges());
     } else fs.copyFileSync(source, destination);
   }
 }
@@ -207,6 +216,7 @@ async function main() {
   } else throw Error('Unknown Preview release command');
 }
 
-module.exports = { project, expoProject, eligible, target, prepare, deferred, badgeFile, noticeFile, checkDeletionPreflight,
+module.exports = { project, expoProject, eligible, target, prepare, deferred, badgeFile, noticeFile, endpointFile, stagedBadges,
+  checkDeletionPreflight,
   assertPilotPermissions, checkServedPilotPermissions, checkServedTeamClient };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

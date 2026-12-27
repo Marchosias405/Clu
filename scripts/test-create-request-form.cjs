@@ -18,6 +18,7 @@ const campusTime = {};
 vm.runInNewContext(compile(path.resolve(__dirname, '../src/lib/campusTime.ts')), { exports: campusTime, Date });
 const source = compile(filename);
 const draftSource = compile(path.resolve(__dirname, '../src/lib/requestFormDraft.ts'));
+const expirySource = compile(path.resolve(__dirname, '../src/components/RequestExpiry.tsx'));
 
 test('Vancouver deadlines and day boundaries work away from campus and over DST', () => {
   const before = campusTime.campusPickerDay(Date.parse('2025-03-09T07:59:59.999Z'));
@@ -169,9 +170,20 @@ function makeForm(save = async () => 'created-id', {
     render();
     assert.equal(button(toggle.props.accessibilityLabel).props['aria-expanded'], true);
     const picker = find(tree, n => n.type === 'RequestExpiry', 'date picker');
+    const expiry = {};
+    vm.runInNewContext(expirySource, {
+      exports: expiry, require: name => {
+        if (name === 'react') return { ...react, useState: initial => [initial(), () => {}] };
+        if (name === '../lib/campusTime') return campusTime;
+        if (name === '../lib/serverClock') return { serverNow: now };
+        return mocks[name];
+      },
+    });
+    const selectedDays = nodes(expiry.default(picker.props)).filter(n => n.props.accessibilityState?.selected).map(textOf);
     if (value) picker.props.onSelect(campusTime.campusEndOfDay(value).toISOString());
     else removeRoute();
     render();
+    return selectedDays;
   }
   async function submit() { await press(editId ? 'Save changes' : 'Post request'); render(); }
   async function settle() {
@@ -271,7 +283,7 @@ test('an old Android pickup draft becomes Delivery without dropping its route', 
   assert.equal(form.field('To').props.value, 'Mall');
 });
 
-test('Android restores legacy deadlines by Vancouver date even when opened in Tokyo', async t => {
+test('Android keeps exact deadlines and asks before replacing an ambiguous legacy picker day', async t => {
   const previousZone = process.env.TZ;
   process.env.TZ = 'Asia/Tokyo';
   t.after(() => {
@@ -282,21 +294,23 @@ test('Android restores legacy deadlines by Vancouver date even when opened in To
   assert.equal(new Date(savedInVancouver).getDate(), 4);
   const savedInTokyo = new Date(2027, 0, 3, 12).toISOString();
   assert.equal(savedInTokyo, '2027-01-03T03:00:00.000Z');
-  const jan2 = campusTime.campusEndOfDay(new Date(2027, 0, 2)).toISOString();
   const jan3 = campusTime.campusEndOfDay(new Date(2027, 0, 3)).toISOString();
   const row = {
     id: 'request-1', ownerId: 'poster', status: 'open', category: 'DELIVERY', title: 'Original',
     description: 'Deliver some books', pickupLocation: 'Library', dropoffLocation: 'Gym',
     campus: 'Burnaby', points: 10, deadlineAt: '2027-01-02T03:00:00+00:00',
   };
-  for (const { edit, current, saved, expected, day } of [
-    { saved: savedInVancouver, expected: jan3, day: 3 },
-    { edit: true, saved: savedInVancouver, expected: jan3, day: 3 },
-    { saved: savedInTokyo, expected: jan2, day: 2 },
-    { edit: true, saved: savedInTokyo, expected: jan2, day: 2 },
-    { edit: true, saved: row.deadlineAt, expected: row.deadlineAt, day: 1 },
-    { saved: jan3, expected: jan3, day: 3 },
-    { current: true, saved: jan3, expected: jan3, day: 3 },
+  for (const { edit, current, saved, knownDay } of [
+    { saved: savedInVancouver },
+    { edit: true, saved: savedInVancouver },
+    { saved: savedInTokyo },
+    { edit: true, saved: savedInTokyo },
+    { current: true, saved: savedInTokyo }, // Upgraded after a title or points change.
+    { edit: true, saved: row.deadlineAt, knownDay: 1 },
+    { edit: true, saved: new Date(row.deadlineAt).toISOString(), knownDay: 1 },
+    { saved: jan3, knownDay: 3 },
+    { edit: true, saved: jan3, knownDay: 3 },
+    { current: true, saved: jan3, knownDay: 3 },
   ]) {
     const storage = memoryStorage();
     const store = loadDraftStore(storage);
@@ -309,17 +323,43 @@ test('Android restores legacy deadlines by Vancouver date even when opened in To
       values: { ...initial, requestTitle: 'Book delivery', description: row.description,
         pickupLocation: 'Library', dropoffLocation: 'Gym', pointsOffered: '10', deadlineAt: saved },
     }));
-    const form = await openForm(undefined, {
+    const options = {
       storage, editId, loadRequest: async () => row, now: () => Date.parse('2026-12-30T12:00:00Z'),
-    });
+    };
+    let form = await openForm(undefined, options);
     assert.equal(form.field('Title').props.value, 'Book delivery');
     form.press('Next');
-    assert.ok(form.text().includes(`Jan ${day}, 2027`), `Unexpected date for ${saved}`);
     const migrated = JSON.parse(await storage.getItem(key));
-    assert.equal(migrated.values.deadlineAt, expected);
+    assert.equal(migrated.values.deadlineAt, saved);
     assert.equal(migrated.values.peopleNeeded, '1');
+    if (!knownDay) {
+      assert.match(form.text(), /Choose date/);
+      assert.match(form.text(), /didn’t save a time zone/);
+      assert.doesNotMatch(form.text(), /Jan [234], 2027/);
+      assert.deepEqual(form.date(null), [], 'The calendar must not select a guessed day');
+      await form.rejects(/Choose an expiry date in Vancouver/);
+      form.fill('Points per person', '12');
+      await form.settle();
+      form.unmount();
+      assert.equal(JSON.parse(await storage.getItem(key)).values.deadlineAt, saved);
+      form = await openForm(undefined, options);
+      form.press('Next');
+      assert.equal(form.field('Points per person').props.value, '12');
+      await form.rejects(/Choose an expiry date in Vancouver/);
+      form.date(new Date(2027, 0, 3));
+      await form.settle();
+      form.unmount();
+      form = await openForm(undefined, options);
+      form.press('Next');
+    }
+    assert.doesNotMatch(form.text(), /didn’t save a time zone/);
+    assert.ok(form.text().includes(`Jan ${knownDay ?? 3}, 2027`), `Unexpected date for ${saved}`);
+    assert.deepEqual(form.date(null), [String(knownDay ?? 3)]);
     await form.submit();
-    assert.equal(form.calls[0][0].deadlineAt, expected);
+    assert.equal(form.calls[0][0].deadlineAt, knownDay ? saved : jan3);
+    assert.equal(form.calls[0][1], editId);
+    assert.equal(await storage.getItem(key), null);
+    form.unmount();
   }
 });
 
