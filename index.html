@@ -18,8 +18,8 @@
   <meta property="og:image" content="https://joinclu.app/assets/clu-flip-side-social.jpg">
   <meta property="og:image:alt" content="Clu’s raccoon and blue eagle high-five.">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="landing.css?v=44bf6faf8779">
-  <script defer src="landing.js?v=8581fd66025f"></script>
+  <link rel="stylesheet" href="landing.css?v=695c6f56c48e">
+  <script defer src="landing.js?v=9139acecb3d4"></script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Clu","url":"https://joinclu.app/"}</script>
 </head>
 <body>
@@ -73,7 +73,7 @@
               <span class="glass"><img draggable="false" src="assets/reviews-small.webp" alt="CMPT 120 review summary with difficulty, workload, recommendations and a grade chart." width="720" height="1750"></span><span class="handle" aria-hidden="true"></span>
             </button>
             <button type="button" class="device" data-pos="0" aria-label="Enlarge requests" data-title="Requests" data-id="requests">
-              <span class="glass"><img draggable="false" src="assets/requests-small.webp" alt="The campus feed shows a 15-point Python study request and a 10-point club pickup." width="720" height="1844" fetchpriority="high"></span><span class="handle" aria-hidden="true"></span>
+              <span class="glass"><img draggable="false" src="assets/clu-requests.png" alt="Campus feed with poster delivery, study help and club fair setup. One of two helpers has been selected for the delivery at 25 points each." width="828" height="1704" fetchpriority="high"></span><span class="handle" aria-hidden="true"></span>
             </button>
             <button type="button" class="device" data-pos="1" aria-label="Classmates" data-title="Classmates" data-id="classmates">
               <span class="glass"><img draggable="false" src="assets/classmates-small.webp" alt="Classmates in CMPT 120 with shared interests, majors, years of study and message options." width="720" height="1800"></span><span class="handle" aria-hidden="true"></span>
@@ -95,12 +95,12 @@
           <button class="inline guide-open">Browse course guides <svg aria-hidden="true"><use href="#arrow"/></svg></button>
         </div>
         <div id="requests">
-          <p>Stuck on a Python loop? Post a request with points, or earn some by helping another student with theirs.</p>
+          <p>Need two people to deliver club posters? Set a deadline and offer 25 points each. Clu reserves the points as you choose helpers and transfers them when you confirm the delivery.</p>
         </div>
         <div id="classmates" hidden>
           <p>Find familiar faces in your courses. See shared interests on visible profiles and say hello before your next lecture.</p>
         </div>
-        <button class="inline zoom"><svg aria-hidden="true"><use href="#expand"/></svg> View full screen</button>
+        <button class="inline zoom"><svg aria-hidden="true"><use href="#expand"/></svg> <span>Explore a request</span></button>
       </div>
     </div>
   </section>
@@ -186,6 +186,12 @@
 </footer>
 <dialog class="viewer" aria-labelledby="full-title">
   <div class="modal-head"><h2 id="full-title">Requests</h2><button class="circle close" aria-label="Close screen"><svg aria-hidden="true"><use href="#exit"/></svg></button></div>
+  <div class="switch request-views" role="group" aria-label="Request examples" hidden>
+    <button type="button" aria-pressed="true">Feed</button>
+    <button type="button" data-screen="assets/clu-delivery.png" data-alt="The route from SFU Print Shop to the Student Union Building, the poster’s SFU badge and rating, and options to message or offer help." aria-pressed="false">Details</button>
+    <button type="button" data-screen="assets/clu-task.png" data-alt="First posting step. Choose Delivery and enter the title, pickup, drop-off and instructions." aria-pressed="false">Task</button>
+    <button type="button" data-screen="assets/clu-points.png" data-alt="Second posting step. Set two helpers at 25 points each, 50 points total, and choose when the post expires." aria-pressed="false">Points</button>
+  </div>
   <div class="scroll" tabindex="0" role="region" aria-label="Full example"><img id="big" alt=""></div>
   <p>Example screen with fictional data</p>
 </dialog>

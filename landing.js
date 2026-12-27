@@ -46,6 +46,7 @@
   function select(index, manual = true) {
     const n = devices.length;
     current = (index + n) % n;
+    $('.zoom span').textContent = devices[current].dataset.id === 'requests' ? 'Explore a request' : 'View full screen';
     if (manual) chosen = true;
     devices.forEach((device, i) => {
       const pos = (i - current + n + 1) % n - 1;
@@ -77,15 +78,23 @@
     if (devices.includes(e.target)) devices[current].focus();
   });
 
+  const requestViews = all('.request-views button');
+  function showExample(button) {
+    const image = devices[current].querySelector('img');
+    for (const view of requestViews) view.setAttribute('aria-pressed', String(view === button));
+    $('#big').src = button.dataset.screen || image.src;
+    $('#big').alt = button.dataset.alt || image.alt;
+    $('.scroll').scrollTop = 0;
+  }
+  requestViews.forEach(button => button.addEventListener('click', () => showExample(button)));
+
   function zoom() {
     chosen = true;
     const device = devices[current];
-    const image = device.querySelector('img');
     $('#full-title').textContent = device.dataset.title;
-    $('#big').src = image.src;
-    $('#big').alt = image.alt;
+    $('.request-views').hidden = device.dataset.id !== 'requests';
+    showExample(requestViews[0]);
     modal.showModal();
-    $('.scroll').scrollTop = 0;
   }
   devices.forEach((device, i) => device.addEventListener('click', e => {
     if (swiped && e.detail) return;
