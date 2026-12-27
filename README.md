@@ -202,21 +202,9 @@ The v18 report identified **P1, P6** (install and deletion receipt), **M6, P5, P
   2. Clear both searches. Only the author should see this entry under **Your unlisted reviews**. If **Retry unlisted reviews** appears, resolve the load failure and retry before checking privacy.
   3. As the author, choose **Delete → Delete review**. Reload the directory and confirm the entry stays gone.
 
-## Older Windows tester
+## Test Clu on Windows
 
-Use an Intel or AMD 64-bit PC with Git installed and virtualization enabled. Paste both lines into **PowerShell or Command Prompt**. The Windows tester uses a legacy Preview APK that predates the Clu branding. Use [Android Preview v42](#android-preview-v42) or [the web pilot](https://clu--pilot.expo.app/) for current features.
-
-```bat
-git clone -c http.sslBackend=schannel --depth 1 --single-branch --branch codex/friend-preview https://github.com/Marchosias405/Clu.git Clu-test
-.\Clu-test\Run-on-Windows.cmd
-```
-
-Already cloned? Run this in the tester folder.
-
-```bat
-git pull --ff-only
-.\Run-on-Windows.cmd
-```
+Open the [web pilot](https://clu--pilot.expo.app/) in your browser. For phone-specific tests, install the separately shared [Android Preview APK](#android-preview-v42) on an Android device.
 
 ## Develop and verify
 
