@@ -100,6 +100,8 @@ SELECT throws_ok($$INSERT INTO public.request_ratings(request_id,offer_round,rat
 SELECT pg_temp.login(2);
 SELECT is(public.get_request_rating_context(pg_temp.fixture('main'))->>'counterparty_role','poster','Helper sees the poster role');
 SELECT ok(public.get_request_rating_context(pg_temp.fixture('main'))->>'received_score' IS NULL,'Helper cannot preview the score received before rating');
+SELECT ok((SELECT c->>'received_score' IS NULL FROM public.get_my_request_rating_contexts_v2(pg_temp.fixture('main')) c),
+ 'Individual reader keeps a pending legacy submission private');
 SELECT ok(public.get_request_rating_context(pg_temp.fixture('main'))->>'my_score' IS NULL,'Switching participant does not expose the poster score as their own');
 SELECT is((SELECT count(*) FROM public.request_ratings WHERE request_id=pg_temp.fixture('main')),0::bigint,'Direct table reads cannot reveal the pending counterpart score');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'rating_count')::integer,0,'Own aggregate cannot reveal an incoming pending rating');
@@ -176,12 +178,21 @@ SELECT throws_ok($$SELECT public.submit_individual_request_rating(pg_temp.fixtur
 SELECT pg_temp.login(7);
 SELECT is((SELECT count(*) FROM public.request_ratings WHERE request_id=pg_temp.fixture('second')),0::bigint,'Discoverable profiles do not reveal individual scores to outsiders');
 SELECT throws_ok($$SELECT public.submit_individual_request_rating(pg_temp.fixture('second'),1,5)$$,'42501',NULL,'Outsiders cannot rate an assignment');
+SELECT is((SELECT count(*) FROM public.get_my_request_rating_contexts_v2(pg_temp.fixture('second'))),0::bigint,
+ 'Outsiders cannot read an individual rating context');
 SELECT pg_temp.login(2);
-SELECT is((public.get_request_rating_context(pg_temp.fixture('second'))->>'received_score')::integer,1,'Recipient sees the first score without rating');
+SELECT ok(public.get_request_rating_context(pg_temp.fixture('second'))->>'received_score' IS NULL,
+ 'Legacy singular reader withholds an individual score before a reply');
+SELECT ok((SELECT c->>'received_score' IS NULL FROM public.get_my_request_rating_contexts(pg_temp.fixture('second')) c),
+ 'Legacy paged reader withholds an individual score before a reply');
+SELECT is((SELECT (c->>'received_score')::integer FROM public.get_my_request_rating_contexts_v2(pg_temp.fixture('second')) c),
+ 1,'Individual reader shows the first published score without a reply');
 SELECT ok(public.get_request_rating_context(pg_temp.fixture('second'))->>'my_score' IS NULL,'Recipient can still rate their experience');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'rating_count')::integer,2,'Retry did not duplicate a published score');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'rater_count')::integer,1,'Two assignments with one poster count as one rater');
 SELECT public.submit_individual_request_rating(pg_temp.fixture('second'),1,2);
+SELECT is((public.get_request_rating_context(pg_temp.fixture('second'))->>'received_score')::integer,1,
+ 'Legacy reader reveals the individual score after both publish');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'rating_count')::integer,2,'Returning a rating leaves the recipient’s own profile unchanged');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(2))->>'average_score')::numeric,3::numeric,'Multiple published received scores are averaged correctly');
 SELECT pg_temp.login(1);
@@ -204,14 +215,15 @@ SELECT lives_ok($$SELECT public.submit_individual_request_rating(pg_temp.fixture
 SELECT pg_temp.login(5);
 SELECT ok(public.get_request_rating_context(pg_temp.fixture('reassigned')) IS NULL,'Replaced helper has no current-round rating context');
 SELECT is((SELECT count(*) FROM public.get_my_request_rating_contexts(pg_temp.fixture('reassigned'))),1::bigint,'Replaced helper retains their historical rating context');
-SELECT is((SELECT (c->>'received_score')::integer FROM public.get_my_request_rating_contexts(pg_temp.fixture('reassigned')) c),5,'Cancelled assignment shows the incoming score before any reply');
+SELECT is((SELECT (c->>'received_score')::integer FROM public.get_my_request_rating_contexts_v2(pg_temp.fixture('reassigned')) c),5,'Cancelled assignment shows the incoming score before any reply');
 SELECT throws_ok($$SELECT public.submit_request_rating(pg_temp.fixture('reassigned'),2,5)$$,'42501',NULL,'Replaced helper cannot rate the new settled assignment');
 SELECT pg_temp.login(6);
 SELECT is((public.get_request_rating_context(pg_temp.fixture('reassigned'))->>'offer_round')::integer,2,'Only the final settled helper has the current rating round');
 SELECT ok(public.get_request_rating_context(pg_temp.fixture('reassigned'))->>'received_score' IS NULL,'A replacement cannot see the earlier helper’s rating');
 SELECT lives_ok($$SELECT public.submit_individual_request_rating(pg_temp.fixture('reassigned'),2,4)$$,'Final settled helper can submit their rating first');
 SELECT pg_temp.login(4);
-SELECT is((public.get_request_rating_context(pg_temp.fixture('reassigned'))->>'received_score')::integer,4,'Poster receives the helper rating without giving a score first');
+SELECT is((SELECT (c->>'received_score')::integer FROM public.get_my_request_rating_contexts_v2(pg_temp.fixture('reassigned')) c
+ WHERE c->>'offer_round'='2'),4,'Poster receives the helper rating without giving a score first');
 SELECT is((public.get_profile_rating_summary(pg_temp.uid(4))->>'average_score')::numeric,4::numeric,'Helper-first score counts toward the poster’s average');
 SELECT pg_temp.login(5);
 SELECT public.submit_individual_request_rating(pg_temp.fixture('reassigned'),1,5);
@@ -237,6 +249,18 @@ SET LOCAL ROLE authenticated;
 SELECT pg_temp.login(4);
 SELECT throws_ok($$SELECT public.submit_individual_request_rating(pg_temp.fixture('reassigned'),2,5)$$,'42501',NULL,'A session lacking the enrolled second factor cannot publish');
 SELECT throws_ok($$SELECT public.get_profile_rating_summary(pg_temp.uid(4))$$,'42501',NULL,'A session lacking the enrolled second factor cannot read a rating summary');
+SELECT throws_ok($$SELECT * FROM public.get_my_request_rating_contexts_v2(pg_temp.fixture('reassigned'))$$,'42501',NULL,
+ 'A session lacking the enrolled second factor cannot read individual scores');
+SELECT throws_ok($$SELECT * FROM public.get_my_request_rating_contexts(pg_temp.fixture('reassigned'))$$,'42501',NULL,
+ 'Legacy rating pages also require the enrolled second factor');
+SELECT throws_ok($$SELECT public.get_request_rating_context(pg_temp.fixture('reassigned'))$$,'42501',NULL,
+ 'Legacy singular ratings also require the enrolled second factor');
+SELECT throws_ok($$SELECT * FROM public.get_request_offers(pg_temp.fixture('reassigned'))$$,'42501',NULL,
+ 'The original offer list also requires the enrolled second factor');
+RESET ROLE;
+SET LOCAL ROLE anon;
+SELECT throws_ok($$SELECT * FROM public.get_my_request_rating_contexts_v2(null)$$,'42501',NULL,
+ 'Anonymous callers cannot use the individual rating reader');
 RESET ROLE;
 SELECT is((SELECT count(*) FROM public.request_ratings WHERE request_id=pg_temp.fixture('reassigned') AND offer_round=2),1::bigint,'MFA rejection leaves the helper’s published score alone');
 SELECT * FROM finish();

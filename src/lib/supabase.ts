@@ -4,7 +4,7 @@ import "react-native-url-polyfill/auto";
 import { createClient, navigatorLock, processLock } from "@supabase/supabase-js";
 import { Platform } from "react-native";
 
-import { forAuthScheduler } from './serverClock';
+import { fetchWithAuthClock, forAuthScheduler } from './serverClock';
 import { env } from "@/lib/env";
 import { credentialStorage, sessionStorageForProject } from './credentialStorage';
 
@@ -62,6 +62,7 @@ export const supabase = createClient(
   env.supabaseUrl,
   env.supabasePublishableKey,
   {
+    global: { fetch: fetchWithAuthClock },
     auth: {
       storage: authStorage,
       storageKey,

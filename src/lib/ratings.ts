@@ -36,9 +36,17 @@ export async function loadRequestRating(userId: string, requestId: string): Prom
 
 export async function loadRequestRatingPage(userId: string, requestId: string, offset = 0) {
   const session = await assertOfferSession(userId);
-  const { data, error } = await supabase.rpc('get_my_request_rating_contexts', {
-    p_request_id: requestId, p_limit: 20, p_offset: offset,
-  }).setHeader('Authorization', `Bearer ${session.access_token}`);
+  const params = { p_request_id: requestId, p_limit: 20, p_offset: offset };
+  const rpc = 'get_my_request_rating_contexts_v2';
+  let response = await supabase.rpc(rpc, params).setHeader('Authorization', `Bearer ${session.access_token}`);
+  // During rollout the previous reader may be the only one installed.
+  if (response.status === 404 && response.error?.code === 'PGRST202' &&
+      response.error.message?.startsWith(`Could not find the function public.${rpc}(`)) {
+    const current = await assertOfferSession(userId);
+    response = await supabase.rpc('get_my_request_rating_contexts', params)
+      .setHeader('Authorization', `Bearer ${current.access_token}`);
+  }
+  const { data, error } = response;
   if (error) throw error;
   await assertOfferSession(userId);
   const items = (data ?? []) as AssignmentRatingContext[];

@@ -448,5 +448,35 @@ function pass(message) { checks++; console.log('PASS ' + message); }
     assert.doesNotMatch(app.content(), /View request|Offer again/);
     pass('only visible teams still accepting offers allow withdrawal or renewal from history');
   }
+  {
+    // Request detail reads must not retry an access error through a legacy reader.
+    const client = fs.readFileSync(path.join(root, 'src/lib/ratings.ts'), 'utf8');
+    const js = ts.transpileModule(client, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+    const methods = {}, calls = [];
+    const current = 'get_my_request_rating_contexts_v2', previous = 'get_my_request_rating_contexts';
+    const missing = { status: 404, error: { code: 'PGRST202', message: 'Could not find the function public.' + current + '(...)' } };
+    let result = { data: [{ received_score: 5 }] };
+    const supabase = { rpc: (name, args) => ({ setHeader(header, token) {
+      assert.deepEqual([header, token], ['Authorization', 'Bearer fixture']);
+      assert.deepEqual({ ...args }, { p_request_id: 'job', p_limit: 20, p_offset: 20 });
+      calls.push(name);
+      return name === current ? result : { data: [{ received_score: null }] };
+    } }) };
+    vm.runInNewContext(js, { exports: methods, require(name) {
+      if (name === './supabase') return { supabase };
+      assert.equal(name, './offers');
+      return { assertOfferSession: async () => ({ access_token: 'fixture' }) };
+    } });
+    const load = () => methods.loadRequestRatingPage('recipient', 'job', 20);
+    assert.equal((await load()).items[0].received_score, 5);
+    assert.deepEqual(calls.splice(0), [current]);
+    result = missing;
+    assert.equal((await load()).items[0].received_score, null);
+    assert.deepEqual(calls.splice(0), [current, previous]);
+    result = { status: 403, error: { code: '42501' } };
+    await assert.rejects(load(), { code: '42501' });
+    assert.deepEqual(calls, [current]);
+    pass('individual scores use the current reader and only a missing endpoint permits fallback');
+  }
   console.log('Offer lifecycle checks passed: ' + checks + '.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -6,38 +6,65 @@ type Sample = { epoch: number; tick: number; wall: number };
 let sample: Sample | undefined;
 let pending: Promise<void> | undefined;
 let retryAfter = 0;
+let displayEstimate: { epoch: number; tick: number } | undefined;
 
-// An absolute server instant plus elapsed time. The phone wall clock is used
-// only to detect jumps/sleep and translate Auth JS's refresh schedule.
+// Keep calendars and countdowns renderable while offline. A provisional clock
+// is never used to project token expiry or to satisfy syncServerClock().
+// The server still enforces deadlines, visibility holds and account access.
 export function serverNow() {
-  if (!sample) throw new Error('Waiting for server time. Please retry.');
-  return sample.epoch + (performance.now() - sample.tick);
+  const clock = sample ?? (displayEstimate ??= { epoch: Date.now(), tick: performance.now() });
+  return clock.epoch + (performance.now() - clock.tick);
 }
 
-async function calibrate() {
+function recordTime(epoch: number) {
+  if (!Number.isSafeInteger(epoch) || epoch <= 0 || !Number.isFinite(new Date(epoch).getTime())) return false;
+  sample = { epoch, tick: performance.now(), wall: Date.now() };
+  retryAfter = 0;
+  return true;
+}
+
+// A fresh token response can recover a skewed device even if the browser
+// hides every Date header. Never infer the current time from a stored token.
+export const fetchWithAuthClock: typeof fetch = async (input, init) => {
+  const response = await fetch(input, init);
+  if (!sample && response.ok && !response.redirected && typeof input === 'string' &&
+      input.startsWith(env.supabaseUrl + '/auth/v1/token?')) {
+    try {
+      const { expires_at, expires_in } = await response.clone().json();
+      if (!sample && Number.isSafeInteger(expires_at) && Number.isSafeInteger(expires_in) && expires_in > 0) {
+        recordTime((expires_at - expires_in) * 1000);
+      }
+    } catch { /* Always return the original response to Auth JS. */ }
+  }
+  return response;
+};
+
+async function readTime(web: boolean, timeoutMs: number) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    // An anonymous GET avoids recursion under the SDK storage lock. Auth's
-    // Date header is hidden by CORS in browsers, so use our own web origin
-    // there. Do not send a session, cookies or a URL containing auth codes.
-    const web = Platform.OS === 'web';
+    // Anonymous GET avoids recursion under the SDK storage lock.
     const url = web ? window.location.origin + '/?clu-clock=1' : env.supabaseUrl + '/auth/v1/settings';
     const response = await fetch(url, {
       headers: web ? { Accept: 'text/html' } : { apikey: env.supabasePublishableKey },
-      signal: controller.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+      signal: controller.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
     });
-    if (!response.ok || response.redirected) throw new Error();
+    if (!response.ok || response.redirected) return false;
     const epoch = Date.parse(response.headers.get('date') ?? '');
     const age = Number(response.headers.get('age') ?? 0);
-    if (!Number.isFinite(epoch) || !Number.isSafeInteger(age) || age < 0) throw new Error();
-    sample = { epoch: epoch + age * 1000, tick: performance.now(), wall: Date.now() };
-  } catch {
-    // Never discard a saved login because this device cannot reach the clock.
-    if (!sample) throw new Error('Could not check server time. Check your connection and retry.');
-    // A failed refresh must not stall every read behind another network timeout.
-    retryAfter = performance.now() + 30_000;
-  } finally { clearTimeout(timeout); }
+    return Number.isSafeInteger(age) && age >= 0 && recordTime(epoch + age * 1000);
+  } catch { return false; }
+  finally { clearTimeout(timeout); }
+}
+
+async function calibrate() {
+  // Browsers may hide Auth's Date header. Try the app origin first, then the
+  // configured project, sharing the same overall timeout as native.
+  const web = Platform.OS === 'web';
+  if (web && await readTime(true, 2500)) return;
+  if (await readTime(false, web ? 2500 : 5000)) return;
+  retryAfter = performance.now() + 30_000;
+  if (!sample) throw new Error('Could not check server time. Check your connection and retry.');
 }
 
 export async function syncServerClock() {
@@ -65,7 +92,11 @@ export async function forAuthScheduler(raw: string | null) {
     exp = JSON.parse(Array.from(bytes, b => String.fromCharCode(b)).join('')).exp;
     if (!Number.isSafeInteger(exp) || exp <= 0) return raw;
   } catch { return raw; } // Leave malformed sessions to the SDK.
-  await syncServerClock();
+  // A failed clock read must not hide a saved session. On cold starts let
+  // Auth JS use its original metadata and retry calibration on a later read.
+  if (!sample && performance.now() < retryAfter) return raw;
+  try { await syncServerClock(); } catch { return raw; }
+  if (!sample) return raw;
   const remaining = exp * 1000 - serverNow();
   session.expires_at = Math.floor((Date.now() + remaining) / 1000);
   return JSON.stringify(session);

@@ -91,7 +91,18 @@ select throws_ok($$select pg_temp.again('stale')$$,'22023',null,'Cannot return t
 insert into fixtures select 'one',public.create_my_request_offer_for_terms(pg_temp.fixture('rapid'),1,10);
 select public.decide_request_offer(pg_temp.fixture('one'),'withdrawn');
 insert into fixtures select 'two',pg_temp.again('one');
-select public.decide_request_offer(pg_temp.fixture('two'),'withdrawn');
+select is((select id from public.get_request_offers(pg_temp.fixture('rapid'))),pg_temp.fixture('two'),
+ 'The original getter gives the helper the current action ID');
+select pg_temp.login(1);
+select is((select id from public.get_request_offers(pg_temp.fixture('rapid'))),pg_temp.fixture('two'),
+ 'The poster gets the same current action ID on an older client');
+select pg_temp.login(3);
+select is((select count(*) from public.get_request_offers(pg_temp.fixture('rapid'))),0::bigint,
+ 'An unrelated student cannot list the replacement');
+select pg_temp.login(2);
+select lives_ok($$select public.decide_request_offer(
+ (select id from public.get_request_offers(pg_temp.fixture('rapid'))),'withdrawn')$$,
+ 'A helper can withdraw a resubmission with the original getter and decision RPCs');
 select throws_ok($$select pg_temp.again('one')$$,'42501',null,'Stale resubmission cannot undo a subsequent withdrawal');
 insert into fixtures select 'three',pg_temp.again('two');
 select public.decide_request_offer(pg_temp.fixture('three'),'withdrawn');

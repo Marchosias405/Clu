@@ -51,7 +51,16 @@ export function useProfileVisibility(profile: Profile | null) {
   const locked = persisted && until > now;
   useEffect(() => {
     if (!locked) return;
-    const timer = setTimeout(() => setNow(serverNow()), Math.max(0, until - serverNow()));
+    // A clock refresh can move server time back while the original timer is running.
+    function checkDeadline() {
+      const current = serverNow();
+      if (current < until) {
+        timer = setTimeout(checkDeadline, Math.ceil(until - current));
+        return;
+      }
+      setNow(current);
+    }
+    let timer = setTimeout(checkDeadline, Math.max(0, Math.ceil(until - serverNow())));
     return () => clearTimeout(timer);
   }, [locked, until]);
 

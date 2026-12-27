@@ -34,6 +34,7 @@ function loadDraftStore(storage) {
   vm.runInNewContext(draftSource, {
     exports, require: name => {
       if (name === '@react-native-async-storage/async-storage') return storage;
+      if (name === './campusTime') return campusTime;
       if (name === './env') return { env: { supabaseUrl: 'http://127.0.0.1:54321' } };
       assert.fail(`Unexpected draft dependency ${name}`);
     },
@@ -268,6 +269,53 @@ test('an old Android pickup draft becomes Delivery without dropping its route', 
   assert.ok(form.button('Request type, Delivery'));
   assert.equal(form.field('From').props.value, 'Library');
   assert.equal(form.field('To').props.value, 'Mall');
+});
+
+test('Android restores a Tokyo picker day without shifting server or Vancouver deadlines', async t => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = 'Asia/Tokyo';
+  t.after(() => {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  });
+  const picked = new Date(2027, 0, 3, 12);
+  assert.equal(picked.toISOString(), '2027-01-03T03:00:00.000Z');
+  const expires = campusTime.campusEndOfDay(picked).toISOString();
+  const row = {
+    id: 'request-1', ownerId: 'poster', status: 'open', category: 'DELIVERY', title: 'Original',
+    description: 'Deliver some books', pickupLocation: 'Library', dropoffLocation: 'Gym',
+    campus: 'Burnaby', points: 10, deadlineAt: '2027-01-02T03:00:00+00:00',
+  };
+  for (const { edit, current, saved, expected } of [
+    { saved: picked.toISOString(), expected: expires },
+    { edit: true, saved: picked.toISOString(), expected: expires },
+    { edit: true, saved: row.deadlineAt, expected: row.deadlineAt },
+    { saved: expires, expected: expires }, // The pre-team Vancouver picker already saved end of day.
+    { current: true, saved: expires, expected: expires },
+  ]) {
+    const storage = memoryStorage();
+    const store = loadDraftStore(storage);
+    const editId = edit ? row.id : undefined;
+    const key = store.requestDraftKey('poster', editId);
+    const initial = edit ? store.formFromRequest(row) : { ...store.emptyRequestForm };
+    if (!current) delete initial.peopleNeeded;
+    await storage.setItem(key, JSON.stringify({
+      baseline: JSON.stringify(initial),
+      values: { ...initial, requestTitle: 'Book delivery', description: row.description,
+        pickupLocation: 'Library', dropoffLocation: 'Gym', pointsOffered: '10', deadlineAt: saved },
+    }));
+    const form = await openForm(undefined, {
+      storage, editId, loadRequest: async () => row, now: () => Date.parse('2026-12-30T12:00:00Z'),
+    });
+    assert.equal(form.field('Title').props.value, 'Book delivery');
+    form.press('Next');
+    assert.match(form.text(), expected === expires ? /Jan 3, 2027/ : /Jan 1, 2027/);
+    const migrated = JSON.parse(await storage.getItem(key));
+    assert.equal(migrated.values.deadlineAt, expected);
+    assert.equal(migrated.values.peopleNeeded, '1');
+    await form.submit();
+    assert.equal(form.calls[0][0].deadlineAt, expected);
+  }
 });
 
 test('Android back closes the picker then returns to Task with the draft intact', async () => {

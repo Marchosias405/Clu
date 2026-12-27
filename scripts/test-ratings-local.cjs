@@ -116,9 +116,10 @@ async function fixture(owner, helper, campus) {
     assert.equal(ownRows.data.length, 1); assert.equal(ownRows.data[0].score, 5);
     assert.equal(ownRows.data[0].ratee_id, helper.id);
     pass('exact retry preserves one immutable rating addressed to the correct helper');
-    const incoming = await context(helper);
+    assert.equal((await context(helper)).received_score, null);
+    const incoming = (await helper.api.loadRequestRatingPage(helper.id, request)).items[0];
     assert.equal(incoming.my_score, null); assert.equal(incoming.received_score, 5); assert.equal(incoming.published, false);
-    assert.deepEqual(Object.keys(incoming).sort(), ['eligible', 'request_id', 'offer_round', 'counterparty_id', 'counterparty_display_name', 'counterparty_role', 'my_score', 'published', 'received_score'].sort());
+    assert.deepEqual(Object.keys(incoming).sort(), ['eligible', 'request_id', 'offer_round', 'outcome', 'counterparty_id', 'counterparty_display_name', 'counterparty_role', 'my_score', 'published', 'received_score'].sort());
     pass('helper receives the first rating before giving one back');
     const incomingRows = await helper.client.from('request_ratings').select('score').eq('request_id', request);
     if (incomingRows.error) throw incomingRows.error;

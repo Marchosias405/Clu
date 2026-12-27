@@ -27,7 +27,7 @@ const clients = [];
 let checks = 0;
 async function test(name, run) { await run(); checks++; console.log('PASS ' + name); }
 
-function production(os, storage, createClient, browserWindow, returnModule = false) {
+function production(os, storage, createClient, browserWindow, returnModule = false, clockFetch) {
   const modules = {
     '@/lib/crypto': {}, 'react-native-url-polyfill/auto': {},
     '@react-native-async-storage/async-storage': { default: storage, __esModule: true },
@@ -43,7 +43,7 @@ function production(os, storage, createClient, browserWindow, returnModule = fal
   modules['./serverClock'] = load('serverClock.ts', {
     './env': modules['@/lib/env'], 'react-native': modules['react-native'], 'base64-js': require('base64-js'),
   }, { ...globals, Date, performance, AbortController, setTimeout, clearTimeout,
-    fetch: async () => new Response(null, { headers: { Date: new Date().toUTCString() } }),
+    fetch: clockFetch ?? (async () => new Response(null, { headers: { Date: new Date().toUTCString() } })),
   });
   const runtime = load('supabase.ts', modules, globals);
   return returnModule ? runtime : runtime.supabase;
@@ -92,7 +92,7 @@ function fakeSession() {
   };
 }
 
-function realClient(os, storage, browserWindow) {
+function realClient(os, storage, browserWindow, clockFetch) {
   const requests = [];
   const {supabase, reconcileDeletedSession} = production(os, storage, (url, publishableKey, options) => {
     assert.equal(url, backend); assert.equal(publishableKey, key);
@@ -108,7 +108,7 @@ function realClient(os, storage, browserWindow) {
     } });
     clients.push(client);
     return client;
-  }, browserWindow, true);
+  }, browserWindow, true, clockFetch);
   return { supabase, requests, reconcileDeletedSession };
 }
 
@@ -208,6 +208,90 @@ async function syntheticSignIn(client) {
         assert.equal(reopened.requests.length, 0);
       }
       assert.equal(first.requests.length, 1);
+    } finally { Date.now = originalNow; }
+  });
+
+  await test('the installed SDK restores encrypted credentials after a cold-start clock failure', async () => {
+    const native = nativeStorage();
+    const first = realClient('android', native.storage);
+    await syntheticSignIn(first.supabase);
+    const initial = await session(first.supabase);
+    await first.supabase.auth.stopAutoRefresh();
+    const persisted = [...native.values];
+    for (const fail of [
+      () => { throw new Error('Offline'); },
+      () => new Response(null),
+      () => ({ ok: true, redirected: true, headers: new Headers({ Date: 'Sat, 01 Jan 2000 00:00:00 GMT' }) }),
+    ]) {
+      const calls = [];
+      const reopened = realClient('android', native.storage, undefined, async url => {
+        calls.push(url);
+        return fail();
+      });
+      assert.equal((await session(reopened.supabase)).access_token, initial.access_token);
+      assert.equal((await session(reopened.supabase)).refresh_token, initial.refresh_token);
+      assert.deepEqual(calls, [backend + '/auth/v1/settings']);
+      assert.deepEqual(reopened.requests, []);
+      assert.deepEqual([...native.values], persisted);
+      await reopened.supabase.auth.stopAutoRefresh();
+    }
+  });
+
+  await test('web clock fallback is anonymous, preserves raw credentials and recalibrates after an outage', async () => {
+    const origin = 'https://web.invalid';
+    const raw = JSON.stringify(fakeSession());
+    const calls = [];
+    let tick = 0;
+    const clock = load('serverClock.ts', {
+      './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+      'base64-js': require('base64-js'), 'react-native': { Platform: { OS: 'web' } },
+    }, {
+      window: { location: { origin } }, performance: { now: () => tick }, AbortController, setTimeout, clearTimeout,
+      Date: class extends Date { static now() { return Date.now() + 86400000; } },
+      fetch: async (url, options) => {
+        calls.push({ url, options });
+        if (url.startsWith(origin)) throw Error('Web clock down');
+        return new Response(null, { headers: tick ? { Date: new Date().toUTCString() } : {} });
+      },
+    });
+    assert.equal(await clock.forAuthScheduler(raw), raw);
+    assert.ok(Number.isFinite(clock.serverNow()), 'offline calendars still render');
+    assert.equal(await clock.forAuthScheduler(raw), raw);
+    assert.equal(calls.length, 2, 'back off instead of blocking each storage read');
+    assert.equal(calls[0].url, origin + '/?clu-clock=1');
+    assert.deepEqual(Object.keys(calls[0].options.headers), ['Accept']);
+    assert.equal(calls[1].url, backend + '/auth/v1/settings');
+    assert.deepEqual(Object.keys(calls[1].options.headers), ['apikey']);
+    assert.equal(calls[1].options.headers.apikey, key);
+    for (const { options } of calls) {
+      assert.equal(options.credentials, 'omit');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.referrerPolicy, 'no-referrer');
+    }
+    tick = 31000;
+    const restored = JSON.parse(await clock.forAuthScheduler(raw));
+    assert.equal(calls.length, 4);
+    assert.ok(Math.abs(clock.serverNow() - Date.now()) < 2000);
+    assert.ok(Math.abs(restored.expires_at - JSON.parse(raw).expires_at - 86400) < 2);
+  });
+
+  await test('a fresh Auth grant restores authoritative expiry when all Date headers are hidden', async () => {
+    const grant = fakeSession();
+    const originalNow = Date.now;
+    const calls = [];
+    try {
+      Date.now = () => originalNow() + 86400000;
+      const client = production('android', nativeStorage().storage, sdk.createClient, undefined, false, async url => {
+        calls.push(url);
+        if (url !== backend + '/auth/v1/token?grant_type=password') return new Response(null, { status: 400 });
+        return Response.json(grant);
+      });
+      clients.push(client);
+      await syntheticSignIn(client);
+      const current = await session(client);
+      assert.equal(current.access_token, grant.access_token);
+      assert.ok(Math.abs(current.expires_at - Date.now() / 1000 - 3600) < 10);
+      assert.deepEqual(calls, [backend + '/auth/v1/token?grant_type=password']);
     } finally { Date.now = originalNow; }
   });
 

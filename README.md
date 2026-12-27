@@ -20,6 +20,8 @@ Screens show sample reviews, profiles and postings.
 - **Offer privacy.** After the [notice migration](supabase/migrations/20261227061405_offer_badge_notice.sql), offers submitted without the SFU status notice have no badge. A new offer with the notice can show the helper’s current status. A missing badge says nothing about verification.
 - **Phone check.** Compare a v42 offer with one from the updated client. Check the offer list and contact, then withdraw and offer again from My offers. Confirm that a failed submission keeps the note on the same visit.
 - **Team assignments.** Follow the [release and rollback checks](docs/preview-deployment.md#request-teams-and-rollbacks) to keep completion, cancellation and helper exit available while points are reserved.
+- **Older clients.** The [compatibility migration](supabase/migrations/20261227064831_legacy_request_compatibility.sql) lets older offer lists act on a resubmission. Check that a stale withdrawal still fails. Older rating screens wait for both submissions. Updated screens show new individual ratings immediately and keep older private submissions hidden until both people rate.
+- **Sign-in and dates.** Retry Google or Discord on web, reopen a saved session with the web clock unavailable, and check that a saved Android request still shows the day selected before the update. Older drafts use the phone’s time zone on first restore. Posted deadlines stay on Vancouver time.
 
 ## After the Preview v38 friend test
 

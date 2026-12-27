@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { CampusRequest } from '../types';
+import { campusEndOfDay, campusPickerDay } from './campusTime';
 import { env } from './env';
 
 export type RequestType = 'Delivery' | 'Pickup' | 'Event Help' | 'Study Help' | 'Other';
@@ -60,7 +61,7 @@ export function readRequestDraft(key: string, baseline: string): Promise<Request
     let stored;
     try { stored = JSON.parse(raw); } catch { /* Discard unreadable local data below. */ }
     const v = stored?.values;
-    // A prior Android build saved the same values without the team size.
+    // Pre-team Android drafts share the v1 key but have no peopleNeeded field.
     const original = JSON.parse(baseline || 'null');
     const previous = JSON.stringify({ ...original, peopleNeeded: undefined });
     const legacy = original?.peopleNeeded === '1' && stored?.baseline === previous &&
@@ -74,7 +75,20 @@ export function readRequestDraft(key: string, baseline: string): Promise<Request
         ['Delivery', 'Pickup', 'Event Help', 'Study Help', 'Other'].includes(v.selectedRequestType) &&
         (key.endsWith(':new') ? v.selectedRequestType !== 'Pickup' : v.selectedRequestType === original?.selectedRequestType) &&
         ['', 'Burnaby', 'Surrey', 'Vancouver'].includes(v.campus) &&
-        (!v.deadlineAt || Number.isFinite(Date.parse(v.deadlineAt)))) return v;
+        (!v.deadlineAt || Number.isFinite(Date.parse(v.deadlineAt)))) {
+      if (legacy) {
+        // The native picker stored a device-local day as an ISO timestamp.
+        // Keep untouched server instants and later builds' Vancouver end-of-day values.
+        const instant = Date.parse(v.deadlineAt);
+        if (v.deadlineAt && instant !== Date.parse(original.deadlineAt) &&
+            instant !== campusEndOfDay(campusPickerDay(instant)).getTime()) {
+          v.deadlineAt = campusEndOfDay(new Date(instant)).toISOString();
+        }
+        // Persist once in the same queue. A failed rewrite must not hide a readable draft.
+        await AsyncStorage.setItem(key, JSON.stringify({ baseline, values: v })).catch(() => undefined);
+      }
+      return v;
+    }
     await AsyncStorage.removeItem(key);
     return null;
   });

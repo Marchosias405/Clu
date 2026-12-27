@@ -28,7 +28,7 @@ function deferred() {
 }
 
 // Render the real providers and screens with controllable storage and network timing.
-function mount(script, mocks, draw) {
+function mount(script, mocks, draw, timers = {}) {
   const slots = [], effects = [];
   let cursor = 0;
   function memo(factory, deps) {
@@ -69,7 +69,7 @@ function mount(script, mocks, draw) {
     return modules[name];
   }
   const exports = {};
-  script.runInNewContext({ exports, require: requireModule, Error });
+  script.runInNewContext({ exports, require: requireModule, Error, ...timers });
   function render() {
     cursor = 0;
     const tree = draw(exports);
@@ -78,6 +78,43 @@ function mount(script, mocks, draw) {
   }
   return render;
 }
+test('profile hiding waits out a backwards clock correction and unlocks without refocusing', async () => {
+  const deadline = Date.parse('2026-12-27T20:00:00Z');
+  let now = deadline - 1000, focus;
+  const pending = new Map();
+  const render = mount(compile('hooks/useProfileVisibility.ts'), {
+    '../lib/serverClock': { serverNow: () => now },
+    'expo-router': { useFocusEffect: fn => { focus = fn; } },
+    'react-native': { AppState: { addEventListener: () => ({ remove() {} }) } },
+    '@/lib/profiles': { getOwnProfileVisibility: async () => ({
+      revision: 'saved', isDiscoverable: true, hideAvailableAt: new Date(deadline).toISOString(),
+    }) },
+  }, api => api.useProfileVisibility(bo), {
+    setTimeout(fn, delay) { pending.set(fn, delay); return fn; },
+    clearTimeout(fn) { pending.delete(fn); },
+  });
+  function fire(delay, time) {
+    assert.deepEqual([...pending.values()], [delay]);
+    const [fn] = pending.keys();
+    pending.delete(fn);
+    now = time;
+    fn();
+    return render();
+  }
+  render();
+  const blur = focus();
+  await tick();
+  assert.equal(render().disabled, true);
+  assert.equal(fire(1000, deadline - 1500.25).disabled, true);
+  assert.equal(fire(1501, deadline - 0.25).disabled, true);
+  const unlocked = fire(1, deadline);
+  assert.equal(unlocked.disabled, false);
+  assert.equal(pending.size, 0);
+  unlocked.change(false);
+  assert.equal(render().update, false);
+  blur();
+});
+
 function account(id = 'a', restoring = false) {
   const auth = { user: id ? { id } : null, isRestoringSession: restoring };
   const reads = [], saves = [];

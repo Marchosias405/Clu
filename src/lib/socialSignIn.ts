@@ -69,7 +69,8 @@ export async function startSocialSignIn(provider: SocialProvider, invite = '') {
     throw new Error('A secure sign-in connection is unavailable on this device.');
   }
   await syncServerClock();
-  const expires = serverNow() + lifetime;
+  // The web callback locator uses integer milliseconds even with a fractional performance clock.
+  const expires = Math.floor(serverNow() + lifetime);
   const id = Platform.OS === 'web' ? expires + ':' + challenge : 'native';
   const attempt = JSON.stringify({ code, provider, expires, verifier: verifier.value });
   await credentialStorage.setItem(attemptPrefix + id, attempt);

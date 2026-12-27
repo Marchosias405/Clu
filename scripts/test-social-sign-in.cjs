@@ -18,7 +18,7 @@ function compile(name) {
 }
 const compiled = compile('socialSignIn.ts'), runtime = compile('supabase.ts');
 
-function harness(os = 'web', records = new Map(), tab = new Map()) {
+function harness(os = 'web', records = new Map(), tab = new Map(), serverNow = Date.now) {
   const sessionStorage = {
     setItem(key, value) { tab.set(key, value); },
     getItem(key) { return tab.get(key) ?? null; },
@@ -56,7 +56,7 @@ function harness(os = 'web', records = new Map(), tab = new Map()) {
   }
   const env = { supabaseUrl: endpoint, supabasePublishableKey: 'public-fixture' };
   const modules = {
-    './serverClock': { forAuthScheduler: raw => raw, serverNow: Date.now, syncServerClock: async () => {} },
+    './serverClock': { forAuthScheduler: raw => raw, serverNow, syncServerClock: async () => {} },
     'react-native': { Platform: { OS: os }, Linking: { openURL: url => native.push(url) } },
     './credentialStorage': { credentialStorage: storage, sessionStorageForProject: () => storage,
       webOperationStorage: os === 'web' ? storage : undefined },
@@ -126,6 +126,20 @@ test('a repeated callback exchanges once and restores an invite only for its acc
   assert.deepEqual(claims, [['attach_my_oauth_referral', invite]]);
   await api.clearSocialInvite('student');
   assert.equal(await api.getSocialInvite('student'), '');
+});
+
+test('a fractional server timestamp keeps the web PKCE verifier available after redirect', async () => {
+  const records = new Map(), tab = new Map();
+  const now = () => 1_800_000_000_000.75;
+  const start = harness('web', records, tab, now);
+  await start.api.startSocialSignIn('google', invite);
+  const locator = tab.get('clu:oauth-attempt:' + endpoint + ':');
+  assert.match(locator, /^1800000900000:[A-Za-z0-9_-]{43}$/);
+  const callback = harness('web', records, tab, now);
+  callback.expectExchange('fractional', start.browser[0], 'alice');
+  await callback.api.finishSocialSignIn('fractional');
+  assert.equal(await callback.api.getSocialInvite('alice'), invite);
+  assert.equal(tab.size, 0);
 });
 
 const secondInvite = 'FEDCBA9876543210';
