@@ -9,8 +9,7 @@ const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const { createClient } = require('@supabase/supabase-js');
 const ts = require('typescript');
-const { localClientConfig, localSql: sql } = require('./local-student-fixtures.cjs');
-const { url, key } = localClientConfig();
+const { url, key, localSql: sql } = require('./local-student-fixtures.cjs').standaloneFixtures();
 const compiled = ts.transpileModule(fs.readFileSync(path.join(root, 'src/lib/courses.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;

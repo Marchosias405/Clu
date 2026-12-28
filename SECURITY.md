@@ -20,14 +20,27 @@ The [security workflow](.github/workflows/clu-security.yml) runs only on pushes 
 
 Use a disposable local Supabase stack for integration tests.
 
-- For a custom stack, set both `CAMPUSCLUTCH_TEST_API_PORT` and `CAMPUSCLUTCH_TEST_DB_PORT` and verify they belong to the same stack. SQL-only and mock browser checks validate only the port they use.
-- With a complete default loopback URL and key in `.env.local`, the standalone offer and message tests ignore a lone port override and use ports 54321 and 54322 together.
-- For the student journey, the shell overrides each local file setting by name. A file publishable key takes precedence over a shell anon key even after a loopback port change. Set `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in the shell to the current stack's key when switching stacks. Keys from a file with a hosted URL are ignored.
+For a custom stack, verify that the API and database ports belong to the same disposable instance. Set all three variables in the test shell. Use the API port in `EXPO_PUBLIC_SUPABASE_URL`. For example, a PowerShell session with API port 57641 and database port 57642 would use these settings.
 
-If cleanup stalls, release any local locks. The local offer test keeps retrying even with output redirected. To stop after two timeouts, use `node scripts/test-offers-local.cjs --bounded-cleanup`. CI always uses that limit.
+```powershell
+$env:CAMPUSCLUTCH_TEST_API_PORT = '57641'
+$env:CAMPUSCLUTCH_TEST_DB_PORT = '57642'
+$env:EXPO_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:57641'
+```
 
-1. After two timeouts, keep the printed `--retry-cleanup` command private. Its receipt identifies the failed run's temporary accounts without storing their passwords.
-2. Release the lock and check that `CAMPUSCLUTCH_TEST_DB_PORT` selects the original disposable database. Unset it for the default port 54322.
-3. Run the printed command and check for `Verified local fixture cleanup.` before reusing the stack. Running the full test again creates different accounts. Discard the disposable stack if cleanup cannot be verified or was interrupted without a receipt.
+- Use the selected stack's public key. Update `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` when switching stacks. Keys from files with a hosted URL are ignored.
+- Standalone catalog, offer and message tests prefer a complete matching URL and key in `.env.local`. With a complete default file, they ignore a lone port override and use ports 54321 and 54322 together.
+- Otherwise, the shell overrides each local file setting by name, as in the student journey. A file publishable key takes precedence over a shell anon key even after a loopback port change.
+- SQL-only and mock browser checks validate only the port they use.
+
+### Recovering temporary test accounts
+
+The offer test retries cleanup while a lock persists, even with redirected output or an inherited `CI` setting. GitHub's database job has a 25-minute timeout. For a shorter local run, use `node scripts/test-offers-local.cjs --bounded-cleanup` to stop after a 30-second attempt and a 60-second retry.
+
+1. If cleanup reports a SQL error or runs out of retries, keep the printed `--retry-cleanup` command private. Copy the entire command, including its checksum.
+2. Fix the SQL error or release the lock. Set `CAMPUSCLUTCH_TEST_DB_PORT` to the original disposable database port. Unset it for the default port 54322.
+3. Run the printed command. It checks the original database instance and Auth table before deleting test data. Look for `Verified local fixture cleanup.` before reusing the stack.
+
+Running the full test again creates different accounts. Discard the disposable stack if cleanup cannot be verified, the command came from an incompatible older revision or the test was interrupted without a receipt.
 
 Codex applies fixes in the checkout when asked. It uses the signed-in session. No model key, Expo build or hosted database is required. Retest after bringing in newer Clu commits. A pass applies only to the tested revision.

@@ -63,7 +63,7 @@ function fixtureHelper({ file = '', env = {}, tty = false, argv, psql = () => as
   return fixture.exports;
 }
 
-test('standalone offers and messages prefer a matching local file over stale shell keys', () => {
+test('standalone catalog, offers and messages prefer a matching local file over stale shell keys', () => {
   const url = 'http://127.0.0.1:54321';
   const env = { EXPO_PUBLIC_SUPABASE_URL: url, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'shell' };
   for (const type of ['PUBLISHABLE', 'ANON']) {
@@ -94,10 +94,10 @@ test('standalone API, probes, writes and cleanup always use one complete port pa
   const custom = { ...api, ...db, EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:57641', EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'custom' };
   for (const env of [api, db, custom]) {
     const ports = [];
-    const helper = fixtureHelper({ file, env, psql(command, args) {
+    const helper = fixtureHelper({ file, env, psql(command, args, options) {
       assert.equal(command, 'psql');
       ports.push(args[args.indexOf('-p') + 1]);
-      return 'f';
+      return options.input.startsWith('select exists') ? 'f|123:456' : 'f';
     } });
     const stack = helper.standaloneFixtures();
     assert.equal(stack.url, env === custom ? custom.EXPO_PUBLIC_SUPABASE_URL : url);
@@ -119,9 +119,9 @@ test('standalone API, probes, writes and cleanup always use one complete port pa
 test('unused malformed ports do not stop default, SQL-only or browser-only tests', () => {
   const url = 'http://127.0.0.1:54321';
   const file = 'EXPO_PUBLIC_SUPABASE_URL=' + url + '\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=default';
-  const psql = (_, args) => {
+  const psql = (_, args, options) => {
     assert.equal(args[args.indexOf('-p') + 1], '54322');
-    return 'f';
+    return options.input.startsWith('select exists') ? 'f|123:456' : 'f';
   };
   for (const bad of ['oops', '99999', '1000']) {
     const api = fixtureHelper({ file, psql, env: { CAMPUSCLUTCH_TEST_API_PORT: bad } });
@@ -154,11 +154,27 @@ test('student fixtures merge local keys by name across port changes and exclude 
   assert.equal(fixtureHelper({ file: other, env }).localClientConfig().key, 'local');
   assert.equal(fixtureHelper({ file: other, env: { EXPO_PUBLIC_SUPABASE_URL: url } }).localClientConfig().key, 'local');
   assert.equal(fixtureHelper({ file: other, env: override }).localClientConfig().key, 'active');
-  assert.equal(fixtureHelper({ file: other, env }).standaloneFixtures().key, 'stale');
+  assert.equal(fixtureHelper({ file: other, env }).standaloneFixtures().key, 'local');
   const hosted = file.replace(url, 'https://example.invalid');
   assert.equal(fixtureHelper({ file: hosted, env }).localClientConfig().key, 'stale');
   const noKey = fixtureHelper({ file: hosted, env: { EXPO_PUBLIC_SUPABASE_URL: url } });
   assert.throws(() => noKey.localClientConfig(), /public Supabase key/);
+});
+
+test('custom standalone checks require a matching API URL and retain local keys across port changes', () => {
+  const file = 'EXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=working';
+  const ports = { CAMPUSCLUTCH_TEST_API_PORT: '57641', CAMPUSCLUTCH_TEST_DB_PORT: '57642' };
+  const env = { ...ports, EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:57641' };
+  const stale = { ...env, EXPO_PUBLIC_SUPABASE_ANON_KEY: 'stale' };
+  assert.throws(() => fixtureHelper({ file, env: ports }).standaloneFixtures(), /local Supabase API/);
+  assert.throws(() => fixtureHelper({ file, env: ports }).localClientConfig(), /local Supabase API/);
+  for (const settings of [env, stale]) {
+    const stack = fixtureHelper({ file, env: settings }).standaloneFixtures();
+    assert.equal(stack.url, env.EXPO_PUBLIC_SUPABASE_URL);
+    assert.equal(stack.key, 'working');
+  }
+  const hosted = file.replace('http://127.0.0.1:54321', 'https://example.invalid');
+  assert.throws(() => fixtureHelper({ file: hosted, env }).standaloneFixtures(), /public Supabase key/);
 });
 
 test('the browser recovery mock accepts a lone custom API port but never a hosted URL', () => {
@@ -171,43 +187,58 @@ test('the browser recovery mock accepts a lone custom API port but never a hoste
     .localApiUrl(), /local Supabase API/);
 });
 
-test('cleanup keeps the same identities across timeouts and always bounds CI', () => {
-  for (const failure of ['transient', 'persistent', 'sql', 'interactive', 'ci', 'redirected', 'bounded']) {
+test('cleanup retains identities and honors explicit waiting even with CI inherited', () => {
+  for (const failure of ['transient', 'persistent', 'interactive', 'ci', 'ciOffer', 'redirected', 'bounded']) {
     const attempts = [];
     const tty = ['interactive', 'ci', 'bounded'].includes(failure);
-    const env = failure === 'ci' ? { CI: '1' } : {};
+    const env = failure.startsWith('ci') ? { CI: '1' } : {};
+    const waits = ['interactive', 'redirected', 'ciOffer'].includes(failure);
     const helper = fixtureHelper({ tty, env, psql(command, args, options) {
       assert.equal(command, 'psql');
-      if (options.input.startsWith('select exists')) return 'f';
+      if (options.input.startsWith('select exists')) return 'f|123:456';
       attempts.push(options.input);
       assert.equal(options.timeout, attempts.length === 1 ? 30000 : 60000);
       assert.ok(attempts.length <= 3, 'Unexpected extra retry');
-      if (failure === 'sql') throw new Error('SQL error');
       if (failure === 'transient' && attempts.length === 2) return 'f';
-      if (['interactive', 'redirected'].includes(failure) && attempts.length === 3) return 'f';
+      if (waits && attempts.length === 3) return 'f';
       throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
     } });
     const account = helper.createStudentFixture();
-    const options = ['redirected', 'ci'].includes(failure) ? { waitForLocks: true } :
+    const options = ['redirected', 'ciOffer'].includes(failure) ? { waitForLocks: true } :
       failure === 'bounded' ? { waitForLocks: false } : {};
     const cleanup = () => helper.cleanupStudentFixtures([account], options);
-    if (['transient', 'interactive', 'redirected'].includes(failure)) {
+    if (failure === 'transient' || waits) {
       cleanup();
       assert.throws(cleanup, /generated by this test process/);
-    } else assert.throws(cleanup, failure === 'sql' ? /SQL error/ : /timed out twice/);
-    assert.equal(attempts.length, failure === 'sql' ? 1 : ['interactive', 'redirected'].includes(failure) ? 3 : 2);
+    } else assert.throws(cleanup, /timed out twice/);
+    assert.equal(attempts.length, waits ? 3 : 2);
     assert.ok(attempts[0].includes(account.email));
     assert.equal(new Set(attempts).size, 1);
   }
 });
 
-test('a bounded timeout can resume exactly its own cleanup on the same local database', () => {
+test('fixture setup rejects a replaced database and an already claimed address', () => {
+  const probes = ['f|123:456', 'f|123:457', 't|123:456'];
+  const stack = fixtureHelper({ psql: () => probes.shift() });
+  stack.createStudentFixture();
+  assert.throws(() => stack.createStudentFixture(), /database changed/);
+  assert.throws(() => stack.createStudentFixture(), /fresh identity/);
+});
+
+for (const failure of ['bounded timeout', 'SQL error']) {
+  test(failure + ' allows recovery of exactly the failed cleanup on the same local database', () => {
+    checkCleanupRecovery(failure);
+  });
+}
+
+function checkCleanupRecovery(failure) {
   const env = { CI: '1', CAMPUSCLUTCH_TEST_DB_PORT: '57642', CAMPUSCLUTCH_TEST_API_PORT: '57641',
     EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:57641', EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'local' };
   let original;
   const stack = fixtureHelper({ env, psql(_, args, options) {
-    if (options.input.startsWith('select exists')) return 'f';
+    if (options.input.startsWith('select exists')) return 'f|123:456';
     original = options.input;
+    if (failure === 'SQL error') throw new Error('statement failed');
     throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
   } }).standaloneFixtures();
   const accounts = [stack.createStudentFixture(), stack.createStudentFixture()];
@@ -215,15 +246,20 @@ test('a bounded timeout can resume exactly its own cleanup on the same local dat
   let argv;
   assert.throws(() => stack.cleanupStudentFixtures(accounts), error => {
     argv = error.message.split('\n').at(-1).split(' ');
-    return /timed out twice/.test(error.message);
+    return failure === 'SQL error' ? error.cause.message === 'statement failed' : /timed out twice/.test(error.message);
   });
   for (const account of accounts) {
     assert.ok(original.includes(account.email));
     assert.ok(!argv.join(' ').includes(account.email) && !argv.join(' ').includes(account.password));
   }
   assert.ok(!original.includes(unrelated.email));
+  assert.match(original, /pg_control_system\(\).*is distinct from '123:456'/);
+  assert.ok(original.indexOf('pg_control_system()') < original.indexOf('delete from'));
   assert.throws(() => fixtureHelper({ argv }), /original disposable database port/);
-  for (const bad of [unrelated.email, '57642-' + unrelated.email, '57642-', '57642-' + 'a'.repeat(31)]) {
+  const receipt = argv.at(-1);
+  const missingAccount = receipt.replace(/-[a-f0-9]{32}/, '');
+  const typo = receipt.replace(/-([a-f0-9])(?=[a-f0-9]{31})/, (_, digit) => digit === '0' ? '-1' : '-0');
+  for (const bad of [missingAccount, typo, unrelated.email, '57642-' + unrelated.email, '57642-', '57642-' + 'a'.repeat(31)]) {
     assert.throws(() => fixtureHelper({ env, argv: [...argv.slice(0, 3), bad] }), /cleanup receipt/);
   }
   let resumed = 0;
@@ -234,7 +270,7 @@ test('a bounded timeout can resume exactly its own cleanup on the same local dat
     return 'f';
   } });
   assert.equal(resumed, 1);
-});
+}
 
 test('web routes refuse framing and keep callback URLs out of referrers', () => {
   const { expo } = JSON.parse(fs.readFileSync('app.json', 'utf8'));
