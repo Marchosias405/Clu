@@ -20,21 +20,34 @@ function testPort(name, fallback) {
 const localUrl = 'http://127.0.0.1:' + testPort('CAMPUSCLUTCH_TEST_API_PORT', 54321);
 const databasePort = testPort('CAMPUSCLUTCH_TEST_DB_PORT', 54322);
 
+function projectSettings() {
+  const filename = path.resolve(__dirname, '..', '.env.local');
+  return fs.existsSync(filename) ? parseEnv(fs.readFileSync(filename, 'utf8')) : {};
+}
+
+// A mocked browser request only needs its exact loopback interception target.
+function localApiUrl(file = projectSettings()) {
+  const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? file.EXPO_PUBLIC_SUPABASE_URL;
+  assert.equal(url, localUrl, 'Use the local Supabase API for the student journey');
+  return url;
+}
+
 function localClientConfig({ preferProjectFile = false } = {}) {
   if (localUrl !== 'http://127.0.0.1:54321' || databasePort !== '54322') {
     assert.ok(process.env.CAMPUSCLUTCH_TEST_API_PORT && process.env.CAMPUSCLUTCH_TEST_DB_PORT,
       'Set both local test ports when selecting a custom Supabase stack');
   }
   assert.notEqual(new URL(localUrl).port, databasePort, 'Use separate API and database ports');
-  const filename = path.resolve(__dirname, '..', '.env.local');
-  const file = fs.existsSync(filename) ? parseEnv(fs.readFileSync(filename, 'utf8')) : {};
-  const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? file.EXPO_PUBLIC_SUPABASE_URL;
-  assert.equal(url, localUrl, 'Use the local Supabase API for the student journey');
-  // Choose a key from one source at a time. Never reuse a file key for a different stack.
-  const fileKey = file.EXPO_PUBLIC_SUPABASE_URL === url &&
-    (file.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || file.EXPO_PUBLIC_SUPABASE_ANON_KEY);
-  const shellKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-  const key = preferProjectFile ? fileKey || shellKey : shellKey || fileKey;
+  const file = projectSettings();
+  const matching = file.EXPO_PUBLIC_SUPABASE_URL === localUrl ? file : {};
+  const fileKey = matching.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || matching.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+  // Standalone offers and messages use a complete local pair even in a stale shell.
+  if (preferProjectFile && fileKey) return { url: localUrl, key: fileKey };
+
+  const url = localApiUrl(file);
+  // Prefer publishable keys, with shell overrides within each key type.
+  const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || matching.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || matching.EXPO_PUBLIC_SUPABASE_ANON_KEY;
   assert.ok(key, 'Set the local public Supabase key');
   return { url, key };
 }
@@ -110,16 +123,23 @@ function cleanupStudentFixtures(fixtures) {
         or exists (select from points_private.starter_grant_claims where email_fingerprint in (${receipts}));
     commit;`;
   let remaining;
-  try {
-    remaining = sql(cleanup);
-  } catch (error) {
-    // A lock can outlast the first psql process. Retry the whole transaction
-    // once on a fresh connection, still scoped to this run's issued emails.
-    if (error.code !== 'ETIMEDOUT') throw error;
-    remaining = sql(cleanup, 60000);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      remaining = sql(cleanup, attempt === 1 ? 30000 : 60000);
+      break;
+    } catch (error) {
+      if (error.code !== 'ETIMEDOUT') throw error;
+      // Retry only this process's transaction. A terminal user can release a
+      // long lock while we still hold the issued identities. Never stall CI.
+      if (attempt === 1) continue;
+      if (process.env.CI || !process.stdin?.isTTY || !process.stderr?.isTTY) {
+        throw new Error('Cleanup timed out twice. Discard this disposable local stack before reuse.', { cause: error });
+      }
+      console.warn('Fixture cleanup is still waiting. Release local locks to finish, or press Ctrl+C and discard this disposable stack.');
+    }
   }
   assert.equal(remaining, 'f', 'Disposable identities and their data were removed');
   for (const { email } of fixtures) issued.delete(email);
 }
 
-module.exports = { createStudentFixture, cleanupStudentFixtures, localClientConfig, countStudentFixtureReports, localSql: sql };
+module.exports = { createStudentFixture, cleanupStudentFixtures, localApiUrl, localClientConfig, countStudentFixtureReports, localSql: sql };

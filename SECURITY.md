@@ -16,4 +16,8 @@ Open the `codex/clu-security-skill` checkout in Codex. To test and repair the co
 
 For tests alone, use Node 22 and Git in a clean checkout. Install the locked dependencies once with `npm ci --ignore-scripts --no-audit --no-fund`. Then run `npm run security:check`. To focus on specific groups, use `npm run security:check -- auth privacy`. The [skill](.agents/skills/clu-security/SKILL.md) lists all eight groups.
 
-Pushes to this branch run the same fixtures and compare dependency changes with `main` on GitHub. The workflow has read-only access. Codex applies fixes in the checkout when asked. It uses the signed-in session. No model key, Expo build or hosted database is required. Retest after bringing in newer Clu commits. A pass applies only to the tested revision.
+The [security workflow](.github/workflows/clu-security.yml) runs only on pushes to `codex/clu-security-skill` in the public upstream repository [Marchosias405/Clu](https://github.com/Marchosias405/Clu). It has read-only access and compares dependencies against `main`. Forks skip this job. On a fork, run the fixtures locally with `npm run security:check`, then compare dependency changes against the upstream default branch with `git diff upstream/main...HEAD -- package.json package-lock.json` using an up-to-date `upstream/main`. Check affected versions with `npm audit`.
+
+Use a disposable local Supabase stack for integration tests. Verify that custom API and database ports belong to the same stack. If cleanup stalls, release local locks and leave the terminal open for the retry. Automated runs stop after two timeouts. Discard the disposable stack if cleanup fails or is interrupted.
+
+Codex applies fixes in the checkout when asked. It uses the signed-in session. No model key, Expo build or hosted database is required. Retest after bringing in newer Clu commits. A pass applies only to the tested revision.
