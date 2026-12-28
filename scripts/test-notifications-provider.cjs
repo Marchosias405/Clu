@@ -8,7 +8,6 @@ const root = path.resolve(__dirname, '..');
 const ts = require(path.join(root, 'node_modules/typescript'));
 const A = 'a0000000-0000-4000-8000-000000000001';
 const B = 'b0000000-0000-4000-8000-000000000002';
-const CHAT = 'c0000000-0000-4000-8000-000000000003';
 const tick = () => new Promise(setImmediate);
 function production(file, modules = {}, globals = {}) {
   const compiled = ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {

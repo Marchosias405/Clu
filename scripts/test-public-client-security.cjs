@@ -45,19 +45,20 @@ test('local fixtures require an explicit API and database pair for alternate sta
 });
 
 // Exercise the actual helper without reading a developer's .env.local or running psql.
-function fixtureHelper({ file = '', env = {}, tty = false, psql = () => assert.fail('Unexpected SQL') } = {}) {
+function fixtureHelper({ file = '', env = {}, tty = false, argv, psql = () => assert.fail('Unexpected SQL') } = {}) {
   const path = require('node:path');
   const filename = path.resolve('scripts/local-student-fixtures.cjs');
   const source = fs.readFileSync(filename, 'utf8');
   const fixture = { exports: {} };
+  function fixtureRequire(name) {
+    if (name === 'node:fs') return { existsSync: () => !!file, readFileSync: () => file };
+    if (name === 'node:child_process') return { execFileSync: psql };
+    return require(name);
+  }
+  if (argv) fixtureRequire.main = fixture;
   require('node:vm').runInNewContext(source, {
-    module: fixture, __dirname: path.dirname(filename), URL,
-    process: { env, stdin: { isTTY: tty }, stderr: { isTTY: tty } },
-    require(name) {
-      if (name === 'node:fs') return { existsSync: () => !!file, readFileSync: () => file };
-      if (name === 'node:child_process') return { execFileSync: psql };
-      return require(name);
-    },
+    module: fixture, __dirname: path.dirname(filename), URL, require: fixtureRequire,
+    process: { env, argv, stdin: { isTTY: tty }, stderr: { isTTY: tty } },
   });
   return fixture.exports;
 }
@@ -115,7 +116,30 @@ test('standalone API, probes, writes and cleanup always use one complete port pa
     .standaloneFixtures(), /separate API/);
 });
 
-test('student fixtures prefer publishable keys without borrowing keys from a different stack', () => {
+test('unused malformed ports do not stop default, SQL-only or browser-only tests', () => {
+  const url = 'http://127.0.0.1:54321';
+  const file = 'EXPO_PUBLIC_SUPABASE_URL=' + url + '\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=default';
+  const psql = (_, args) => {
+    assert.equal(args[args.indexOf('-p') + 1], '54322');
+    return 'f';
+  };
+  for (const bad of ['oops', '99999', '1000']) {
+    const api = fixtureHelper({ file, psql, env: { CAMPUSCLUTCH_TEST_API_PORT: bad } });
+    const db = fixtureHelper({ file, psql, env: { CAMPUSCLUTCH_TEST_DB_PORT: bad } });
+    for (const helper of [api, db]) {
+      const stack = helper.standaloneFixtures();
+      assert.equal(stack.url, url);
+      stack.cleanupStudentFixtures([stack.createStudentFixture()]);
+      assert.throws(() => helper.localClientConfig(), /local test port/);
+    }
+    assert.equal(api.localSql('select false'), 'f');
+    assert.equal(db.localApiUrl(), url);
+    assert.throws(() => api.localApiUrl(), /local test port/);
+    assert.throws(() => db.localSql('select false'), /local test port/);
+  }
+});
+
+test('student fixtures merge local keys by name across port changes and exclude hosted files', () => {
   const url = 'http://127.0.0.1:54321';
   const file = 'EXPO_PUBLIC_SUPABASE_URL=' + url + '\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=local';
   const env = { EXPO_PUBLIC_SUPABASE_URL: url, EXPO_PUBLIC_SUPABASE_ANON_KEY: 'stale' };
@@ -127,8 +151,13 @@ test('student fixtures prefer publishable keys without borrowing keys from a dif
   assert.throws(() => fixtureHelper({ file: keysOnly, env: { ...env, EXPO_PUBLIC_SUPABASE_URL: 'https://example.invalid' } })
     .localClientConfig(), /local Supabase API/);
   const other = file.replace(url, 'http://127.0.0.1:57641');
-  assert.equal(fixtureHelper({ file: other, env }).localClientConfig().key, 'stale');
-  const noKey = fixtureHelper({ file: other, env: { EXPO_PUBLIC_SUPABASE_URL: url } });
+  assert.equal(fixtureHelper({ file: other, env }).localClientConfig().key, 'local');
+  assert.equal(fixtureHelper({ file: other, env: { EXPO_PUBLIC_SUPABASE_URL: url } }).localClientConfig().key, 'local');
+  assert.equal(fixtureHelper({ file: other, env: override }).localClientConfig().key, 'active');
+  assert.equal(fixtureHelper({ file: other, env }).standaloneFixtures().key, 'stale');
+  const hosted = file.replace(url, 'https://example.invalid');
+  assert.equal(fixtureHelper({ file: hosted, env }).localClientConfig().key, 'stale');
+  const noKey = fixtureHelper({ file: hosted, env: { EXPO_PUBLIC_SUPABASE_URL: url } });
   assert.throws(() => noKey.localClientConfig(), /public Supabase key/);
 });
 
@@ -170,6 +199,41 @@ test('cleanup keeps the same identities across timeouts and always bounds CI', (
     assert.ok(attempts[0].includes(account.email));
     assert.equal(new Set(attempts).size, 1);
   }
+});
+
+test('a bounded timeout can resume exactly its own cleanup on the same local database', () => {
+  const env = { CI: '1', CAMPUSCLUTCH_TEST_DB_PORT: '57642', CAMPUSCLUTCH_TEST_API_PORT: '57641',
+    EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:57641', EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'local' };
+  let original;
+  const stack = fixtureHelper({ env, psql(_, args, options) {
+    if (options.input.startsWith('select exists')) return 'f';
+    original = options.input;
+    throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+  } }).standaloneFixtures();
+  const accounts = [stack.createStudentFixture(), stack.createStudentFixture()];
+  const unrelated = stack.createStudentFixture();
+  let argv;
+  assert.throws(() => stack.cleanupStudentFixtures(accounts), error => {
+    argv = error.message.split('\n').at(-1).split(' ');
+    return /timed out twice/.test(error.message);
+  });
+  for (const account of accounts) {
+    assert.ok(original.includes(account.email));
+    assert.ok(!argv.join(' ').includes(account.email) && !argv.join(' ').includes(account.password));
+  }
+  assert.ok(!original.includes(unrelated.email));
+  assert.throws(() => fixtureHelper({ argv }), /original disposable database port/);
+  for (const bad of [unrelated.email, '57642-' + unrelated.email, '57642-', '57642-' + 'a'.repeat(31)]) {
+    assert.throws(() => fixtureHelper({ env, argv: [...argv.slice(0, 3), bad] }), /cleanup receipt/);
+  }
+  let resumed = 0;
+  fixtureHelper({ argv, env, psql(_, args, options) {
+    assert.equal(args[args.indexOf('-p') + 1], '57642');
+    assert.equal(options.input, original);
+    resumed++;
+    return 'f';
+  } });
+  assert.equal(resumed, 1);
 });
 
 test('web routes refuse framing and keep callback URLs out of referrers', () => {
