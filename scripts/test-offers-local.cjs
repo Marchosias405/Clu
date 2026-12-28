@@ -6,8 +6,8 @@ const root = require('path').resolve(__dirname, '..');
 const assert = require('node:assert/strict');
 const { createClient } = require(root + '/node_modules/@supabase/supabase-js');
 const ts = require(root + '/node_modules/typescript');
-const { localClientConfig, localSql: sql, createStudentFixture, cleanupStudentFixtures } = require('./local-student-fixtures.cjs');
-const { url, key } = localClientConfig({ preferProjectFile: true });
+const { url, key, localSql: sql, createStudentFixture, cleanupStudentFixtures } =
+  require('./local-student-fixtures.cjs').standaloneFixtures();
 const fixtures = [];
 const compiled = ts.transpileModule(fs.readFileSync(root+'/src/lib/offers.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
 const pointsCompiled = ts.transpileModule(fs.readFileSync(root+'/src/lib/points.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
@@ -179,7 +179,7 @@ const pass=message=>console.log('PASS '+message);
  } finally {
   // Clients never persist or refresh sessions. Remove the disposable Auth users
   // and their requests together, even when the Auth service is unavailable.
-  cleanupStudentFixtures(fixtures);
+  cleanupStudentFixtures(fixtures, { waitForLocks: !process.argv.includes('--bounded-cleanup') });
   console.log('Temporary API fixtures removed.');
  }
 })().catch(error=>{console.error(error.message);process.exitCode=1;});

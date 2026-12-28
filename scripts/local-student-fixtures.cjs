@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseEnv } = require('node:util');
 
-const issued = new Set();
+const defaultUrl = 'http://127.0.0.1:54321';
+const defaultDatabasePort = '54322';
 // Alternate ports support an isolated local stack when Windows reserves the
 // usual range. The host and protocol remain fixed: never permit a hosted target.
 function testPort(name, fallback) {
@@ -18,7 +19,7 @@ function testPort(name, fallback) {
   return String(port);
 }
 const localUrl = 'http://127.0.0.1:' + testPort('CAMPUSCLUTCH_TEST_API_PORT', 54321);
-const databasePort = testPort('CAMPUSCLUTCH_TEST_DB_PORT', 54322);
+const databasePort = testPort('CAMPUSCLUTCH_TEST_DB_PORT', defaultDatabasePort);
 
 function projectSettings() {
   const filename = path.resolve(__dirname, '..', '.env.local');
@@ -32,35 +33,57 @@ function localApiUrl(file = projectSettings()) {
   return url;
 }
 
-function localClientConfig({ preferProjectFile = false } = {}) {
-  if (localUrl !== 'http://127.0.0.1:54321' || databasePort !== '54322') {
+function localClientConfig(file = projectSettings()) {
+  if (localUrl !== defaultUrl || databasePort !== defaultDatabasePort) {
     assert.ok(process.env.CAMPUSCLUTCH_TEST_API_PORT && process.env.CAMPUSCLUTCH_TEST_DB_PORT,
       'Set both local test ports when selecting a custom Supabase stack');
   }
   assert.notEqual(new URL(localUrl).port, databasePort, 'Use separate API and database ports');
-  const file = projectSettings();
-  const matching = file.EXPO_PUBLIC_SUPABASE_URL === localUrl ? file : {};
-  const fileKey = matching.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || matching.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-  // Standalone offers and messages use a complete local pair even in a stale shell.
-  if (preferProjectFile && fileKey) return { url: localUrl, key: fileKey };
-
   const url = localApiUrl(file);
-  // Prefer publishable keys, with shell overrides within each key type.
-  const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || matching.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-    || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || matching.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+  // A key-only file inherits the validated loopback URL. An explicitly empty
+  // shell value disables the file key of that type before falling back.
+  const matching = (file.EXPO_PUBLIC_SUPABASE_URL ?? url) === url ? file : {};
+  const key = (process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? matching.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
+    || (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? matching.EXPO_PUBLIC_SUPABASE_ANON_KEY);
   assert.ok(key, 'Set the local public Supabase key');
   return { url, key };
 }
 
-function sql(statement, timeout = 30000) {
-  return execFileSync('psql', ['-X', '-qAt', '-w', '-h', '127.0.0.1', '-p', databasePort,
+// The standalone scripts historically used the complete project pair. Never
+// combine its default API with one inherited port from a different stack.
+function standaloneFixtures() {
+  const file = projectSettings();
+  const key = file.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || file.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+  const bothPorts = process.env.CAMPUSCLUTCH_TEST_API_PORT && process.env.CAMPUSCLUTCH_TEST_DB_PORT;
+  if (key && file.EXPO_PUBLIC_SUPABASE_URL === defaultUrl && !bothPorts) {
+    return { url: defaultUrl, key, ...fixtureDatabase(defaultDatabasePort) };
+  }
+  if (key && file.EXPO_PUBLIC_SUPABASE_URL === localUrl && bothPorts) {
+    assert.notEqual(new URL(localUrl).port, databasePort, 'Use separate API and database ports');
+    return { url: localUrl, key, ...fixtureDatabase(databasePort) };
+  }
+  return { ...localClientConfig(file), ...fixtureDatabase(databasePort) };
+}
+
+function fixtureDatabase(port) {
+  const scope = { issued: new Set(), sql: sql.bind(null, port) };
+  return {
+    localSql: scope.sql,
+    createStudentFixture: createStudentFixture.bind(null, scope),
+    countStudentFixtureReports: countStudentFixtureReports.bind(null, scope),
+    cleanupStudentFixtures: cleanupStudentFixtures.bind(null, scope),
+  };
+}
+
+function sql(port, statement, timeout = 30000) {
+  return execFileSync('psql', ['-X', '-qAt', '-w', '-h', '127.0.0.1', '-p', port,
     '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
     input: statement, encoding: 'utf8', timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
     env: { ...process.env, PGHOSTADDR: '127.0.0.1', PGPASSWORD: 'postgres', PGCONNECT_TIMEOUT: '5' },
   }).trim();
 }
 
-function createStudentFixture() {
+function createStudentFixture({ issued, sql }) {
   const email = 'journey-' + randomUUID() + '@sfu.ca';
   assert.equal(sql(`select exists (select from auth.users where email = '${email}')
     or exists (select from points_private.starter_grant_claims
@@ -69,7 +92,7 @@ function createStudentFixture() {
   return { email, password: randomBytes(24).toString('hex') };
 }
 
-function countStudentFixtureReports({ email }, targetType) {
+function countStudentFixtureReports({ issued, sql }, { email }, targetType) {
   assert.ok(issued.has(email), 'Inspect only identities generated by this test process');
   assert.match(email, /^journey-[0-9a-f-]{36}@sfu\.ca$/);
   assert.ok(['student', 'request', 'message', 'course_review'].includes(targetType));
@@ -78,7 +101,7 @@ function countStudentFixtureReports({ email }, targetType) {
     where u.email = '${email}' and r.target_type = '${targetType}';`));
 }
 
-function cleanupStudentFixtures(fixtures) {
+function cleanupStudentFixtures({ issued, sql }, fixtures, { waitForLocks = process.stdin?.isTTY && process.stderr?.isTTY } = {}) {
   if (fixtures.length === 0) return;
   const emails = fixtures.map(({ email }) => {
     assert.ok(issued.has(email), 'Cleanup only accepts identities generated by this test process');
@@ -129,17 +152,17 @@ function cleanupStudentFixtures(fixtures) {
       break;
     } catch (error) {
       if (error.code !== 'ETIMEDOUT') throw error;
-      // Retry only this process's transaction. A terminal user can release a
-      // long lock while we still hold the issued identities. Never stall CI.
+      // Keep the same scoped identities while a local lock clears. CI always
+      // has a finite deadline, even when the caller requests a longer wait.
       if (attempt === 1) continue;
-      if (process.env.CI || !process.stdin?.isTTY || !process.stderr?.isTTY) {
+      if (process.env.CI || !waitForLocks) {
         throw new Error('Cleanup timed out twice. Discard this disposable local stack before reuse.', { cause: error });
       }
-      console.warn('Fixture cleanup is still waiting. Release local locks to finish, or press Ctrl+C and discard this disposable stack.');
+      if (attempt === 2) console.warn('Fixture cleanup is still waiting. Release local locks to finish, or press Ctrl+C and discard this disposable stack.');
     }
   }
   assert.equal(remaining, 'f', 'Disposable identities and their data were removed');
   for (const { email } of fixtures) issued.delete(email);
 }
 
-module.exports = { createStudentFixture, cleanupStudentFixtures, localApiUrl, localClientConfig, countStudentFixtureReports, localSql: sql };
+module.exports = { ...fixtureDatabase(databasePort), localApiUrl, localClientConfig, standaloneFixtures };

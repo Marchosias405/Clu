@@ -18,6 +18,8 @@ For tests alone, use Node 22 and Git in a clean checkout. Install the locked dep
 
 The [security workflow](.github/workflows/clu-security.yml) runs only on pushes to `codex/clu-security-skill` in the public upstream repository [Marchosias405/Clu](https://github.com/Marchosias405/Clu). It has read-only access and compares dependencies against `main`. Forks skip this job. On a fork, run the fixtures locally with `npm run security:check`, then compare dependency changes against the upstream default branch with `git diff upstream/main...HEAD -- package.json package-lock.json` using an up-to-date `upstream/main`. Check affected versions with `npm audit`.
 
-Use a disposable local Supabase stack for integration tests. Verify that custom API and database ports belong to the same stack. If cleanup stalls, release local locks and leave the terminal open for the retry. Automated runs stop after two timeouts. Discard the disposable stack if cleanup fails or is interrupted.
+Use a disposable local Supabase stack for integration tests. For a custom stack, set both `CAMPUSCLUTCH_TEST_API_PORT` and `CAMPUSCLUTCH_TEST_DB_PORT` and verify that they belong to the same stack. With a complete default loopback URL and key in `.env.local`, the standalone offer and message tests ignore a lone port override and use ports 54321 and 54322 together.
+
+Release any local locks if cleanup stalls. The local offer test keeps retrying its own cleanup even with output redirected. Use `node scripts/test-offers-local.cjs --bounded-cleanup` to stop after two timeouts. CI always uses that limit. Discard the disposable stack if cleanup fails or is interrupted.
 
 Codex applies fixes in the checkout when asked. It uses the signed-in session. No model key, Expo build or hosted database is required. Retest after bringing in newer Clu commits. A pass applies only to the tested revision.
