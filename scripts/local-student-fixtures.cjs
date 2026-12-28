@@ -1,8 +1,10 @@
+/* global __dirname */
 // Disposable identities for tests against the project's local Supabase stack.
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { randomBytes, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
+const path = require('node:path');
 const { parseEnv } = require('node:util');
 
 const issued = new Set();
@@ -18,17 +20,21 @@ function testPort(name, fallback) {
 const localUrl = 'http://127.0.0.1:' + testPort('CAMPUSCLUTCH_TEST_API_PORT', 54321);
 const databasePort = testPort('CAMPUSCLUTCH_TEST_DB_PORT', 54322);
 
-function localClientConfig() {
+function localClientConfig({ preferProjectFile = false } = {}) {
   if (localUrl !== 'http://127.0.0.1:54321' || databasePort !== '54322') {
     assert.ok(process.env.CAMPUSCLUTCH_TEST_API_PORT && process.env.CAMPUSCLUTCH_TEST_DB_PORT,
       'Set both local test ports when selecting a custom Supabase stack');
   }
   assert.notEqual(new URL(localUrl).port, databasePort, 'Use separate API and database ports');
-  const file = fs.existsSync('.env.local') ? parseEnv(fs.readFileSync('.env.local', 'utf8')) : {};
-  const env = { ...file, ...process.env };
-  const url = env.EXPO_PUBLIC_SUPABASE_URL;
-  const key = env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+  const filename = path.resolve(__dirname, '..', '.env.local');
+  const file = fs.existsSync(filename) ? parseEnv(fs.readFileSync(filename, 'utf8')) : {};
+  const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? file.EXPO_PUBLIC_SUPABASE_URL;
   assert.equal(url, localUrl, 'Use the local Supabase API for the student journey');
+  // Choose a key from one source at a time. Never reuse a file key for a different stack.
+  const fileKey = file.EXPO_PUBLIC_SUPABASE_URL === url &&
+    (file.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || file.EXPO_PUBLIC_SUPABASE_ANON_KEY);
+  const shellKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+  const key = preferProjectFile ? fileKey || shellKey : shellKey || fileKey;
   assert.ok(key, 'Set the local public Supabase key');
   return { url, key };
 }
@@ -68,7 +74,7 @@ function cleanupStudentFixtures(fixtures) {
   }).join(',');
   const receipts = `select points_private.email_fingerprint(email)
     from unnest(array[${emails}]::text[]) addresses(email)`;
-  const remaining = sql(`begin;
+  const cleanup = `begin;
     create temporary table fixture_users on commit drop as
       select id from auth.users where email in (${emails});
     create temporary table fixture_chats on commit drop as
@@ -102,7 +108,16 @@ function cleanupStudentFixtures(fixtures) {
         or exists (select from public.profiles where id in (select id from fixture_users))
         or exists (select from public.conversations where id in (select id from fixture_chats))
         or exists (select from points_private.starter_grant_claims where email_fingerprint in (${receipts}));
-    commit;`);
+    commit;`;
+  let remaining;
+  try {
+    remaining = sql(cleanup);
+  } catch (error) {
+    // A lock can outlast the first psql process. Retry the whole transaction
+    // once on a fresh connection, still scoped to this run's issued emails.
+    if (error.code !== 'ETIMEDOUT') throw error;
+    remaining = sql(cleanup, 60000);
+  }
   assert.equal(remaining, 'f', 'Disposable identities and their data were removed');
   for (const { email } of fixtures) issued.delete(email);
 }
