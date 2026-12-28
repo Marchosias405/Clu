@@ -18,16 +18,21 @@ For tests alone, use Node 22 and Git in a clean checkout. Install the locked dep
 
 The [security workflow](.github/workflows/clu-security.yml) runs only on pushes to `codex/clu-security-skill` in the public upstream repository [Marchosias405/Clu](https://github.com/Marchosias405/Clu). It has read-only access and compares dependencies against `main`. Forks skip this job. On a fork, run the fixtures locally with `npm run security:check`, then compare dependency changes against the upstream default branch with `git diff upstream/main...HEAD -- package.json package-lock.json` using an up-to-date `upstream/main`. Check affected versions with `npm audit`.
 
-Use a disposable local Supabase stack for integration tests.
+### Configure a disposable local Supabase stack
 
-For a custom stack, verify that the API and database ports belong to the same disposable instance. Set all three variables in the test shell. Use the API port in `EXPO_PUBLIC_SUPABASE_URL`. For example, a PowerShell session with API port 57641 and database port 57642 would use these settings.
+Check the ports in your disposable project's `supabase/config.toml`. Use the API, database and mail service from that same instance. This PowerShell example assumes the stack is already running on custom ports.
 
 ```powershell
-$env:CAMPUSCLUTCH_TEST_API_PORT = '57641'
-$env:CAMPUSCLUTCH_TEST_DB_PORT = '57642'
-$env:EXPO_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:57641'
+$env:CAMPUSCLUTCH_TEST_API_PORT = '54421'
+$env:CAMPUSCLUTCH_TEST_DB_PORT = '54422'
+$env:EXPO_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:54421'
+$env:CAMPUSCLUTCH_TEST_MAIL_PORT = '54424'
 ```
 
+- Set the API and database overrides together and use the API port in `EXPO_PUBLIC_SUPABASE_URL`. For `npm run test:catalog-local`, a lone database override can send the import and enrollment checks to different stacks.
+- Email verification and password recovery tests use the inbox's HTTP API. Set `CAMPUSCLUTCH_TEST_MAIL_PORT` to the `port` under `[local_smtp]` (default `54324`). The SMTP delivery port is a separate setting.
+- For email verification, match the local Auth callback in `additional_redirect_urls` to the API port, such as `http://127.0.0.1:54421/functions/v1/email-verified`. Follow the [CI setup](.github/workflows/ci.yml) for enabling confirmations and serving the callback.
+- The [starter grant](scripts/test-starter-grants-concurrency.py) and [returning balance](scripts/test-returning-balances-concurrency.py) concurrency tests accept only database ports `54322` and `54422`. Run them with Python assertions enabled on a disposable instance configured for one of those ports.
 - Use the selected stack's public key. Update `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` when switching stacks. Keys from files with a hosted URL are ignored.
 - Standalone catalog, offer and message tests prefer a complete matching URL and key in `.env.local`. With a complete default file, they ignore a lone port override and use ports 54321 and 54322 together.
 - Otherwise, the shell overrides each local file setting by name, as in the student journey. A file publishable key takes precedence over a shell anon key even after a loopback port change.
