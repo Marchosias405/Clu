@@ -3,32 +3,20 @@
 // Only temporary accounts are created; exact fixture cleanup is verified afterward.
 const fs = require('node:fs');
 const path = require('node:path');
-const cp = require('node:child_process');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const { createClient } = require('@supabase/supabase-js');
 const ts = require('typescript');
-const env = Object.fromEntries(fs.readFileSync(path.join(root, '.env.local'), 'utf8').split(/\r?\n/)
-  .filter(line => line.includes('=') && !line.startsWith('#'))
-  .map(line => { const at = line.indexOf('='); return [line.slice(0, at), line.slice(at + 1).trim().replace(/^['"]|['"]$/g, '')]; }));
-assert.equal(env.EXPO_PUBLIC_SUPABASE_URL, 'http://127.0.0.1:54321', 'Only local Supabase is supported');
-const key = env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+const { url, key, localSql: sql } = require('./local-student-fixtures.cjs').standaloneFixtures();
 const compiled = ts.transpileModule(fs.readFileSync(path.join(root, 'src/lib/courses.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 const users = [];
 let checks = 0;
 const pass = label => { checks++; console.log('PASS ' + label); };
-function sql(query) {
-  const out = cp.spawnSync('psql', ['-X', '-qAt', '-h', '127.0.0.1', '-p', '54322', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', query],
-    { env: { ...process.env, PGPASSWORD: 'postgres', PGCONNECT_TIMEOUT: '5' }, encoding: 'utf8', timeout: 30000, windowsHide: true });
-  if (out.error) throw out.error;
-  assert.equal(out.status, 0, out.stderr);
-  return out.stdout.trim();
-}
-function client() { return createClient(env.EXPO_PUBLIC_SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } }); }
+function client() { return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }); }
 function service(supabase) {
   const exports = {};
   vm.runInNewContext(compiled, { exports, Error, require: name => {

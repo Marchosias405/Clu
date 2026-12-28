@@ -85,4 +85,5 @@ function loadRecovery(url, requests, clients) {
   const app=fs.readFileSync(path.join(__dirname,'../src/lib/supabase.ts'),'utf8');
   assert.match(app,/flowType: "pkce"/);
   console.log('PASS recovery credentials stay out of storage/logs and the main app retains PKCE');
+  console.log('Password recovery: 3 groups passed.');
 })().catch(error=>{console.error(error);process.exitCode=1});

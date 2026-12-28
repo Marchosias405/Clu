@@ -14,13 +14,20 @@ import subprocess
 import time
 import uuid
 
+if not __debug__:
+    raise SystemExit('Run the concurrency tests with Python assertions enabled.')
+
 PSQL = shutil.which('psql')
 if not PSQL:
     raise SystemExit('Install PostgreSQL client tools (psql) first.')
-ENV = dict(os.environ, PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5',
+ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith('PG')}
+ENV.update(PGHOSTADDR='127.0.0.1', PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5',
            PGOPTIONS='-c statement_timeout=15000 -c idle_in_transaction_session_timeout=20000')
+PORT = os.environ.get('CAMPUSCLUTCH_TEST_DB_PORT', '54322')
+if not PORT.isascii() or not PORT.isdigit() or not 1024 <= int(PORT) <= 65535:
+    raise SystemExit('Invalid local database port.')
 ARGS = [PSQL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
-        '-h', '127.0.0.1', '-p', '54322', '-U', 'postgres', '-d', 'postgres']
+        '-h', '127.0.0.1', '-p', PORT, '-U', 'postgres', '-d', 'postgres']
 LIMIT_MESSAGE = ('You can have at most 3 active requests. Complete or cancel an '
                  'active request before posting another.')
 users = [str(uuid.uuid4()) for _ in range(8)]
@@ -125,7 +132,8 @@ def wallet_race(owner, calls, before_release=''):
 try:
     campus = value("select id from public.campuses where slug='burnaby'")
     for user in users:
-        sql(f"insert into auth.users(id,email,email_confirmed_at) values('{user}','{user}@active-limit-test.local',now()); "
+        sql(f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) "
+            f"values('{user}','active-limit-test-{user}@sfu.ca',now(),jsonb_build_object('provider','email')); "
             "update public.profiles set display_name='Active Limit Race Tester',"
             "major='Computing Science',year_of_study=2,"
             f"campus_id='{campus}' where id='{user}';")
@@ -198,10 +206,17 @@ try:
     assert value(f"select count(*) from public.request_offers where request_id in ({ids}) and status='rejected'") == '2'
     print('PASS expiry across two owners completes while both wallets are locked', flush=True)
 finally:
-    # Include any unexpected successful post in cleanup, not just known IDs.
+    # Restrict cleanup to the exact generated login and its own records.
     ids = ','.join(f"'{user}'" for user in users)
-    sql(f'delete from public.notifications where recipient_id in ({ids})')
-    sql(f'delete from public.requests where owner_id in ({ids})')
-    sql(f"delete from points_private.starter_grant_claims where email_fingerprint in "
-        f"(select points_private.email_fingerprint(email) from auth.users where id in ({ids}))")
-    sql(f'delete from auth.users where id in ({ids})')
+    sql(f"""begin;
+        create temporary table fixture_users on commit drop as
+          select id, points_private.email_fingerprint(email) as fingerprint from auth.users
+          where id in ({ids}) and email = 'active-limit-test-' || id::text || '@sfu.ca';
+        delete from public.notifications where recipient_id in (select id from fixture_users);
+        delete from public.requests where owner_id in (select id from fixture_users);
+        delete from auth.users where id in (select id from fixture_users);
+        delete from realtime.messages where topic in (
+          select 'messages:' || id from fixture_users union all select 'notifications:' || id from fixture_users);
+        delete from points_private.returning_balances where email_fingerprint in (select fingerprint from fixture_users);
+        delete from points_private.starter_grant_claims where email_fingerprint in (select fingerprint from fixture_users);
+        commit;""")

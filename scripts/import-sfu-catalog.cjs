@@ -215,9 +215,9 @@ function main(args) {
   const sql = makePlan(snapshot, options);
   if (output) fs.writeFileSync(output, sql);
   if (options.planOnly) return console.log(`Reviewable rollback plan saved to ${output}`);
-  const result = spawnSync('psql', ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1',
+  const result = spawnSync('psql', ['-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1',
     '-h', '127.0.0.1', '-p', '54322', '-U', 'postgres', '-d', 'postgres'],
-  { input: sql, encoding: 'utf8', env: { ...process.env, PGPASSWORD: 'postgres', PGCONNECT_TIMEOUT: '5' },
+  { input: sql, encoding: 'utf8', env: { ...process.env, PGHOSTADDR: '127.0.0.1', PGPASSWORD: 'postgres', PGCONNECT_TIMEOUT: '5' },
     timeout: 120000, windowsHide: true, maxBuffer: 1024 * 1024 });
   if (result.error) throw result.error;
   if (result.stdout) process.stdout.write(result.stdout);

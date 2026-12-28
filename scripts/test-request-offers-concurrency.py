@@ -13,12 +13,16 @@ import sys
 import time
 import uuid
 
+if not __debug__:
+    raise SystemExit('Run the concurrency tests with Python assertions enabled.')
+
 PSQL = shutil.which('psql')
 if not PSQL:
     raise SystemExit('Install PostgreSQL client tools (psql) first.')
-ENV = dict(os.environ, PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith('PG')}
+ENV.update(PGHOSTADDR='127.0.0.1', PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
 PORT = os.environ.get('CAMPUSCLUTCH_TEST_DB_PORT', '54322')
-if not PORT.isdigit() or not 1024 <= int(PORT) <= 65535:
+if not PORT.isascii() or not PORT.isdigit() or not 1024 <= int(PORT) <= 65535:
     raise SystemExit('Invalid local database port.')
 ARGS = [PSQL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
         '-p', PORT, '-U', 'postgres', '-d', 'postgres']
@@ -313,11 +317,18 @@ try:
     assert value(f"select count(*) from public.request_point_reservations where request_id='{request}'") == '0'
     print('PASS reward edit versus renewal: refreshed round requires fresh reward confirmation', flush=True)
 finally:
-    sql('delete from public.notifications where recipient_id in (' + ','.join(f"'{u}'" for u in users) + ')')
-    if requests:
-        sql('delete from public.requests where id in (' + ','.join(f"'{r}'" for r in requests) + ')')
-    for user in users:
-        sql(f"delete from points_private.starter_grant_claims where email_fingerprint="
-            f"points_private.email_fingerprint('offer-test-{user}@sfu.ca')")
-        sql(f"delete from auth.users where id='{user}'")
+    # Restrict cleanup to the exact generated login and its own records.
+    ids = ','.join(f"'{user}'" for user in users)
+    sql(f"""begin;
+        create temporary table fixture_users on commit drop as
+          select id, points_private.email_fingerprint(email) as fingerprint from auth.users
+          where id in ({ids}) and email = 'offer-test-' || id::text || '@sfu.ca';
+        delete from public.notifications where recipient_id in (select id from fixture_users);
+        delete from public.requests where owner_id in (select id from fixture_users);
+        delete from auth.users where id in (select id from fixture_users);
+        delete from realtime.messages where topic in (
+          select 'messages:' || id from fixture_users union all select 'notifications:' || id from fixture_users);
+        delete from points_private.returning_balances where email_fingerprint in (select fingerprint from fixture_users);
+        delete from points_private.starter_grant_claims where email_fingerprint in (select fingerprint from fixture_users);
+        commit;""")
     print('Temporary concurrency fixtures removed.', flush=True)

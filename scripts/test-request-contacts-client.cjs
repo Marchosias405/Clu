@@ -144,6 +144,28 @@ function client(data = row()) {
     await assert.rejects(api.loadRequestChatContact(A, B), codeIs('ACCOUNT_CHANGED'));
     assert.ok(state.calls.every(call => call[0] === 'requests'));
   });
+  await test('request contact stays limited and independent after leaderboard chat access ends', async () => {
+    const { api, state } = client(M);
+    assert.equal(await api.startLeaderboardConversation(A, B), M);
+    state.error = { code: '42501' };
+    await assert.rejects(api.startLeaderboardConversation(A, B), codeIs('42501'));
+    state.error = null;
+    state.data = row({ email: 'private', bio: 'private', instagram: 'private', is_sfu_verified: true });
+    assert.deepEqual(plain(await api.loadRequestContact(A, R, B)), {
+      profileId: B, displayName: 'Student', major: 'Computing Science', yearOfStudy: 2, campusDisplayName: 'Burnaby', isSfuVerified: true,
+    });
+    state.data = M;
+    assert.equal(await api.startRequestContactConversation(A, R, B), M);
+    state.error = { code: '42501' };
+    await assert.rejects(api.startLeaderboardConversation(A, B), codeIs('42501'));
+    state.error = null;
+    assert.equal(await api.startLeaderboardConversation(A, B), M);
+    const board = ['start_leaderboard_conversation', { p_profile_id: B }];
+    const contact = { p_request_id: R, p_other_profile_id: B };
+    assert.deepEqual(state.calls.filter(([name]) => name !== 'Authorization'), [
+      board, board, ['get_request_contact_v3', contact], ['start_request_contact_conversation', contact], board, board,
+    ]);
+  });
   await test('request conversation creation returns only a validated conversation UUID', async () => {
     const { api, state } = client(M.toUpperCase());
     assert.equal(await api.startRequestContactConversation(A, R, B), M);

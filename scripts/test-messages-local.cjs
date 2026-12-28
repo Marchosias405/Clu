@@ -3,19 +3,15 @@
 // Creates temporary accounts and deletes only their fixtures in finally.
 const fs = require('node:fs');
 const path = require('node:path');
-const cp = require('node:child_process');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const { createClient } = require(path.join(root, 'node_modules/@supabase/supabase-js'));
 const ts = require(path.join(root, 'node_modules/typescript'));
-const env = Object.fromEntries(fs.readFileSync(path.join(root, '.env.local'), 'utf8').split(/\r?\n/)
-  .filter(line => line.includes('=') && !line.startsWith('#'))
-  .map(line => { const at = line.indexOf('='); return [line.slice(0, at), line.slice(at + 1).trim().replace(/^['"]|['"]$/g, '')]; }));
-if (env.EXPO_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321') throw Error('Local API required; hosted projects are never used by this test.');
-const key = env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-const users = [];
+const { url, key, localSql: sql, createStudentFixture, cleanupStudentFixtures } =
+  require('./local-student-fixtures.cjs').standaloneFixtures();
+const fixtures = [];
 const compiled = ts.transpileModule(fs.readFileSync(path.join(root, 'src/lib/messages.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
@@ -27,13 +23,6 @@ const compiledContacts = ts.transpileModule(fs.readFileSync(path.join(root, 'src
 }).outputText;
 let checks = 0;
 const pass = label => { checks++; console.log('PASS ' + label); };
-function sql(query) {
-  const out = cp.spawnSync('psql', ['-X', '-qAt', '-h', '127.0.0.1', '-p', '54322', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', query],
-    { env: { ...process.env, PGPASSWORD: 'postgres', PGCONNECT_TIMEOUT: '5' }, encoding: 'utf8', timeout: 30000 });
-  if (out.error) throw out.error;
-  if (out.status !== 0) throw Error(out.stderr);
-  return out.stdout.trim();
-}
 function service(client) {
   const exports = {};
   vm.runInNewContext(compiled, { exports, Error, require: name => {
@@ -60,15 +49,15 @@ function dataFingerprint() {
   return tables.map(table => table + ':' + sql(`select count(*)::text || ':' || md5(coalesce(string_agg(row_to_json(t)::text, chr(10) order by row_to_json(t)::text), '')) from public.${table} t`)).join('\n');
 }
 async function account() {
-  const client = createClient(env.EXPO_PUBLIC_SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
-  const email = 'messages-api-' + crypto.randomUUID() + '@sfu.ca';
-  const password = crypto.randomBytes(24).toString('hex');
+  const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const fixture = createStudentFixture();
+  fixtures.push(fixture);
+  const { email, password } = fixture;
   const signup = await client.auth.signUp({ email, password });
   if (signup.error) throw signup.error;
   const id = signup.data.user.id;
   assert.match(id, /^[0-9a-f-]{36}$/);
   const user = { id, client, api: service(client) };
-  users.push(user);
   sql(`update auth.users set email_confirmed_at=now() where id='${id}'; update public.profiles set display_name='Messaging API Tester',major='Testing',year_of_study=2,is_discoverable=true,onboarding_completed_at=now(),campus_id=(select id from public.campuses where slug='burnaby') where id='${id}';`);
   const signin = await client.auth.signInWithPassword({ email, password });
   if (signin.error) throw signin.error;
@@ -143,7 +132,7 @@ async function rpc(user, name, args) {
     assert.ifError(outsiderRows.error);
     assert.equal(outsiderRows.data.length, 0);
     pass('direct REST reads enforce message membership');
-    const anon = { client: createClient(env.EXPO_PUBLIC_SUPABASE_URL, key, { auth: { persistSession: false } }) };
+    const anon = { client: createClient(url, key, { auth: { persistSession: false } }) };
     await denied(anon, 'get_conversation_summary', { p_conversation_id: id });
     await denied(anon, 'send_conversation_message', { p_conversation_id: id, p_client_message_id: crypto.randomUUID(), p_body: 'Anonymous' });
     pass('anonymous clients cannot use the messaging API');
@@ -229,7 +218,7 @@ async function rpc(user, name, args) {
     assert.equal(await b.api.openRequestConversation(b.id, requestId, 1), id);
     pass('replacement helpers see only their own assignment and never inherit prior chat history');
     const session = (await a.client.auth.getSession()).data.session;
-    const freshClient = createClient(env.EXPO_PUBLIC_SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    const freshClient = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     assert.ifError((await freshClient.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token })).error);
     const restored = await service(freshClient).loadMessagePage(a.id, id);
     assert.equal(restored.items.length, 2);
@@ -246,20 +235,7 @@ async function rpc(user, name, args) {
     pass('typed service rejects calls made with a different account identity');
     console.log('Local messaging API checks passed: ' + checks + '.');
   } finally {
-    if (users.length) {
-      const ids = users.map(user => `'${user.id}'`).join(',');
-      const owned = `select id from public.conversations where created_by in (${ids})`;
-      sql(`begin;
-        delete from public.request_conversations where conversation_id in (${owned});
-        delete from public.messages where conversation_id in (${owned});
-        delete from public.group_membership_periods where conversation_id in (${owned});
-        delete from public.conversation_members where conversation_id in (${owned});
-        delete from public.direct_conversation_pairs where conversation_id in (${owned});
-        delete from public.conversations where created_by in (${ids});
-        delete from public.requests where owner_id in (${ids});
-        delete from auth.users where id in (${ids});
-        commit;`);
-    }
+    cleanupStudentFixtures(fixtures);
     assert.equal(dataFingerprint(), before, 'Existing application rows must remain unchanged after fixture cleanup');
     console.log('PASS all existing public-table data remains unchanged after exact fixture cleanup');
   }

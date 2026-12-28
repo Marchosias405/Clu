@@ -1,9 +1,8 @@
 /* global __dirname */
-// Exercise the real group-conversation clients against local Auth/PostgREST.
+// Historical integration test for local schemas with groups enabled.
 // Creates isolated accounts/course data and removes only those fixtures.
 const fs = require('node:fs');
 const path = require('node:path');
-const cp = require('node:child_process');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -11,14 +10,8 @@ const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const { createClient } = require(path.join(root, 'node_modules/@supabase/supabase-js'));
 const ts = require(path.join(root, 'node_modules/typescript'));
-const env = Object.fromEntries(fs.readFileSync(path.join(root, '.env.local'), 'utf8').split(/\r?\n/)
-  .filter(line => line.includes('=') && !line.startsWith('#'))
-  .map(line => { const at = line.indexOf('='); return [line.slice(0, at), line.slice(at + 1).trim().replace(/^['"]|['"]$/g, '')]; }));
-if (env.EXPO_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321') {
-  throw Error('Local API required; hosted projects are never used by this test.');
-}
-const key = env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-if (!key) throw Error('A local publishable/anon key is required.');
+const { localClientConfig, localSql: sql } = require('./local-student-fixtures.cjs');
+const { url, key } = localClientConfig();
 
 function compile(relative) {
   return ts.transpileModule(fs.readFileSync(path.join(root, relative), 'utf8'), {
@@ -32,16 +25,6 @@ let courseId = null;
 let checks = 0;
 const pass = label => { checks += 1; console.log('PASS ' + label); };
 
-function sql(query) {
-  const out = cp.spawnSync('psql', ['-X', '-qAt', '-h', '127.0.0.1', '-p', '54322',
-    '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', query], {
-    env: { ...process.env, PGPASSWORD: 'postgres', PGCONNECT_TIMEOUT: '5', PGAPPNAME: 'group-messages-api' },
-    encoding: 'utf8', timeout: 30000,
-  });
-  if (out.error) throw out.error;
-  if (out.status !== 0) throw Error(out.stderr);
-  return out.stdout.trim();
-}
 
 function service(client) {
   const messages = {};
@@ -66,7 +49,7 @@ function dataFingerprint() {
 }
 
 async function account(label, enrolled = true) {
-  const client = createClient(env.EXPO_PUBLIC_SUPABASE_URL, key, {
+  const client = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const email = 'group-api-' + crypto.randomUUID() + '@sfu.ca';
@@ -99,6 +82,9 @@ async function assertRowsHidden(user, table, conversationId) {
 }
 
 (async () => {
+  assert.equal(sql(`select has_function_privilege('authenticated',
+    to_regprocedure('public.create_group_conversation(uuid,uuid,text,uuid[])'), 'EXECUTE')`), 't',
+    'Groups are unavailable. For current Clu run supabase/tests/direct_realtime_and_group_deferral.test.sql.');
   const before = dataFingerprint();
   try {
     const termId = sql("select id from public.academic_terms where status='current' order by id limit 1");
@@ -343,7 +329,7 @@ async function assertRowsHidden(user, table, conversationId) {
     assert.equal((await a.api.loadConversationSummary(a.id, groupId)).group_title, 'Renamed Course Group');
     pass('rejoined members keep disjoint history and owner rename updates summaries');
 
-    const anonClient = createClient(env.EXPO_PUBLIC_SUPABASE_URL, key, { auth: { persistSession: false } });
+    const anonClient = createClient(url, key, { auth: { persistSession: false } });
     await denied({ client: anonClient }, 'get_my_group_invitations', { p_limit: 20 });
     await denied({ client: anonClient }, 'get_my_group_invitations_page', {
       p_limit: 20, p_before_created_at: null, p_before_id: null,

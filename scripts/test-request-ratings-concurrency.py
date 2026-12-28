@@ -1,4 +1,4 @@
-"""Local-only mutual-rating races with temporary fixtures and deterministic locks.
+"""Local-only individual and legacy mutual rating races with deterministic locks.
 
 Run: python scripts/test-request-ratings-concurrency.py
 Both contenders must reach the request lock before the coordinator releases it.
@@ -11,12 +11,19 @@ import subprocess
 import time
 import uuid
 
+if not __debug__:
+    raise SystemExit('Run the concurrency tests with Python assertions enabled.')
+
 PSQL = shutil.which('psql')
 if not PSQL:
     raise SystemExit('Install PostgreSQL client tools (psql) first.')
-ENV = dict(os.environ, PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith('PG')}
+ENV.update(PGHOSTADDR='127.0.0.1', PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+PORT = os.environ.get('CAMPUSCLUTCH_TEST_DB_PORT', '54322')
+if not PORT.isascii() or not PORT.isdigit() or not 1024 <= int(PORT) <= 65535:
+    raise SystemExit('Invalid local database port.')
 ARGS = [PSQL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
-        '-p', '54322', '-U', 'postgres', '-d', 'postgres']
+        '-p', PORT, '-U', 'postgres', '-d', 'postgres']
 users = [str(uuid.uuid4()) for _ in range(2)]
 
 
@@ -102,7 +109,8 @@ def financial_snapshot():
 
 try:
     for user in users:
-        sql(f"insert into auth.users(id,email,email_confirmed_at) values('{user}','{user}@ratings-race.local',now()); "
+        sql(f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) "
+            f"values('{user}','ratings-test-{user}@sfu.ca',now(),jsonb_build_object('provider','email')); "
             f"update public.profiles set display_name='Ratings Race Tester',major='Testing',year_of_study=2,"
             f"campus_id=(select id from public.campuses where slug='burnaby') where id='{user}';")
 
@@ -115,6 +123,21 @@ try:
     assert context(users[1], request)['received_score'] is None
     assert financial_snapshot() == before
     print('PASS overlapping exact retries create one private rating and no financial changes', flush=True)
+
+    request = fixture()
+    before = financial_snapshot()
+    individual = as_user(users[0], f"select public.submit_individual_request_rating('{request}',1,4)")
+    results = race(request, [individual, individual])
+    assert all(r.returncode == 0 for r in results), [r.stderr for r in results]
+    rows = ratings(request)
+    assert len(rows) == 1 and rows[0]['score'] == 4 and rows[0]['published_at'] is not None
+    received = json.loads(value(as_user(users[1],
+        f"select c from public.get_my_request_rating_contexts_v2('{request}',20,0) c where (c->>'offer_round')::integer=1")))
+    assert received['outcome'] == 'completed' and received['received_score'] == 4
+    assert received['my_score'] is None and not received['published']
+    assert context(users[1], request)['received_score'] is None
+    assert financial_snapshot() == before
+    print('PASS individual retries publish once without a reciprocal score and preserve the legacy view', flush=True)
 
     request = fixture()
     before = financial_snapshot()
@@ -163,10 +186,18 @@ try:
     assert len(ratings(request)) == 1 and not context(users[1], request)['published']
     print('PASS completion versus rating allows a score only after settlement and supports retry', flush=True)
 finally:
-    sql('delete from public.notifications where recipient_id in (' + ','.join(f"'{u}'" for u in users) + ')')
-    sql('delete from public.requests where owner_id in (' + ','.join(f"'{u}'" for u in users) + ')')
-    for user in users:
-        sql(f"delete from points_private.starter_grant_claims where email_fingerprint="
-            f"points_private.email_fingerprint('{user}@ratings-race.local')")
-        sql(f"delete from auth.users where id='{user}'")
+    # Restrict cleanup to the exact generated login and its own records.
+    ids = ','.join(f"'{user}'" for user in users)
+    sql(f"""begin;
+        create temporary table fixture_users on commit drop as
+          select id, points_private.email_fingerprint(email) as fingerprint from auth.users
+          where id in ({ids}) and email = 'ratings-test-' || id::text || '@sfu.ca';
+        delete from public.notifications where recipient_id in (select id from fixture_users);
+        delete from public.requests where owner_id in (select id from fixture_users);
+        delete from auth.users where id in (select id from fixture_users);
+        delete from realtime.messages where topic in (
+          select 'messages:' || id from fixture_users union all select 'notifications:' || id from fixture_users);
+        delete from points_private.returning_balances where email_fingerprint in (select fingerprint from fixture_users);
+        delete from points_private.starter_grant_claims where email_fingerprint in (select fingerprint from fixture_users);
+        commit;""")
     print('Temporary ratings concurrency fixtures removed.', flush=True)
