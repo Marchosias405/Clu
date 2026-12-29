@@ -102,6 +102,29 @@ create function pg_temp.add_term(params jsonb default '{}') returns jsonb langua
 $$;
 
 set local role authenticated;
+-- Reproduce a Fall term saved in the Summer months on an empty test calendar.
+savepoint empty_term;
+select ok(public.admin_course_catalog('add_term', '{"university":"sfu","season":"fall","year":2097,
+ "starts_on":"2097-05-07","ends_on":"2097-08-31"}') @> '{"terms":[{"code":"2097-fall"}]}', 'Add a semester with incorrect dates');
+create function pg_temp.correct_term(patch jsonb default '{}') returns jsonb language sql as $f$
+  select public.admin_course_catalog('edit_term', jsonb_build_object('id',
+    (select id from public.academic_terms where code = '2097-fall')) ||
+    '{"university":"sfu","term_code":"2097-fall","expected_start":"2097-05-07","expected_end":"2097-08-31",
+      "expected_refresh":false,"year":2097,"season":"summer","starts_on":"2097-05-01","ends_on":"2097-08-31","refresh_enabled":false}'::jsonb || patch);
+$f$;
+select throws_ok($$select pg_temp.correct_term('{"expected_start":"2097-05-01"}')$$, '40001', null, 'Reject a stale edit');
+select throws_ok($$select pg_temp.correct_term('{"season":"fall"}')$$, '22023', null, 'Month bounds must match the selected season');
+select pg_temp.login(3);
+select throws_ok($$select pg_temp.correct_term()$$, '42501', null, 'Student cannot edit semesters');
+select pg_temp.login(1);
+savepoint worker_active;
+select ok(public.admin_course_catalog('fetch','{"university":"sfu","term_code":"2097-fall"}') is not null, 'Queue test work');
+select throws_ok($$select pg_temp.correct_term()$$, '40001', null, 'Cannot move a semester underneath a fetch');
+rollback to worker_active;
+select ok(pg_temp.correct_term() @> '{"terms":[{"code":"2097-summer","display_name":"Summer 2097",
+  "starts_on":"2097-05-01","ends_on":"2097-08-31"}]}', 'Correct a wrong semester in place');
+select is((select count(*) from public.academic_terms where code = '2097-fall'), 0::bigint, 'No stray Fall term');
+rollback to empty_term;
 select ok(public.admin_course_catalog('dashboard', '{}') @> '{"universities":[
   {"code":"sfu","name":"Simon Fraser University","timezone":"America/Vancouver"}]}',
   'Administrator sees the university and calendar timezone');

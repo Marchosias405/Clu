@@ -220,7 +220,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
               accessibilityLabel="Add a course"
               hitSlop={10}
               onPress={() =>
-                router.push("/courses/add" as any)
+                router.push({ pathname: "/courses/add", params: { period: selectedFilter } })
               }
             >
               <Ionicons

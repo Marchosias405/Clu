@@ -187,6 +187,18 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     }
   }
   pass('A hidden verified classmate can send, and an unverified classmate gets a verification action');
+  for (const isVerified of [true, false]) {
+    const app = harness({ isVerified, rows: [classmate(B, {
+      profileId: null, canViewProfile: false, interests: [], sharedInterests: [], sharedInterestCount: 0,
+    })] });
+    await app.settle();
+    assert.match(app.content(), /Classmate.*Computing, 2nd year.*Enrolled in this course with you/s);
+    assert.doesNotMatch(app.content(), /Student b|No interests|View Profile|Your profile is hidden|Burnaby/);
+    assert.equal(app.allNodes().some(node => node.props.accessibilityLabel === 'Message classmate'), false);
+    const note = app.allNodes().find(node => node.type === 'View' && textOf(node) === 'Enrolled in this course with you');
+    assert.ok(note.props.style.some(style => style.marginBottom === 18));
+  }
+  pass('Hidden student cards show major and year with room below the enrollment note and no contact actions');
   for (const [isDiscoverable, canViewProfile, isVerified] of [[false, true, true], [true, false, true], [true, true, false]]) {
     const app = harness({ break: true, isDiscoverable, isVerified, rows: [classmate(B, { canViewProfile, avatarPath: 'private/face.jpg' })] });
     await app.settle();

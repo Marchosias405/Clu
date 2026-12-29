@@ -39,6 +39,9 @@ grant select, insert on classmate_dm to authenticated;
 create temp table classmate_request(id uuid primary key);
 grant select, insert on classmate_request to authenticated;
 
+select ok(not has_function_privilege('anon', 'public.get_course_classmates_v2(uuid)', 'execute')
+      and not has_function_privilege('anon', 'courses_private.get_course_classmates_v2(uuid)', 'execute'),
+  'Guests cannot request the roster or its private data source');
 select ok(not has_function_privilege('anon', 'public.get_course_classmates(uuid)', 'execute'), 'Anonymous users cannot read a class roster');
 select ok(not has_function_privilege('authenticated', 'safety_private.student_safety_allowed(uuid,uuid)', 'execute'),
   'The safety predicate cannot be used directly to look up arbitrary pairs');
@@ -91,6 +94,12 @@ select is((select count(*) from public.profiles where id = pg_temp.uid(2)), 0::b
 select results_eq($$select profile_id, display_name from public.get_my_blocked_students()$$,
   $$select pg_temp.uid(2), 'Student'::text$$, 'Managing a roster block does not reveal a masked student name');
 select is((select count(*) from public.get_course_classmates(pg_temp.uid(201))), 0::bigint, 'An anonymous classmate is still excluded when blocked');
+select is((select count(*) from public.get_course_classmates_v2(pg_temp.uid(201))), 1::bigint,
+  'Only the unblocked anonymous student remains in the roster');
+select pg_temp.login(2);
+select is((select count(*) from public.get_course_classmates_v2(pg_temp.uid(201))), 1::bigint,
+  'A hidden peer blocking the viewer is absent even as an anonymous card');
+select pg_temp.login(1);
 select public.set_student_block(pg_temp.uid(2), false, 1);
 select is(public.set_student_block(pg_temp.uid(2), false, 1)->>'revision', '2',
   'An unblock can still be retried after losing profile visibility');
@@ -100,10 +109,18 @@ select throws_ok($$select public.submit_safety_report(pg_temp.uid(401),'student'
   '42501', 'This report target is not available.', 'An old block revision does not grant a new report');
 select is((select count(*) from public.get_course_classmates(pg_temp.uid(201))), 1::bigint, 'Unblocking restores the anonymous card');
 select pg_temp.login(2);
-select is((select count(*) from public.get_course_classmates(pg_temp.uid(201))), 0::bigint, 'The opted-out viewer stays hidden from their classmates');
+select is((select count(*) from public.get_course_classmates(pg_temp.uid(201))), 0::bigint, 'Legacy rosters and group invitations still exclude hidden profiles');
+select results_eq(
+  $$select * from public.get_course_classmates_v2(pg_temp.uid(201))$$,
+  $$select null::uuid, 'Classmate'::text, 'Physics'::text, 2::smallint,
+           null::uuid, null::text, null::text, '{}'::text[], 0, false, '{}'::text[], false, null::boolean
+    from generate_series(1, 2)$$,
+  'A verified sharing classmate sees both hidden peers with only major and year, even with matching interests');
 select pg_temp.login(4);
 select throws_ok($$select * from public.get_course_classmates(pg_temp.uid(201))$$, 'P0001',
   'You must be enrolled in this course to view classmates.', 'A nonmember cannot browse even anonymous cards');
+select throws_ok($$select * from public.get_course_classmates_v2(pg_temp.uid(201))$$, 'P0001',
+  'You must be enrolled in this course to view classmates.', 'The new roster requires membership as well');
 select pg_temp.login(2);
 insert into classmate_request values (public.save_my_request(jsonb_build_object(
   'category','delivery','title','Classmate contact fixture','description','Please help with this request.',
@@ -115,6 +132,12 @@ select results_eq(
   $$select display_name, major, year_of_study, interests, avatar_path, can_view_profile from public.get_course_classmates(pg_temp.uid(201))$$,
   $$select 'Classmate'::text, 'Physics'::text, 2::smallint, array['Badminton','Coding'], null::text, false$$,
   'A discoverable personal-email account gets only the academic and interest preview');
+select results_eq(
+  $$select profile_id, display_name, major, year_of_study, interests, can_view_profile, is_sfu_verified
+    from public.get_course_classmates_v2(pg_temp.uid(201)) order by profile_id nulls last$$,
+  $$select pg_temp.uid(2), 'Classmate'::text, 'Physics'::text, 2::smallint, array['Badminton','Coding'], false, null::boolean
+    union all select null::uuid, 'Classmate'::text, 'Physics'::text, 2::smallint, '{}'::text[], false, null::boolean$$,
+  'Unverified viewers never receive a hidden identifier, interests or verification badge');
 select is((select count(*) from public.profiles where id=pg_temp.uid(2)), 0::bigint, 'Full profile requires SFU verification');
 select throws_ok($$select public.get_student_block_state(pg_temp.uid(2))$$, '42501', 'Student unavailable',
   'An unverified viewer cannot read a preview-only classmate’s block state');

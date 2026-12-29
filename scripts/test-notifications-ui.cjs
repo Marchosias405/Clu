@@ -27,7 +27,7 @@ function production(file, modules) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true },
   }).outputText;
   const exports = {};
-  vm.runInNewContext(code, { exports, require: name => {
+  vm.runInNewContext(code, { exports, Error, require: name => {
     if (!(name in modules)) throw Error('Unexpected import: ' + name);
     return modules[name];
   } }, { filename: file });
@@ -54,16 +54,16 @@ function harness(options = {}) {
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-router': { useRouter: () => ({ push: route => pushes.push(route), canGoBack: () => true, back() {}, replace() {} }),
       useFocusEffect: callback => focus.push(callback) },
-    'react-native': { ActivityIndicator: 'ActivityIndicator', AppState: { currentState: 'active', addEventListener: (_name, cb) => { background = cb; return { remove() {} }; } },
+    'react-native': { Platform: {OS: options.os ?? 'web'}, ActivityIndicator: 'ActivityIndicator', AppState: { currentState: 'active', addEventListener: (_name, cb) => { background = cb; return { remove() {} }; } },
       FlatList: 'FlatList', Pressable: 'Pressable', RefreshControl: 'RefreshControl', StyleSheet: { create: value => value }, Text: 'Text', View: 'View' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 24 }) },
     '../components/ScreenHeader': { __esModule: true, default: 'ScreenHeader' },
     '../components/NotificationLayout': { NotificationPage: 'View' },
-    '../context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
+    '../context/AuthContext': { useAuth: () => ({ isDemo:options.demo, user: userId ? { id: userId } : null }) },
     '../context/NotificationsContext': { useNotifications: () => ({ refreshUnread: async () => { calls.push(['badge']); },
       subscribeNotifications: listener => { changed = listener; return () => {}; } }) },
     '../lib/notificationInbox': { createNotificationInbox: id => { calls.push(['model', id]); return model; } },
-    '../lib/notifications': { getNotificationTarget: row => row.navigation_key === 'account_notice' ? { pathname: '/profile/appeals' } : row.request_id ? { pathname: '/requests/[id]', params: { id: row.request_id } }
+    '../lib/notifications': { loadPushSettings: async () => {calls.push(['push-settings']);return options.settings;}, getNotificationTarget: row => row.navigation_key === 'account_notice' ? { pathname: '/profile/appeals' } : row.request_id ? { pathname: '/requests/[id]', params: { id: row.request_id } }
       : row.conversation_id ? { pathname: '/messages/[id]', params: { id: row.conversation_id } } : null },
   };
   const component = production('src/app/notifications.tsx', modules).default;
@@ -165,6 +165,83 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       bell.props.onPress(); assert.equal(routes[0], '/notifications');
     });
   }
+  await test('bell distinguishes disconnected phones, disabled accounts and the isolated demo', async () => {
+    const pending = harness({ os: 'android', settings: { push_enabled: true, registered: false } });
+    const off = harness({ os: 'android', settings: { push_enabled: false, registered: true } });
+    const connected = harness({ os: 'android', settings: { push_enabled: true, registered: true } });
+    const demo = harness({ os: 'android', demo: true });
+    await flush();
+    assert.ok(pending.calls.some(call => call[1] === 'Connect this phone for background alerts'));
+    assert.ok(off.calls.some(call => call[1] === 'Turn on background alerts'));
+    assert.equal(connected.calls.some(call => String(call[1]).includes('background alerts')), false);
+    assert.equal(demo.calls.some(call => call[0] === 'push-settings'), false);
+  });
+
+  await test('Android reconnects only a previously connected account on this phone and backend', async () => {
+    const storage = new Map(), calls = [];
+    const settings = { registered: false, push_enabled: true, messages: true };
+    const env = { appEnvironment: 'preview', supabaseUrl: 'https://preview.invalid' };
+    let permission = true, failure, delayed, prompting = false;
+    const active = () => true;
+    const api = production('src/lib/androidPush.ts', {
+      'expo-constants': { easConfig: {projectId:'test'} }, './env': {env},
+      'react-native': { Platform: {OS:'android'} },
+      'expo-secure-store': {
+        setItemAsync: async (k,v) => storage.set(k,v), getItemAsync: async k => storage.get(k),
+        deleteItemAsync: async k => storage.delete(k),
+      },
+      'expo-notifications': {
+        AndroidImportance: {HIGH:6, NONE:2}, setNotificationChannelAsync: async () => {},
+        getNotificationChannelAsync: async id => ({importance:id === 'messages' ? 2 : 6}),
+        getPermissionsAsync: async () => ({ granted:permission,canAskAgain:true }),
+        requestPermissionsAsync: async () => { prompting = true; return {granted:false}; },
+        getExpoPushTokenAsync: async () => {
+          if (failure) throw failure;
+          return delayed ? delayed.promise : {data:'rotated-token'};
+        },
+      },
+      './notifications': {
+        loadPushSettings: async () => ({...settings}),
+        savePushDevice: async (id,token) => {calls.push([id,token]);return {...settings, registered:!!token};},
+        refreshPushDevice: async id => {calls.push([id,'refresh']);return {...settings};},
+      },
+    });
+    await api.refreshAndroidPush(A, active);
+    assert.deepEqual(calls, [], 'account switch alone is not permission to connect a new phone');
+    await api.connectAndroidPush(A,'initial-token',active);
+    assert.deepEqual([...storage.values()], [env.supabaseUrl]);
+    await api.refreshAndroidPush(B, active);
+    env.supabaseUrl = 'https://production.invalid';
+    await api.refreshAndroidPush(A, active);
+    env.supabaseUrl = 'https://preview.invalid';
+    settings.push_enabled = false;
+    await api.refreshAndroidPush(A, active);
+    settings.push_enabled = true;
+    permission = false;
+    await api.refreshAndroidPush(A, active);
+    assert.match(await api.androidAlertWarning(settings), /Allow notifications/);
+    assert.equal(prompting, false);
+    permission = true;
+    assert.match(await api.androidAlertWarning(settings), /Direct messages/);
+    assert.equal(calls.length, 1);
+    await api.refreshAndroidPush(A, active);
+    assert.deepEqual(calls.at(-1), [A,'rotated-token']);
+    settings.registered = true;
+    await api.refreshAndroidPush(A,active);
+    assert.deepEqual(calls.at(-1), [A,'refresh']);
+    settings.registered = false;
+    delayed = deferred();
+    const stale = api.refreshAndroidPush(A,active);
+    await flush();
+    await api.connectAndroidPush(A,null,active);
+    delayed.resolve({data:'late-token'});
+    await stale;
+    await api.refreshAndroidPush(A,active);
+    assert.equal(storage.size, 0);
+    assert.deepEqual(calls.slice(3), [[A,null]], 'disconnect wins over stale reconnect');
+    failure = new Error('Default FirebaseApp is not initialized');
+    await assert.rejects(api.androidPushToken(true), api.PushUnavailable);
+  });
   for (const [os, permission, isDemo = false] of [['android', true], ['android', false], ['web', false], ['android', true, true]]) {
     await test(`push opt-in on ${os} with device permission ${permission} in ${isDemo ? 'demo' : 'ordinary'} mode`, async () => {
       let settings = { registered: false, push_enabled: false, messages: true };
@@ -176,13 +253,15 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
           useState(value) { const i = stateIndex++; return [values[i] ?? value, next => { values[i] = next; }]; } },
         'expo-router': { useRouter: () => ({}) },
         'react-native': { Platform: { OS: os, select: choices => choices[os] ?? choices.default },
-          Switch: 'Switch', StyleSheet: { create: value => value } },
+          AppState:{addEventListener:()=>({remove(){}})}, Switch: 'Switch', StyleSheet: { create: value => value } },
         '../components/ScreenHeader': {}, '../components/NotificationLayout': {}, '../constants/actionStyles': {},
         '../context/AuthContext': { useAuth: () => ({user: {id: A}, isDemo}) },
-        '../lib/androidPush': { androidPushToken: async prompt => { calls.push(['permission', prompt]); return permission ? 'fixture-token' : null; } },
+        '../lib/androidPush': { androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
+          connectAndroidPush: async (_, token) => { calls.push(['register', token]); return settings = {...settings, registered: !!token}; },
+          androidPushToken: async prompt => { calls.push(['permission', prompt]); return permission ? 'fixture-token' : null; } },
         '../lib/notifications': { loadPushSettings: async () => settings,
           savePushPreference: async (_, key, enabled) => { calls.push([key, enabled]); return settings = {...settings, [key]: enabled}; },
-          savePushDevice: async (_, token) => { calls.push(['register', token]); return settings = {...settings, registered: true}; } },
+        },
       }).default();
       function render() { stateIndex = refIndex = 0; return screen.type(screen.props); }
       render(); effects[0](); await flush();

@@ -123,7 +123,8 @@ async function main() {
     await page.getByRole('button', { name: 'Review message report ' + report.report_id.slice(0, 8), exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: '.expo/moderation-queue-check.png' });
     await page.getByRole('button', { name: 'Resolved', exact: true }).click();
-    await page.getByText('No resolved reports.', { exact: true }).waitFor();
+    await page.getByText('No resolved reports for you to review.', { exact: true }).waitFor();
+    await page.getByText(/Another staff member must handle reports you filed/).waitFor();
     assert.equal(await page.getByRole('button', { name: /^Review (message|student) report / }).count(), 0);
     const queueEndpoint = '**/rest/v1/rpc/list_moderation_reports';
     // Exercise recovery from a service error without disconnecting the browser.

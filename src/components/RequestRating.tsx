@@ -141,7 +141,7 @@ export default function RequestRating({ requestId, requestRevision = '', disable
           <Text style={styles.label}>Your rating: {context.my_score} out of 5 stars</Text>
           <Text style={styles.text}>{context.published
             ? 'Your rating now counts toward their reliability.'
-            : 'You submitted this rating under the earlier rules. It stays private until they rate you.'}</Text>
+            : 'This rating is private until they rate you.'}</Text>
         </> : <>
           <Text style={styles.text}>They’ll see your rating right away, even if they haven’t rated you. You can’t change it later.</Text>
           <View style={styles.stars}>

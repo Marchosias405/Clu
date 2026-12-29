@@ -99,7 +99,7 @@ function harness(screen = 'add', initial = {}) {
     'react-native': { Platform: { OS: 'android' }, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', FlatList: 'FlatList',
       TextInput: 'TextInput', ScrollView: 'ScrollView', StyleSheet: { create: value => value } },
     '@react-navigation/native': { useFocusEffect },
-    'expo-router': { useRouter: () => ({ push: value => navigation.push(value), back: () => blur() }) },
+    'expo-router': { useLocalSearchParams: () => initial.params ?? {}, useRouter: () => ({ push: value => navigation.push(value), back: () => blur() }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
@@ -334,6 +334,26 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     const oldRow = app.reviewCard(); const oldAdd = app.button('Add CMPT 120').props.onPress;
     app.query('Math'); oldRow.props.onPress(); oldAdd(); await app.settle();
     assert.equal(app.joins.length, 0); assert.equal(app.navigation.length, 0); assert.equal(app.allNodes().filter(node => node.props.accessibilityLabel?.startsWith('Add CMPT')).length, 0);
+  });
+  await test('Add opens the closest term from the selected tab and explains unpublished offerings', async () => {
+    const summer = { id: 'summer', displayName: 'Summer 2027', year: 2027, season: 'summer', status: 'upcoming' };
+    const terms = [{ ...summer, id: 'later' }, summer, { ...spring, status: 'current' },
+      { ...fall, status: 'past' }, { ...fall, id: 'older', status: 'past' }];
+    for (const [label, expected] of [['Upcoming', 'summer'], ['Previous Terms', 'fall'], ['Current Term', 'spring']]) {
+      const mine = harness('mine');
+      await mine.settle();
+      mine.press(label);
+      mine.press('Add a course');
+      const route = mine.navigation[0];
+      assert.equal(route.pathname, '/courses/add');
+      const app = await ready({ terms, params: route.params });
+      assert.equal(app.searches[0].args[0].id, expected);
+      app.searches[0].resolve(page([]));
+      await app.settle();
+      assert.equal(app.content().includes('Summer 2027 courses haven’t been published'), expected === 'summer');
+    }
+    const stale = await ready({ terms: [fall], params: { period: 'upcoming' } });
+    assert.equal(stale.searches[0].args[0].id, fall.id);
   });
   await test('a term break selects the nearest upcoming semester and labels new offerings dynamically', async () => {
     const summer = { id: 'summer', displayName: 'Summer 2028', year: 2028, season: 'summer', status: 'upcoming' };

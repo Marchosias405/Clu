@@ -54,7 +54,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
         'We use your name, major, year, interests, campus if provided and chosen photo to display your profile. Social links are optional.',
         'Your optional bio appears on your full profile. Admins can review it even when your profile is hidden. Clear it in Edit profile to remove it.',
         'Profile → Edit profile controls class discovery. After you turn sharing on and save, it stays on for at least four hours.',
-        'Turning it off removes you from class lists. Use the privacy contact for urgent concerns during the wait.',
+        'When sharing is off, your course card shows only your major and year under “Classmate”. Use the privacy contact for urgent concerns during the wait.',
         'We use the courses and terms you add to match classmates. Eligible classmates may still see each other between terms.',
         'A classmate without full access may see your major, year and interests when you share your profile.',
         'Full classmate profiles require SFU verification by the viewer and sharing by both students. Only share social links you want others to follow.',

@@ -7,7 +7,7 @@ import type { Profile } from '@/types';
 
 type Visibility = Awaited<ReturnType<typeof getOwnProfileVisibility>>;
 const sharingHint = 'When you turn this on and save, your profile stays visible for at least 4 hours.';
-const hiddenHint = 'When off, you’re hidden from class lists. You can still see classmates’ interests, major and year. Requests show names and reliability. A direct message shares names in that chat.';
+const hiddenHint = 'When off, classmates see only your major and year under “Classmate”. Requests show names and reliability. A direct message shares names in that chat.';
 
 export function useProfileVisibility(profile: Profile | null) {
   const id = profile?.id;

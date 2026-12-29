@@ -4,7 +4,7 @@ import { LoadingSkeleton, LoadingNotice } from '@/components/LoadingState';
 import { MotionPressable as Pressable } from '@/components/motion';
 import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,6 +31,7 @@ export default function AddCourseRoute() {
 function AddCourseScreen({ userId }: { userId: string }) {
   const confirmAction = useConfirmation();
   const router = useRouter();
+  const { period } = useLocalSearchParams<{ period?: string }>();
   const insets = useSafeAreaInsets();
   const active = useRef(false);
   const dataEpoch = useRef(0);
@@ -75,10 +76,12 @@ function AddCourseScreen({ userId }: { userId: string }) {
       setTerms(termResult);
       latestMemberships.current = new Map(memberships.map(course => [course.id, course]));
       setMyCourses(latestMemberships.current);
-      // Terms arrive newest first. During a break, prefer the next semester
-      // even if the catalog already contains several later semesters.
-      const defaultTerm = termResult.find((term) => term.status === "current")
-        ?? [...termResult].reverse().find((term) => term.status === "upcoming") ?? termResult[0];
+      // The catalog is newest first. Open the nearest term on the chosen tab.
+      const nextTerm = [...termResult].reverse().find(term => term.status === "upcoming");
+      const requested = period === "previous" ? termResult.find(term => term.status === "past")
+        : period === "upcoming" ? nextTerm : undefined;
+      const defaultTerm = requested ?? termResult.find(term => term.status === "current")
+        ?? nextTerm ?? termResult[0];
       setSelectedTermId((id) => termResult.some((term) => term.id === id) ? id : defaultTerm?.id ?? null);
     } catch {
       if (!active.current || ticket !== dataEpoch.current) return;
@@ -86,7 +89,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
     } finally {
       if (active.current && ticket === dataEpoch.current) setIsLoading(false);
     }
-  }, [resetSearch, userId]);
+  }, [period, resetSearch, userId]);
 
   useFocusEffect(useCallback(() => {
     active.current = true;
@@ -237,8 +240,10 @@ function AddCourseScreen({ userId }: { userId: string }) {
           <Text style={styles.catalogHint}>Tap a course to read reviews. Adding it saves it to Clu, not your SFU registration.</Text>
           <Text style={styles.smallLabel}>RESULTS</Text>
           {courses.size === 0 && !isSearching && !searchError && <Text style={styles.emptyText} accessibilityLiveRegion="polite">
-            {query.trim() ? "Course not found. Check the course code or try another term." : selectedTerm
-              ? `No active courses are available for ${selectedTerm.displayName}.` : "No courses are available."}
+            {query.trim() ? "Course not found. Check the course code or try another term."
+              : selectedTerm?.status === "upcoming"
+                ? `${selectedTerm.displayName} courses haven’t been published in Clu yet. Check back later.`
+                : selectedTerm ? `No active courses are available for ${selectedTerm.displayName}.` : "No courses are available."}
           </Text>}
           <View nativeID="clu-catalog-cards" style={styles.resultList}>
             {Array.from(courses.values(), (course) => {

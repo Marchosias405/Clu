@@ -177,7 +177,9 @@ function ReportForm({ userId, targetType, targetId, conversationId }: {
         {state.receipt ? <View style={styles.card}>
           <Ionicons name="checkmark-circle-outline" size={40} color={PRIMARY} />
           <Text accessibilityRole="header" style={styles.heading}>Report received</Text>
-          <Text style={styles.body}>{isDemo ? 'Demo report saved for this session. Nothing was sent.' : 'Report sent to moderators. Other students cannot see it.'}</Text>
+          <Text style={styles.body}>{isDemo ? 'Demo report saved for this session. Nothing was sent.'
+            : targetType === 'course_review' ? 'Your reason and a copy of the review were saved. Only staff who aren’t involved can review the report.'
+              : 'Report sent to moderators. Other students cannot see it.'}</Text>
           <Pressable accessibilityRole="button" style={styles.primaryButton}
             onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}>
             <Text style={styles.primaryText}>Done</Text>
@@ -222,7 +224,9 @@ function ReportForm({ userId, targetType, targetId, conversationId }: {
             </View>
 
             <Text style={styles.label}>{state.reason === 'other' ? 'What happened?' : 'What happened? (optional)'}</Text>
-            <Text style={styles.body}>Describe the concern. Leave out passwords, payment details and unrelated private information.</Text>
+            <Text style={styles.body}>{!isDemo && targetType === 'course_review' && state.reason !== 'other'
+              ? 'Clu includes a copy of the review. Leave out passwords, payment details and unrelated private information.'
+              : 'Describe the concern. Leave out passwords, payment details and unrelated private information.'}</Text>
             {/* Native maxLength counts UTF-16 units; the model enforces 2,000 Unicode characters. */}
             <TextInput accessibilityLabel="Report details" placeholder="Describe your concern" placeholderTextColor="#635C5C"
               multiline textAlignVertical="top" maxLength={4000} editable={!locked} value={state.details}

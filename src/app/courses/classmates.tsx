@@ -25,15 +25,14 @@ import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { useProfile } from "@/context/ProfileContext";
 import { startDirectConversation } from "@/lib/messages";
 import { getProfileAvatarSignedUrl } from "@/lib/avatars";
-import { getCourseClassmates } from "@/lib/courses";
+import { getCourseClassmates, type ClassmateCard } from "@/lib/courses";
 import { getCourseList, watchCourseDay } from "@/lib/courseList";
 import type {
-  CourseClassmate,
   MyCourse,
 } from "@/types";
 
 
-type DisplayClassmate = CourseClassmate & {
+type DisplayClassmate = ClassmateCard & {
   avatarSignedUrl: string | null;
 };
 
@@ -177,13 +176,11 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
         setCourse(selectedCourse);
 
         const result =
-          await getCourseClassmates(
-            selectedCourse.id
-          );
+          await getCourseClassmates(selectedCourse.id, true);
         if (!isCurrent()) return;
 
         const displayClassmates = await Promise.all(result.map(async classmate => {
-          const avatarSignedUrl = showProfiles && classmate.canViewProfile && classmate.avatarPath
+          const avatarSignedUrl = classmate.profileId && showProfiles && classmate.canViewProfile && classmate.avatarPath
             ? await getProfileAvatarSignedUrl(classmate.avatarPath).catch(() => null)
             : null;
           return { ...classmate, avatarSignedUrl };
@@ -261,7 +258,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
 
   const duringBreak = course?.term.status === "past";
   const canContact = (item: DisplayClassmate) =>
-    !duringBreak || (showProfiles && item.canViewProfile);
+    !!item.profileId && (!duringBreak || (showProfiles && item.canViewProfile));
 
   const handleMessage = async (profileId: string) => {
     if (!canMessage || !viewerId || profileId.toLowerCase() === viewerId.toLowerCase()
@@ -286,7 +283,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
     }
   };
 
-  const emptyMessage = "No discoverable classmates are enrolled in this course yet.";
+  const emptyMessage = "No other classmates are available in this course yet.";
 
   return (
     <View style={styles.safeArea}>
@@ -363,18 +360,20 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
 
             <Text style={styles.subtitle}>
               {course
-                ? `Find discoverable students enrolled with you in ${course.title}.`
-                : "Find discoverable students enrolled with you."}
+                ? `Find students enrolled with you in ${course.title}.`
+                : "Find students enrolled with you."}
             </Text>
 
             <Text style={[styles.subtitle, { marginBottom: 16 }]}>Sorted by shared interests</Text>
             {verificationStatus !== "loading" && (!showProfiles || classmates.some(item => !item.canViewProfile)) && (
               <View style={styles.privacyNote}>
-                <Text style={styles.privacyText}>{duringBreak
+                <Text style={styles.privacyText}>{showProfiles
+                  ? "Classmates with hidden profiles show only their major and year."
+                  : duringBreak
                   ? "During the break, you can message classmates here only if you’re SFU verified and you both share your profiles."
                   : verificationStatus === "verified"
-                  ? "Your profile is hidden. You can see classmates’ interests, majors and years. Sending a direct message shares your names with each other."
-                  : "You can see classmates’ interests, majors and years. Verify your SFU email to message classmates. Sharing your profile after verification also lets you see full profiles of classmates who share theirs."}</Text>
+                  ? "Your card shows only your major and year. Sending a direct message shares your names with each other."
+                  : "Verify your SFU email to message classmates. You can see full profiles when you both share yours."}</Text>
                 <Pressable accessibilityRole="button" onPress={() => router.push(verificationStatus === "verified" ? "/profile/settings" : "/profile/verify-sfu")} style={styles.visibilityLink}>
                   <Text style={styles.visibilityLinkText}>{verificationStatus === "verified" ? "Edit profile visibility" : "Check SFU verification"}</Text>
                 </Pressable>
@@ -401,9 +400,11 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
             ) : (
               <View nativeID="clu-classmate-cards" style={styles.studentsList}>
                 {classmates.map(
-                  (item) => {
-                    const identified = showProfiles && item.canViewProfile;
-                    const showMessage = verificationStatus === "verified" && canContact(item) && item.profileId.toLowerCase() !== viewerId?.toLowerCase();
+                  (item, index) => {
+                    const { profileId } = item;
+                    const identified = !!profileId && showProfiles && item.canViewProfile;
+                    const showMessage = !!profileId && verificationStatus === "verified" && canContact(item) &&
+                      profileId.toLowerCase() !== viewerId?.toLowerCase();
                     const displayName = identified ? item.displayName : "Classmate";
                     const interests = identified ? item.sharedInterests : item.interests;
 
@@ -421,7 +422,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
 
                     return (
                       <View
-                        key={item.profileId}
+                        key={profileId ?? `anonymous-${index}`}
                         style={
                           styles.studentCard
                         }
@@ -511,7 +512,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                           )}
                         </View>
 
-                        {interests.length > 0 ? (
+                        {!profileId ? null : interests.length > 0 ? (
                           <View
                             style={
                               styles.interestsRow
@@ -551,7 +552,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                         )}
 
                         <View
-                          style={styles.noteBox}
+                          style={[styles.noteBox, !identified && !showMessage && styles.noteWithoutActions]}
                         >
                           <FontAwesome5
                             name="graduation-cap"
@@ -580,7 +581,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                                 style={styles.actionButton}
                                 disabled={isLoading || !!openingProfileId}
                                 accessibilityState={{ disabled: isLoading || !!openingProfileId }}
-                                onPress={() => openStudent(item.profileId)}
+                                onPress={() => openStudent(profileId)}
                               >
                                 <Text style={styles.viewProfileText}>View Profile</Text>
                               </Pressable>
@@ -592,7 +593,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                                 accessibilityLabel={identified ? `Message ${displayName}` : "Message classmate"}
                                 disabled={isLoading || !canMessage || !!openingProfileId}
                                 accessibilityState={{ disabled: isLoading || !canMessage || !!openingProfileId, busy: openingProfileId === item.profileId }}
-                                onPress={() => { void handleMessage(item.profileId); }}
+                                onPress={() => { void handleMessage(profileId); }}
                                 style={styles.actionButton}
                               >
                                 <Text style={[
@@ -821,6 +822,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
+
+  noteWithoutActions: { marginBottom: 18 },
 
   noteText: {
     flex: 1,

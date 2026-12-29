@@ -1,12 +1,12 @@
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import ScreenHeader from '../components/ScreenHeader';
 import { NotificationPage, PreferencesSection } from '../components/NotificationLayout';
 import { actionButton, actionButtonText } from '../constants/actionStyles';
 import { useAuth } from '../context/AuthContext';
-import { androidPushToken } from '../lib/androidPush';
-import { loadPushSettings, savePushDevice, savePushPreference } from '../lib/notifications';
+import { androidAlertWarning, androidPushToken, connectAndroidPush, PushUnavailable } from '../lib/androidPush';
+import { loadPushSettings, savePushPreference } from '../lib/notifications';
 import type { PushPreference, PushSettings } from '../lib/notifications';
 
 const labels: [PushPreference, string][] = [
@@ -24,36 +24,49 @@ function Preferences({ userId }: { userId: string }) {
   const [settings, setSettings] = useState<PushSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [denied, setDenied] = useState(false);
+  const [warning, setWarning] = useState('');
+  const android = !isDemo && Platform.OS === 'android';
   const active = useRef(false);
   const locked = useRef(false);
   const run = useCallback(async (action: () => Promise<PushSettings>) => {
     if (locked.current) return;
     locked.current = true;
-    setBusy(true); setError(''); setDenied(false);
+    setBusy(true); setError(''); setWarning('');
     try {
       const result = await action();
-      if (active.current) setSettings(result);
-    } catch {
-      if (active.current) setError('Could not confirm your push settings. Check your connection and retry.');
+      if (!active.current) return;
+      setSettings(result);
+      if (android && result.registered && result.push_enabled) {
+        const message = await androidAlertWarning(result);
+        if (active.current) setWarning(message);
+      }
+    } catch (cause) {
+      if (active.current) setError(cause instanceof PushUnavailable
+        ? 'This build needs Android push setup. You can still check your bell inbox.'
+        : 'Could not confirm your push settings. Check your connection and retry.');
     } finally {
       locked.current = false;
       if (active.current) setBusy(false);
     }
-  }, []);
+  }, [android]);
   const reload = useCallback(() => run(() => loadPushSettings(userId)), [run, userId]);
-  useEffect(() => { active.current = true; void reload(); return () => { active.current = false; }; }, [reload]);
+  useEffect(() => {
+    active.current = true;
+    void reload();
+    const listener = android ? AppState.addEventListener('change', state => { if (state === 'active') void reload(); }) : null;
+    return () => { active.current = false; listener?.remove(); };
+  }, [android, reload]);
   const registerDevice = async () => {
     if (isDemo) return loadPushSettings(userId);
     const token = await androidPushToken(true);
     if (!active.current) throw new Error('Screen closed');
-    if (!token) { setDenied(true); return loadPushSettings(userId); }
-    return savePushDevice(userId, token);
+    if (!token) { setWarning('Allow notifications in Android settings, then connect again.'); return loadPushSettings(userId); }
+    return connectAndroidPush(userId, token, () => active.current);
   };
-  const connect = () => run(() => settings?.registered ? savePushDevice(userId, null) : registerDevice());
+  const connect = () => run(() => settings?.registered ? connectAndroidPush(userId, null, () => active.current) : registerDevice());
   const changePreference = (key: PushPreference, enabled: boolean) => run(async () => {
     const saved = await savePushPreference(userId, key, enabled);
-    if (!isDemo && active.current && Platform.OS === 'android' && key === 'push_enabled' && enabled && !saved.registered) {
+    if (android && active.current && key === 'push_enabled' && enabled) {
       setSettings(saved);
       return registerDevice();
     }
@@ -82,18 +95,19 @@ function Preferences({ userId }: { userId: string }) {
               trackColor={switchTrack} />
           </View>)}
           {isDemo && <Text style={styles.body}>Preferences reset when you exit. No alerts are sent to this device.</Text>}
-          {!isDemo && Platform.OS === 'android' && <View style={styles.device}>
+          {android && <View style={styles.device}>
             <Text style={styles.heading}>This device</Text>
-            <Text style={styles.body}>{settings.registered ? 'Connected for push notifications.' :
-              'Connect to get alerts outside the app. Android will ask permission if needed.'}</Text>
-            <Pressable accessibilityRole="button" disabled={busy || (!settings.push_enabled && !settings.registered)} onPress={connect} style={styles.actionButton} accessibilityState={{ disabled: busy || (!settings.push_enabled && !settings.registered), busy }}>
+            <Text style={styles.body}>{!settings.push_enabled ? 'Turn on push notifications to get alerts on this phone.' :
+              !settings.registered ? 'Connect this phone to receive alerts when Clu is in the background.' :
+              warning || error || busy ? 'This phone is registered.' : 'Connected for push notifications.'}</Text>
+            {(settings.push_enabled || settings.registered) && <Pressable accessibilityRole="button" disabled={busy} onPress={connect} style={styles.actionButton} accessibilityState={{ disabled: busy, busy }}>
               <Text style={styles.action}>{settings.registered ? 'Disconnect this device' : 'Connect this device'}</Text>
-            </Pressable>
+            </Pressable>}
           </View>}
         </>}
         {busy && <ActivityIndicator color="#9B1C31" />}
-        {denied && <View style={styles.device}>
-          <Text style={styles.body}>Allow notifications in Android settings, then connect again.</Text>
+        {!!warning && <View style={styles.device}>
+          <Text accessibilityRole="alert" style={styles.body}>{warning}</Text>
           <Pressable accessibilityRole="button" onPress={() => void Linking.openSettings()} style={styles.actionButton}>
             <Text style={styles.action}>Open Android settings</Text>
           </Pressable>

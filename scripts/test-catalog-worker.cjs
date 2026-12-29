@@ -78,6 +78,17 @@ test("worker calendars require an exact identity and real ordered dates in the s
   ]) assert.throws(() => catalogTerm({ ...term, ...fields }), /Invalid SFU term/);
 });
 
+test("only the SFU Spring 2027 worker lease accepts the December 28 pilot start", () => {
+  const official = catalogTerm("2027-spring");
+  const early = { ...official, starts: "2026-12-28" };
+  assert.deepEqual(catalogTerm(early), early);
+  assert.equal(catalogTerm("2027-spring").starts, "2027-01-05");
+  for (const fields of [
+    { starts: "2026-12-27" }, { starts: "2026-12-29" }, { ends: "2027-04-25" },
+    { code: "2027-summer", season: "summer", display_name: "Summer 2027", ends: "2027-08-31" },
+  ]) assert.throws(() => catalogTerm({ ...early, ...fields }), /Invalid SFU term dates/);
+});
+
 test("credentials require an HTTPS project or HTTPS loopback origin, redirects disabled", async () => {
   for (const origin of ["https://127.0.0.1:54321", "https://localhost:54321", "https://[::1]:54321", env.SUPABASE_URL]) {
     const calls = [];

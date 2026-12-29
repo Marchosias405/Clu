@@ -1,16 +1,82 @@
 import Constants from 'expo-constants';
+import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { env } from './env';
+import { loadPushSettings, refreshPushDevice, savePushDevice, type PushSettings } from './notifications';
+
+const channels = [['messages', 'Direct messages'], ['requests', 'Requests and offers']] as const;
+
+export class PushUnavailable extends Error {}
 
 export async function androidPushToken(prompt: boolean, devicePushToken?: import('expo-notifications').DevicePushToken) {
   if (Platform.OS !== 'android') return null;
   const notifications = await import('expo-notifications');
-  for (const [id, name] of [['messages', 'Direct messages'], ['requests', 'Requests and offers']]) {
-    await notifications.setNotificationChannelAsync(id, { name, importance: notifications.AndroidImportance.DEFAULT });
+  for (const [id, name] of channels) {
+    await notifications.setNotificationChannelAsync(id, { name, importance: notifications.AndroidImportance.HIGH });
   }
   let permission = await notifications.getPermissionsAsync();
   if (!permission.granted && prompt && permission.canAskAgain) permission = await notifications.requestPermissionsAsync();
   if (!permission.granted) return null;
   const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
-  if (!projectId) throw new Error('Missing Expo project configuration');
-  return (await notifications.getExpoPushTokenAsync({ projectId, devicePushToken })).data;
+  if (!projectId) throw new PushUnavailable();
+  try {
+    return (await notifications.getExpoPushTokenAsync({ projectId, devicePushToken })).data;
+  } catch (error) {
+    if (error instanceof Error && /FirebaseApp is not initialized|fcm-credentials/i.test(error.message)) {
+      throw new PushUnavailable();
+    }
+    throw error;
+  }
+}
+
+export async function androidAlertWarning(settings: PushSettings) {
+  const api = await import('expo-notifications');
+  if (!(await api.getPermissionsAsync()).granted) return 'Allow notifications in Android settings.';
+  const muted: string[] = [];
+  for (const [id, name] of channels) {
+    if (!(id === 'messages' ? settings.messages : settings.request_updates || settings.offers)) continue;
+    if ((await api.getNotificationChannelAsync(id))?.importance === api.AndroidImportance.NONE) muted.push(name);
+  }
+  return muted.length ? 'Android has turned off ' + muted.join(' and ') + '.' : '';
+}
+
+// Supabase registrations expire with the login. Remember only an explicit
+// connection on this installation, never the Expo token or a different user's choice.
+const consentKey = (account: string) => 'clu.push.' + env.appEnvironment + '.' + account;
+const optedIn = async (account: string) => await SecureStore.getItemAsync(consentKey(account)) === env.supabaseUrl;
+let pending = Promise.resolve();
+function inOrder<T>(task: () => Promise<T>) {
+  const result = pending.then(task);
+  pending = result.then(() => {}, () => {});
+  return result;
+}
+
+export function connectAndroidPush(account: string, token: string | null, active: () => boolean) {
+  return inOrder(async () => {
+    if (!active()) throw new Error('Screen closed');
+    if (!token) await SecureStore.deleteItemAsync(consentKey(account));
+    const saved = await savePushDevice(account, token);
+    if (token && saved.registered) await SecureStore.setItemAsync(consentKey(account), env.supabaseUrl);
+    return saved;
+  });
+}
+
+export async function refreshAndroidPush(account: string, active: () => boolean, deviceToken?: import('expo-notifications').DevicePushToken) {
+  const settings = await loadPushSettings(account);
+  if (!active() || !settings.push_enabled || (!settings.registered && !await optedIn(account))) return;
+  const token = await androidPushToken(false, deviceToken);
+  if (!token || !active()) return;
+  return inOrder(async () => {
+    if (!active()) return;
+    if (settings.registered) {
+      // Refresh cannot re-create a registration that the user disconnected.
+      const saved = await refreshPushDevice(account, token);
+      if (saved.registered && !await optedIn(account)) {
+        await SecureStore.setItemAsync(consentKey(account), env.supabaseUrl);
+      }
+    } else if (await optedIn(account) && active()) {
+      // The user may have disconnected while Android retrieved the token.
+      await savePushDevice(account, token);
+    }
+  });
 }

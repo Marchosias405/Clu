@@ -139,30 +139,38 @@ async function main() {
   console.log('PASS admin-only navigation and direct route gating on the actual moderation shell');
 
   let h = harness(); await h.settle();
-  h.state.reply = { ...dashboard, universities: [...dashboard.universities, { code: 'test', name: 'Test University', timezone: 'UTC' }] };
+  h.state.reply = { ...dashboard, server_now: '2098-11-10T18:00:00Z',
+    universities: [...dashboard.universities, { code: 'test', name: 'Test University', timezone: 'UTC' }] };
   h.press('Refresh status'); await h.settle();
   h.press('Add semester'); h.press('Test University');
-  h.fill('Year', '2099'); h.press('Summer'); h.fill('Start date', '20990501'); h.fill('End date', '20990401');
-  assert.equal(h.button('Save semester').disabled, true);
-  assert.match(h.content(), /end date must follow/);
-  h.fill('End date', '20990831'); h.toggle('Weekly refresh for new semester', true);
+  assert.equal(h.find('TextInput'), undefined);
+  h.press('Later year'); h.press('Summer   May – August');
+  h.toggle('Weekly refresh for new semester', true);
   const schools = h.state.reply;
   h.state.reply = failed('22023');
   h.press('Save semester'); await h.settle();
-  assert.match(h.content(), /overlap another semester/);
-  assert.equal(h.find('TextInput', 'Start date').value, '2099-05-01');
+  assert.match(h.content(), /overlapping months/);
   h.state.reply = schools;
   h.press('Save semester'); await h.settle();
   assert.deepEqual(h.calls.at(-1), { p_action: 'add_term', p_payload: { university: 'test', year: 2099, season: 'summer',
     starts_on: '2099-05-01', ends_on: '2099-08-31', refresh_enabled: true } });
   h.press('Simon Fraser University');
+  assert.equal(h.button('Edit semester'), undefined);
+  h.state.reply = { ...page({ year: 2027, season: 'fall', code: '2027-fall', display_name: 'Fall 2027', editable_id: actor,
+    job: null, offering_count: 0, starts_on: '2027-05-07', ends_on: '2027-08-31' }), server_now: '2026-12-29T10:00:00Z' };
+  h.press('Refresh status'); await h.settle(); h.press('Edit semester');
+  h.press('Summer   May – August');
+  h.press('Save semester'); await h.settle();
+  assert.deepEqual(h.calls.at(-1), { p_action: 'edit_term', p_payload: { university: 'sfu', id: actor, term_code: '2027-fall',
+    expected_start: '2027-05-07', expected_end: '2027-08-31', expected_refresh: false,
+    year: 2027, season: 'summer', starts_on: '2027-05-10', ends_on: '2027-08-22', refresh_enabled: false } });
   h.state.reply = page({ status: 'past', job: null });
   h.press('Refresh status'); await h.settle(); h.press('Show past semesters (1)');
   assert.match(h.content(), /Past/);
   assert.equal(h.find('Switch'), undefined);
   assert.equal(h.button('Fetch from SFU'), undefined);
   h.close();
-  console.log('PASS university selection, mobile date input, schedule preference and read-only history');
+  console.log('PASS university selection, month selection and editing, schedule preference and read-only history');
 
   h = harness(); await h.settle();
   h.state.reply = page({ job: null, refresh_enabled: true, next_refresh_at: job.finished_at });

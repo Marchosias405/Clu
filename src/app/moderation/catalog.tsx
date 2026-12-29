@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+  ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View,
 } from 'react-native';
 import ModerationRegion from '../../components/ModerationRegion';
 import {
@@ -8,7 +8,7 @@ import {
 } from '../../components/ModerationShell';
 import { useAuth } from '../../context/AuthContext';
 import {
-  approvalDeadline, catalogAction, fetching, hasGaps, PAGE_SIZE, PREVIEW_KINDS, previewCatalog, SEASONS, semesterIssue,
+  approvalDeadline, campusYear, catalogAction, fetching, semesterDates, hasGaps, PAGE_SIZE, PREVIEW_KINDS, previewCatalog, SEASONS, semesterIssue,
 } from '../../lib/adminCatalog';
 import type {
   CatalogAction, CatalogDashboard, CatalogJob, CatalogTerm, Offering, PreviewKind, PreviewRow, Semester, University,
@@ -82,11 +82,11 @@ function Catalog({ userId, invalidate }: Access) {
         setPollFailures(count => count + 1);
         return;
       }
-      if (code === '22023' && action.type === 'add_term') {
-        setFormError('Check that these dates are valid and do not overlap another semester.');
+      if (code === '22023' && (action.type === 'add_term' || action.type === 'edit_term')) {
+        setFormError('Check for a duplicate semester or overlapping months. Reload if another admin made changes.');
         return;
       }
-      setError(code === '40001' ? 'This fetch changed. Reload to check its latest status.'
+      setError(code === '40001' ? 'The catalog changed. Reload before trying again.'
         : code === '22023' ? 'Check the semester dates and fetch status, then try again.'
         : action.type === 'dashboard' ? 'Couldn’t load the catalog. Check your connection.'
         : 'Couldn’t confirm the change. Reload to check whether it was saved.');
@@ -137,9 +137,10 @@ function Catalog({ userId, invalidate }: Access) {
   const review = terms.find(t => t.job?.id === page && t.job.status === 'ready' && t.status !== 'past');
   const active = terms.filter(t => t.status !== 'past').sort((a, b) => a.starts_on.localeCompare(b.starts_on));
   const history = terms.filter(t => t.status === 'past').sort((a, b) => b.starts_on.localeCompare(a.starts_on));
-  const adding = page === 'add';
+  const editing = terms.find(t => t.editable_id && page === 'edit-' + t.editable_id);
+  const adding = page === 'add' || !!editing;
 
-  return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  return <View style={{ flex: 1 }}>
     <ScrollView ref={scroll} nativeID="clu-mod-scroll-catalog" contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       {review?.job ? <Review key={review.job.id} term={review} job={review.job} loadPreview={loadPreview}
@@ -151,7 +152,7 @@ function Catalog({ userId, invalidate }: Access) {
             : data.universities.map(s => <Button key={s.code} title={s.name} disabled={busy}
               primary={school.code === s.code} onPress={() => { setSelected(s.code); setPast(false); setFormError(''); }} />)}
           <Text style={styles.small}>Semesters start and end on {school.timezone.split('/').pop()?.replace(/_/g, ' ')} time.</Text>
-          {adding ? <Text style={styles.body}>Use the official dates, including final exams. Students can see the semester once you save it. Fetch and approve courses separately.</Text> : <>
+          {adding ? <Text style={styles.body}>Choose the months to fetch. Save the semester, then fetch and review courses before publishing.</Text> : <>
             <Button title="Add semester" primary disabled={busy} onPress={() => open('add')} />
             <Text style={styles.small} accessibilityLiveRegion="polite">
               {data.last_worker_at ? 'Last worker check · ' + timestamp(data.last_worker_at) : 'No worker check-in yet.'}
@@ -162,7 +163,7 @@ function Catalog({ userId, invalidate }: Access) {
             <Button title={busy ? 'Updating…' : 'Refresh status'} disabled={busy} onPress={reload} />
           </>}
         </ModerationRegion>
-        {adding ? <SemesterForm key={school.code} school={school} terms={terms} run={run} busy={busy} close={reload} error={formError} />
+        {adding ? <SemesterForm key={school.code + page} original={editing} serverNow={data.server_now} school={school} terms={terms} run={run} busy={busy} close={reload} error={formError} />
           : <ModerationRegion area="records">
             <Text accessibilityRole="header" style={styles.heading}>Semesters</Text>
             {!active.length && <Text style={styles.body}>Add a current or upcoming semester to fetch courses.</Text>}
@@ -174,7 +175,7 @@ function Catalog({ userId, invalidate }: Access) {
           </ModerationRegion>}
       </>}
     </ScrollView>
-  </KeyboardAvoidingView>;
+  </View>;
 }
 
 function Weekly({ label, value, disabled, change, detail }: {
@@ -204,6 +205,8 @@ function SemesterCard({ term, busy, run, open }: Actions & { term: CatalogTerm; 
       <Text style={[local.badge, term.status === 'current' && local.current]}>{triageLabel(term.status)}</Text>
     </View>
     <Text style={styles.body}>{day(term.starts_on)} – {day(term.ends_on)} · {term.offering_count.toLocaleString()} {term.offering_count === 1 ? 'offering' : 'offerings'}</Text>
+    {!past && term.editable_id && !pending && !ready && !term.offering_count && <Button title="Edit semester" disabled={busy || discard}
+      onPress={() => open('edit-' + term.editable_id)} />}
     {!past && <Weekly label={'Weekly refresh for ' + term.display_name} value={term.refresh_enabled} disabled={busy || discard}
       change={enabled => run({ type: 'set_refresh', term, enabled })}
       detail={term.refresh_enabled && term.next_refresh_at ? 'Next fetch · ' + timestamp(term.next_refresh_at) : undefined} />}
@@ -214,7 +217,9 @@ function SemesterCard({ term, busy, run, open }: Actions & { term: CatalogTerm; 
       </View>
       <Text style={styles.small}>{job.origin === 'manual' ? 'Manual' : 'Weekly'} · {timestamp(job.finished_at ?? job.created_at)}</Text>
       {!past && pending && <Text style={styles.small}>{job.status === 'queued' ? 'Waiting for the catalog worker. ' : ''}Status updates automatically.</Text>}
-      {!past && job.status === 'failed' && <Text style={styles.small}>The catalog is unchanged. Check the worker and retry the fetch.</Text>}
+      {!past && job.status === 'failed' && <Text style={styles.small}>{term.status === 'upcoming' && !term.offering_count
+        ? 'No courses were added. Check the worker and retry when ' + source + ' lists degree levels, units and campuses or online delivery.'
+        : 'The catalog is unchanged. Check the worker and retry the fetch.'}</Text>}
       {(ready || job.status === 'approved') && <Text style={styles.small}>{job.counts.added} added · {job.counts.changed} changed · {job.counts.missing} missing · {job.counts.unchanged} unchanged</Text>}
       {hasGaps(job) && <Text style={styles.error}>{job.source_errors} source errors · {job.quarantined} quarantined</Text>}
     </View>}
@@ -233,41 +238,34 @@ function SemesterCard({ term, busy, run, open }: Actions & { term: CatalogTerm; 
   </View>;
 }
 
-function SemesterForm({ school, terms, busy, run, close, error }: Actions & {
-  school: University; terms: CatalogTerm[]; close(): void; error: string;
+const months = { spring: 'January – April', summer: 'May – August', fall: 'September – December' };
+
+function SemesterForm({ school, terms, busy, run, close, error, original, serverNow }: Actions & {
+  school: University; terms: CatalogTerm[]; close(): void; error: string; original?: CatalogTerm; serverNow?: string;
 }) {
-  const [year, setYear] = useState('');
-  const [season, setSeason] = useState<Semester['season']>('spring');
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
-  const [weekly, setWeekly] = useState(false);
-  const semester = { university: school.code, year: Number(year), season, starts_on: start, ends_on: end, refresh_enabled: weekly };
-  const issue = semesterIssue(semester, school, terms);
-  const field = (name: string, value: string, update: (next: string) => void, isYear = false) =>
-    <View style={local.field}>
-      <Text style={local.label}>{name}</Text>
-      <TextInput style={[styles.input, local.input]} accessibilityLabel={name} value={value} editable={!busy}
-        placeholder={isYear ? 'YYYY' : 'YYYY-MM-DD'} placeholderTextColor="#766C6C" keyboardType="number-pad"
-        maxLength={isYear ? 4 : 10} onChangeText={text => {
-          const digits = text.replace(/\D/g, '').slice(0, isYear ? 4 : 8);
-          update([digits.slice(0, 4), digits.slice(4, 6), digits.slice(6)].filter(Boolean).join('-'));
-        }} />
-    </View>;
+  const thisYear = campusYear(school, serverNow);
+  const [year, setYear] = useState(original?.year ?? thisYear);
+  const [season, setSeason] = useState<Semester['season']>(original?.season ?? 'spring');
+  const [weekly, setWeekly] = useState(original?.refresh_enabled ?? false);
+  const semester = { university: school.code, year, season, ...semesterDates(school.code, year, season), refresh_enabled: weekly };
+  const issue = semesterIssue(semester, school, terms.filter(t => t !== original), serverNow ? new Date(serverNow) : undefined);
+  const unchanged = original && original.season === season && original.year === year &&
+    original.starts_on === semester.starts_on && original.ends_on === semester.ends_on && original.refresh_enabled === weekly;
   return <ModerationRegion area="panel">
-    <Text accessibilityRole="header" style={styles.heading}>New semester</Text>
-    {field('Year', year, setYear, true)}
-    <Text style={local.label}>Season</Text>
-    <View style={styles.row}>{SEASONS.map(s => <Button key={s} title={triageLabel(s)}
-      primary={s === season} disabled={busy} onPress={() => setSeason(s)} />)}</View>
-    <View style={styles.row}>
-      {field('Start date', start, setStart)}
-      {field('End date', end, setEnd)}
+    <Text accessibilityRole="header" style={styles.heading}>{original ? 'Edit ' + original.display_name : 'New semester'}</Text>
+    <View style={local.between}>
+      <Button title="Earlier year" disabled={busy || year <= thisYear} onPress={() => setYear(year - 1)} />
+      <Text style={styles.heading}>{year}</Text>
+      <Button title="Later year" disabled={busy || year >= 2200} onPress={() => setYear(year + 1)} />
     </View>
+    {SEASONS.map(s => <Button key={s} title={triageLabel(s) + '   ' + months[s]}
+      primary={s === season} disabled={busy} onPress={() => setSeason(s)} />)}
+    <Text style={styles.body}>{triageLabel(season)} {year}   {day(semester.starts_on)} – {day(semester.ends_on)}</Text>
     <Weekly label="Weekly refresh for new semester" value={weekly} disabled={busy} change={setWeekly} />
-    {!!year && !!start && !!end && !!(issue || error) &&
-      <Text style={styles.error} accessibilityLiveRegion="polite">{issue || error}</Text>}
+    {!!(issue || error) && <Text style={styles.error} accessibilityLiveRegion="polite">{issue || error}</Text>}
     <View style={styles.row}>
-      <Button title="Save semester" primary disabled={busy || !!issue} onPress={() => run({ type: 'add_term', semester })} />
+      <Button title="Save semester" primary disabled={busy || !!issue || !!unchanged}
+        onPress={() => run(original ? { type: 'edit_term', semester, original } : { type: 'add_term', semester })} />
       <Button title="Cancel" disabled={busy} onPress={close} />
     </View>
   </ModerationRegion>;
@@ -427,8 +425,6 @@ const local = StyleSheet.create({
   between: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   summary: { backgroundColor: '#F8F6F5', padding: 14, borderRadius: 14, gap: 8 },
   check: { justifyContent: 'center', minHeight: 48, paddingVertical: 6 },
-  field: { flexGrow: 1, flexBasis: 'auto', minWidth: 146, gap: 6 },
-  input: { minHeight: 48, textAlignVertical: 'center' },
   offering: { borderTopWidth: 1, borderColor: '#E6DCDC', paddingTop: 16, gap: 10 },
   details: { flexGrow: 1, flexBasis: 208, gap: 4 },
 });

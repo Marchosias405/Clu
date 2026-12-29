@@ -1,3 +1,4 @@
+import { SEASONS, semesterDates } from '../lib/semesterDates';
 import { campusPickerDay } from '../lib/campusTime';
 import { COURSE_GRADES, COURSE_REVIEW_TAGS } from '../types/courseReview';
 import type { DemoHandler, DemoRow, DemoState } from './types';
@@ -20,33 +21,38 @@ function matches(course: typeof catalog[number], args: DemoRow) {
 // Fictional four-month terms keep all three course lists usable in any review window.
 function calendar(state: DemoState) {
   const day = campusPickerDay(state.now());
-  const firstMonth = Math.floor(day.getMonth() / 4) * 4;
-  const date = (month: number, n = 1) => new Date(Date.UTC(day.getFullYear(), month, n));
+  // Pick the latest semester already open in Vancouver, including the pilot.
+  const today = Date.UTC(day.getFullYear(), day.getMonth(), day.getDate());
+  let index = day.getFullYear() * 3 + Math.floor(day.getMonth() / 4);
+  const dates = (i: number) => i === 2027 * 3
+    ? { starts_on: '2026-12-28', ends_on: '2027-04-26' }
+    : semesterDates('sfu', Math.floor(i / 3), SEASONS[i % 3]);
+  if (Date.parse(dates(index + 1).starts_on) <= today) index++;
+  else if (Date.parse(dates(index).starts_on) > today) index--;
   return [1, 0, -1].map(offset => {
-    const month = firstMonth + 4 * offset;
-    const start = date(month);
-    const year = start.getUTCFullYear();
-    const season = ['spring', 'summer', 'fall'][start.getUTCMonth() / 4];
+    const i = index + offset;
+    const year = Math.floor(i / 3);
+    const season = SEASONS[i % 3];
     return {
       id: state.id(), code: year + '-' + season, year, season,
       display_name: season[0].toUpperCase() + season.slice(1) + ' ' + year,
-      starts_on: start.toISOString().slice(0, 10),
-      ends_on: date(month + 4, 0).toISOString().slice(0, 10),
+      ...dates(i),
       status: offset === 0 ? 'current' : offset > 0 ? 'upcoming' : 'past',
     };
   });
 }
 
-function classmates(state: DemoState, code: string) {
+function classmates(state: DemoState, code: string, includeAnonymous: boolean) {
   const viewer = state.profiles[state.me];
-  const shares = viewer.is_discoverable && viewer.is_sfu_verified;
+  const viewerShares = viewer.is_discoverable && viewer.is_sfu_verified;
   const peers = code === 'CMPT 120' ? state.peers.slice(0, 3) : state.peers.slice(1, 4);
-  return peers.filter(id => state.profiles[id].is_discoverable && !state.blocked.has(id)).map(id => {
+  return peers.filter(id => !state.blocked.has(id) && (includeAnonymous || state.profiles[id].is_discoverable)).map(id => {
     const peer = state.profiles[id];
-    const interests: string[] = peer.interests ?? [];
+    const shares = viewerShares && peer.is_discoverable;
+    const interests: string[] = peer.is_discoverable ? peer.interests ?? [] : [];
     const shared = interests.filter(name => viewer.interests?.includes(name));
     return {
-      profile_id: id, display_name: shares ? peer.display_name : 'Classmate',
+      profile_id: peer.is_discoverable ? id : null, display_name: shares ? peer.display_name : 'Classmate',
       can_view_profile: shares, is_sfu_verified: shares ? peer.is_sfu_verified : null,
       major: peer.major, year_of_study: peer.year_of_study, avatar_path: null,
       campus_id: shares ? state.campusId : null, campus_display_name: shares ? 'Burnaby' : null,
@@ -73,7 +79,7 @@ export function createCourses(state: DemoState): DemoHandler {
   const terms = calendar(state);
   const [next, current, previous] = terms;
   const courses = terms.flatMap(term => catalog.map(course => ({
-    ...course, id: state.id(), status: term === previous ? 'archived' : 'active',
+    ...course, id: state.id(), status: 'active',
     campus_id: state.campusId, campus_display_name: 'Burnaby',
     units: 3, degree_level: 'undergraduate', delivery_mode: 'in_person',
     academic_terms: term, campuses: { id: state.campusId, display_name: 'Burnaby' },
@@ -134,10 +140,11 @@ export function createCourses(state: DemoState): DemoHandler {
         membership.status = 'left';
         return 'left';
       case 'get_course_classmates':
+      case 'get_course_classmates_v2':
         if (course?.academic_terms !== current || membership?.status !== 'enrolled') {
           throw new Error('Join a current course to view classmates.');
         }
-        return classmates(state, course.code);
+        return classmates(state, course.code, name === 'get_course_classmates_v2');
       case 'search_catalog_review_courses':
         return catalog.filter(c => matches(c, args)).slice(0, args.p_limit)
           .map(c => ({ course_code: c.code, title: c.title }));

@@ -145,6 +145,69 @@ test('profile and leaderboard changes are independent and disappear in a fresh d
   assert.notEqual((await data(other.client.from('profiles').select().eq('id', other.me).single())).bio, edited.bio);
 });
 
+test('hidden classmates have academic cards but no profile identifier, interests or group invite', async () => {
+  const { client } = demo();
+  const rows = await data(client.from('course_memberships').select());
+  const course = rows.find(r => r.courses.academic_terms.status === 'current').courses;
+  const { getCourseClassmates } = load(path.resolve(__dirname, '../src/lib/courses'), { '@/lib/supabase': { supabase: client } });
+  const cards = await getCourseClassmates(course.id, true);
+  assert.equal(cards.length, 3);
+  const hidden = cards.find(row => row.profileId === null);
+  assert.deepEqual(JSON.parse(JSON.stringify(hidden)), {
+    profileId: null, displayName: 'Classmate', major: 'Economics', yearOfStudy: 1,
+    avatarPath: null, canViewProfile: false, isSfuVerified: null,
+    campusId: null, campusDisplayName: null, sameCampus: false,
+    interests: [], sharedInterests: [], sharedInterestCount: 0,
+  });
+  const invitees = await getCourseClassmates(course.id);
+  assert.equal(invitees.length, 2);
+  assert.ok(invitees.every(row => row.profileId));
+});
+
+test('roster uses the old version only if v2 is missing, never after an authorization error', async () => {
+  const calls = [];
+  let error = { code: 'PGRST202' };
+  const supabase = {
+    async rpc(name) {
+      calls.push(name);
+      return name === 'get_course_classmates_v2' ? { error } : { data: [] };
+    },
+  };
+  const { getCourseClassmates } = load(path.resolve(__dirname, '../src/lib/courses'), { '@/lib/supabase': { supabase } });
+  assert.equal((await getCourseClassmates('course', true)).length, 0);
+  assert.deepEqual(calls, ['get_course_classmates_v2', 'get_course_classmates']);
+  error = { code: '42501' };
+  calls.length = 0;
+  await assert.rejects(getCourseClassmates('course', true), error);
+  assert.deepEqual(calls, ['get_course_classmates_v2']);
+});
+
+test('the pilot and summer use Vancouver rollover dates for all three lists', async () => {
+  for (const [at, codes] of [
+    ['2026-12-28T07:59:59Z', ['2026-summer','2026-fall','2027-spring']],
+    ['2026-12-28T08:00:00Z', ['2026-fall','2027-spring','2027-summer']],
+    ['2027-05-10T06:59:59Z', ['2026-fall','2027-spring','2027-summer']],
+    ['2027-05-10T07:00:00Z', ['2027-spring','2027-summer','2027-fall']],
+  ]) {
+    const { client } = createStudentDemo(() => Date.parse(at));
+    const rows = await data(client.from('course_memberships').select());
+    assert.deepEqual(['past','current','upcoming'].map(s => rows.find(r => r.courses.academic_terms.status === s).courses.academic_terms.code), codes);
+  }
+});
+
+test('the demo catalog lists courses in each term without granting past or future roster access', async () => {
+  const { client, rpc } = demo();
+  const terms = await data(client.from('academic_terms').select());
+  for (const term of terms) {
+    const matches = await rpc('search_course_catalog', { p_term_id: term.id, p_query: 'CMPT', p_limit: 30 });
+    assert.ok(matches.length > 0);
+    assert.ok(matches.every(c => c.academic_terms.id === term.id));
+    if (term.status !== 'current') {
+      await assert.rejects(rpc('get_course_classmates_v2', { p_course_id: matches[0].id }), /current course/);
+    }
+  }
+});
+
 test('current classmates, anonymous course reviews and enrollment changes work offline', async () => {
   const { client, rpc } = demo();
   const rows = await data(client.from('course_memberships').select());
