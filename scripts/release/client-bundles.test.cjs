@@ -37,10 +37,13 @@ function checkFiles(folder, env) {
   for (const file of files) {
     assert.ok(!file.isSymbolicLink(), 'Unexpected link in client export');
     if (!file.isFile()) continue;
-    assert.ok(!file.name.endsWith('.map'), 'Client export contains a source map');
+    assert.ok(!/\.map$/i.test(file.name), 'Client export contains a source map');
     const bytes = fs.readFileSync(path.join(file.parentPath, file.name));
-    if (/\.(?:[cm]?js|html|json)$/i.test(file.name)) {
+    if (/\.(?:[cm]?js|css|html|json)$/i.test(file.name)) {
       const text = bytes.toString('utf8');
+      // Both line and block directives can carry a map without a separate file.
+      const inlineMap = /\/[/*]\s*[#@]\s*sourceMappingURL\s*=\s*data:/i;
+      assert.ok(!inlineMap.test(text), 'Client export contains an inline source map');
       assert.ok(!/https:\/\/[a-z0-9]{20}\.supabase\.co\b/i.test(text), 'Unexpected live Supabase origin in test export');
       for (const [key] of text.matchAll(/sb_publishable_[A-Za-z0-9_-]{12,}/g)) {
         assert.ok(key === env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'Unexpected extra publishable key');
@@ -100,6 +103,24 @@ test('reject leaks outside the entry file without printing the private value', t
   assert.throws(() => checkFiles(folder, env), /extra publishable key/);
   fs.renameSync(chunk, chunk + '.map');
   assert.throws(() => checkFiles(folder, env), /source map/);
+});
+
+test('reject inline source maps in scripts and styles without logging their contents', t => {
+  const folder = workspace(t);
+  const env = fixture('web', folder);
+  const map = 'data:application/json;base64,eyJ2ZXJzaW9uIjozfQ==';
+  for (const [file, source] of [
+    ['lazy.js', 'run();\n//# sourceMappingURL=' + map],
+    ['entry.mjs', 'run();//@ sourceMappingURL = ' + map],
+    ['theme.css', '/*# sourceMappingURL=' + map + ' */'],
+  ]) {
+    const asset = path.join(folder, file);
+    fs.writeFileSync(asset, source);
+    assert.throws(() => checkFiles(folder, env), error =>
+      error.message.includes('inline source map') && !error.message.includes(map));
+    fs.writeFileSync(asset, '/* unrelated data URI ' + map + ' */');
+    checkFiles(folder, env);
+  }
 });
 
 test('reject mixed environments and cached keys', () => {
