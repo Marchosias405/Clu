@@ -33,7 +33,11 @@ function production(file, modules) {
   } }, { filename: file });
   return exports;
 }
-function deferred() { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; }
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
 const flush = async () => { for (let i = 0; i < 10; ++i) await Promise.resolve(); };
 
 function harness(options = {}) {
@@ -203,12 +207,14 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     assert.equal(h.calls.length,count);
   });
 
-  async function preferencesRace(event) {
+  async function preferencesRace(event, outcome = 'success') {
     const initial = deferred(), disconnect = deferred(), late = deferred();
     const effects = [], values = [], refs = [];
     let reconnect, onState, reads = 0, stateIndex = 0, refIndex = 0;
     const connected = {push_enabled:true, registered:true};
     const disconnected = {push_enabled:true, registered:false};
+    const afterDisconnect = outcome === 'still registered' ? connected : disconnected;
+    let disconnects = 0;
     const screen = production('src/app/notification-preferences.tsx', {
       react: { createElement, useCallback: fn => fn, useEffect: fn => effects.push(fn),
         useRef(value) { const i = refIndex++; return refs[i] ??= {current:value}; },
@@ -222,11 +228,14 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       '../context/AuthContext': {useAuth: () => ({user:{id:A}})},
       '../lib/androidPush': { androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
         onAndroidPushReconnect: (id,reload) => {assert.equal(id,A); reconnect=reload; return () => { reconnect=null; };},
-        connectAndroidPush: (id,token) => {assert.equal(id,A);assert.equal(token,null);return disconnect.promise;},
+        connectAndroidPush: async (id, token) => {
+          assert.equal(id,A); assert.equal(token,null);
+          return ++disconnects === 1 ? disconnect.promise : disconnected;
+        },
       },
       '../lib/notifications': {loadPushSettings: async id => {
         assert.equal(id,A);
-        return [initial.promise,connected,disconnected,late.promise][reads++];
+        return [initial.promise,connected,afterDisconnect,late.promise][reads++];
       }},
     }).default();
     function render() { stateIndex = refIndex = 0; return screen.type(screen.props); }
@@ -241,13 +250,36 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     assert.equal(reads, 2, 'overlapping refreshes should cause one follow-up read');
     assert.match(textOf(render()), /Connected for push notifications/);
     const button = nodes(render()).find(n => n.props.onPress && textOf(n) === 'Disconnect this device');
-    button.props.onPress();
+    const attempt = button.props.onPress();
     refresh();
     assert.equal(reads, 2, 'refresh must wait for the disconnect');
-    disconnect.resolve(disconnected);
+    if (outcome === 'logout') {
+      unmount();
+      const before = values.slice();
+      disconnect.reject(new Error('private disconnect error'));
+      await attempt;
+      await flush();
+      assert.equal(reads, 2);
+      assert.deepEqual(values, before, 'stale disconnect must not change another session');
+      return;
+    }
+    if (outcome === 'success') disconnect.resolve(disconnected);
+    else disconnect.reject(new Error('private disconnect error'));
+    await attempt;
     await flush();
     assert.equal(reads, 3, 'refresh should recheck after the disconnect');
+    assert.equal(disconnects, 1, 'never replay disconnect automatically');
+    if (outcome === 'still registered') {
+      const view = render();
+      assert.match(textOf(view), /Could not confirm disconnection/);
+      assert.doesNotMatch(textOf(view), /Connected for push notifications|private disconnect error|Retry connection/);
+      const retry = nodes(view).find(n => n.props.onPress && textOf(n) === 'Disconnect this device');
+      assert.equal(retry.props.disabled, false);
+      await retry.props.onPress();
+      assert.equal(disconnects, 2);
+    }
     assert.match(textOf(render()), /Connect this device/);
+    assert.doesNotMatch(textOf(render()), /Could not confirm|private disconnect error|Connected for push notifications/);
     refresh();
     refresh();
     unmount();
@@ -261,6 +293,11 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
   for (const event of ['reconnect', 'foreground']) {
     await test(`${event} during a preferences read or disconnect queues a refresh, and stops on logout`,
       () => preferencesRace(event));
+  }
+
+  for (const outcome of ['still registered', 'confirmed disconnected', 'logout']) {
+    await test('foreground during rejected disconnect handles ' + outcome,
+      () => preferencesRace('foreground', outcome));
   }
 
   await test('Android reconnects only a previously connected account on this phone and backend', async () => {

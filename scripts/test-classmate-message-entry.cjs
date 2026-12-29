@@ -38,8 +38,7 @@ function deferred() {
 }
 function harness(initial = {}) {
   let slots = [], focusEffects = new Set(), normalEffects = new Set(), effectQueue = [];
-  let cursor = 0, dirty = true, focused = true, tree;
-  const owners = [];
+  let cursor = 0, dirty = true, focused = true, tree, currentKey;
   let userId = initial.userId === undefined ? A : initial.userId, routeId = initial.routeId ?? COURSE;
   const events = new Set(), calls = [], opens = [], sends = [], navigation = [], courseQueue = [], classmateQueue = [], avatarQueue = [];
   const state = { rows: [classmate(B)], completedProfile: true, currentCourse: true, isDiscoverable: true, ...initial };
@@ -81,7 +80,14 @@ function harness(initial = {}) {
     if (slot.callback !== callback) effectQueue.push(() => { slot.cleanup?.(); slot.callback = callback; slot.cleanup = focused ? callback() : null; });
   }
   const AppState = { currentState: 'active', addEventListener: (_event, listener) => { events.add(listener); return { remove: () => events.delete(listener) }; } };
+  // Simulate the signed-in session outside the route's React lifecycle.
+  const introductions = new Map();
   const modules = {
+    '@/lib/privateDrafts': { privateDrafts: { introductionsFor(owner, course) {
+      const key = owner + ':' + course;
+      if (!introductions.has(key)) introductions.set(key, new Map());
+      return introductions.get(key);
+    } } },
     '@/components/CoursePage': { default: 'View', __esModule: true },
     '@/components/SfuVerificationBadge': { SfuVerificationBadge: 'SfuVerificationBadge' },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
@@ -131,20 +137,9 @@ function harness(initial = {}) {
     let iterations = 0;
     while (dirty) {
       assert.ok(++iterations < 100, 'Render should settle'); dirty = false;
-      // Preserve parent hook state when a keyed child remounts. Only the
-      // innermost roster component owns focus and app-state subscriptions.
-      let depth = 0;
-      tree = exports.default();
-      while (typeof tree.type === 'function') {
-        if (owners[depth]?.type !== tree.type || owners[depth].key !== tree.props.key) {
-          reset();
-          owners.length = depth;
-          owners.push({ type: tree.type, key: tree.props.key, slots: [] });
-        }
-        slots = owners[depth++].slots;
-        cursor = 0;
-        tree = tree.type(tree.props);
-      }
+      const outer = exports.default();
+      if (currentKey !== outer.props.key) { reset(); currentKey = outer.props.key; }
+      cursor = 0; tree = outer.type(outer.props);
       while (effectQueue.length) effectQueue.shift()();
     }
   }
@@ -159,6 +154,7 @@ function harness(initial = {}) {
   function press(label) { const found = button(label); assert.ok(!found.props.disabled); found.props.onPress(); render(); }
   return { clock, settle, render, press, button, blur, focus, appState, state, calls, opens, sends, navigation, courseQueue, classmateQueue, avatarQueue,
     content: () => textOf(tree), allNodes: () => nodes(tree),
+    reopenCourse() { reset(); focused = true; dirty = true; render(); },
     switchVerification: status => { state.verificationStatus = status; dirty = true; render(); },
     switchAccount: id => { userId = id; dirty = true; render(); },
     switchCourse: id => { routeId = id; dirty = true; render(); },
@@ -301,13 +297,20 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(input(), undefined);
     return draft;
   }
-  {
+  for (const transition of ['verification recovery', 'course re-entry']) {
     const { app, input } = await dispatchedIntroduction();
-    app.switchVerification('error'); await app.settle();
+    if (transition === 'verification recovery') {
+      app.switchVerification('error'); await app.settle();
+      assert.equal(input(), undefined);
+      assert.doesNotMatch(app.content(), /Hello|Student b|View Profile/);
+      app.switchVerification('verified'); await app.settle();
+    } else {
+      app.appState('background'); await app.settle();
+      app.appState('active'); await app.settle();
+      app.reopenCourse(); await app.settle();
+    }
     assert.equal(input(), undefined);
     assert.doesNotMatch(app.content(), /Hello|Student b|View Profile/);
-    app.switchVerification('verified'); await app.settle();
-    assert.equal(input(), undefined);
     app.press('Message'); await app.settle();
     assert.equal(input().props.value, 'Hello');
     assert.equal(input().props.editable, false);
@@ -319,7 +322,16 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     app.sends[1].resolve({}); await app.settle();
     assert.equal(app.navigation.length, 1);
     assert.equal(app.navigation[0].params.id, CHAT);
-    pass('A verification error resets the roster but preserves the dispatched retry after recovery');
+    pass('A dispatched retry keeps its ID and ignores stale navigation across ' + transition);
+  }
+  {
+    const { app, type, input } = await introduction();
+    type('Never sent');
+    app.reopenCourse(); await app.settle();
+    app.press('Message'); await app.settle();
+    assert.equal(input().props.value, '');
+    assert.equal(input().props.editable, true);
+    pass('Reopening a course discards text that was never sent');
   }
   for (const cancelAndReopen of [false, true]) {
     const { app, input } = await backgroundSend();

@@ -29,6 +29,7 @@ import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { useProfile } from "@/context/ProfileContext";
 import { findSentClassmateConversation, sendMessage, startDirectConversation } from "@/lib/messages";
 import { getProfileAvatarSignedUrl } from "@/lib/avatars";
+import { privateDrafts } from "@/lib/privateDrafts";
 import { getCourseClassmates, type ClassmateCard } from "@/lib/courses";
 import { getCourseList, watchCourseDay } from "@/lib/courseList";
 import type {
@@ -98,7 +99,9 @@ function getConnectionNote(
 }
 
 export default function ClassmateMatchesScreen() {
-  const { user } = useAuth();
+  const { user, draftSessionId } = useAuth();
+  const { profile } = useProfile();
+  const { isVerified, status } = useSfuVerification();
   const params = useLocalSearchParams<{
     courseId?: string | string[];
   }>();
@@ -109,28 +112,19 @@ export default function ClassmateMatchesScreen() {
     ? params.courseId[0] ?? ""
     : params.courseId ?? "";
 
-  return <CourseRoster key={`${user?.id}:${routeCourseId}`} viewerId={user?.id} routeCourseId={routeCourseId} />;
-}
-
-type RosterScope = { viewerId?: string; routeCourseId: string };
-type PendingIntroduction = { viewerId: string; body: string; clientMessageId: string };
-
-function CourseRoster({ viewerId, routeCourseId }: RosterScope) {
-  const { profile } = useProfile();
-  const { isVerified, status } = useSfuVerification();
+  const viewerId = user?.id;
   const showProfiles = isVerified && !!viewerId && profile?.id === viewerId && profile.isDiscoverable === true;
-  // A verification refresh must reset the roster and drafts, but a dispatched
-  // send can still commit. Retain its ID only for this account and course.
-  const pendingIntroductions = useRef(new Map<string, PendingIntroduction>());
-  return <ClassmateMatchesContent key={`${showProfiles}:${status}`} viewerId={viewerId} routeCourseId={routeCourseId}
-    showProfiles={showProfiles} verificationStatus={status} pendingIntroductions={pendingIntroductions} />;
+  return <ClassmateMatchesContent key={`${viewerId}:${draftSessionId}:${routeCourseId}:${showProfiles}:${status}`}
+    viewerId={viewerId} routeCourseId={routeCourseId} showProfiles={showProfiles} verificationStatus={status} />;
 }
 
-function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verificationStatus, pendingIntroductions }: RosterScope & {
+function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verificationStatus }: {
+  viewerId?: string;
+  routeCourseId: string;
   showProfiles: boolean;
   verificationStatus: ReturnType<typeof useSfuVerification>["status"];
-  pendingIntroductions: React.RefObject<Map<string, PendingIntroduction>>;
 }) {
+  const pendingIntroductions = viewerId ? privateDrafts.introductionsFor(viewerId, routeCourseId) : null;
   const router = useRouter();
   const { profile } = useProfile();
   const canMessage = verificationStatus === "verified" && !!viewerId && profile?.id === viewerId && !!profile?.onboardingCompletedAt;
@@ -300,13 +294,14 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
         : await findSentClassmateConversation(viewerId, profileId);
       if (!focused.current || !foreground.current || focusEpoch.current !== epoch) return;
       if (!conversationId) {
-        const pending = pendingIntroductions.current.get(profileId);
-        setIntroduction(pending?.viewerId === viewerId
+        if (!pendingIntroductions) throw new Error("Your draft session has ended.");
+        const pending = pendingIntroductions.get(profileId);
+        setIntroduction(pending
           ? { profileId, epoch, body: pending.body, clientMessageId: pending.clientMessageId, error: UNCONFIRMED_INTRODUCTION }
           : { profileId, body: "", epoch });
         return;
       }
-      pendingIntroductions.current.delete(profileId);
+      pendingIntroductions?.delete(profileId);
       router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
     } catch {
       if (focused.current && foreground.current && focusEpoch.current === epoch) {
@@ -328,7 +323,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
   const tooLong = Array.from(body).length > 4000;
   const validBody = !tooLong && /[^\s\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f]/.test(body);
   const sendIntroduction = async () => {
-    if (!canMessage || !viewerId || !course || !introduction || !validBody || opening.current) return;
+    if (!canMessage || !viewerId || !course || !introduction || !validBody || !pendingIntroductions || opening.current) return;
     const { profileId, epoch } = introduction;
     const current = () => focused.current && foreground.current && focusEpoch.current === epoch;
     if (!current()) return;
@@ -349,10 +344,10 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
       const conversationId = await startDirectConversation(viewerId, profileId);
       if (!current()) return;
       clientMessageId ??= globalThis.crypto.randomUUID();
-      pendingIntroductions.current.set(profileId, { viewerId, clientMessageId, body });
+      pendingIntroductions.set(profileId, { clientMessageId, body });
       await sendMessage(viewerId, { conversationId, clientMessageId, body });
       if (!current()) return;
-      pendingIntroductions.current.delete(profileId);
+      pendingIntroductions.delete(profileId);
       setIntroduction(null);
       router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
     } catch {

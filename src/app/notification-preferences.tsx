@@ -23,7 +23,10 @@ function Preferences({ userId }: { userId: string }) {
   const router = useRouter();
   const [settings, setSettings] = useState<PushSettings | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [settingsError, setSettingsError] = useState('');
+  const [disconnectFailed, setDisconnectFailed] = useState(false);
+  const error = [settingsError, disconnectFailed && 'Could not confirm disconnection. Try disconnecting this device again.']
+    .filter(Boolean).join(' ');
   const [warning, setWarning] = useState('');
   const [connectionError, setConnectionError] = useState('');
   const android = !isDemo && Platform.OS === 'android';
@@ -33,18 +36,20 @@ function Preferences({ userId }: { userId: string }) {
   const run = useCallback(async function perform(action: () => Promise<PushSettings>) {
     if (locked.current) return;
     locked.current = true;
-    setBusy(true); setError(''); setWarning('');
+    setBusy(true); setSettingsError(''); setWarning('');
     try {
       const result = await action();
       if (!active.current || recheck.current) return;
       setSettings(result);
+      // A successful refresh can still report a phone the user tried to disconnect.
+      if (!result.registered) setDisconnectFailed(false);
       if (!result.push_enabled) setConnectionError('');
       if (android && result.registered && result.push_enabled) {
         const message = await androidAlertWarning(result).catch(() => 'Could not check Android notification permissions.');
         if (active.current && !recheck.current) setWarning(message);
       }
     } catch (cause) {
-      if (active.current) setError(cause instanceof PushUnavailable
+      if (active.current) setSettingsError(cause instanceof PushUnavailable
         ? 'This build needs Android push setup. You can still check your bell inbox.'
         : 'Could not confirm your push settings. Check your connection and retry.');
     } finally {
@@ -96,9 +101,12 @@ function Preferences({ userId }: { userId: string }) {
   };
   const connect = () => settings && run(async () => {
     if (!settings.registered) return registerDevice(settings);
-    const result = await connectAndroidPush(userId, null, () => active.current);
-    if (active.current) setConnectionError('');
-    return result;
+    const result = await connectAndroidPush(userId, null, () => active.current).catch(() => null);
+    if (active.current) {
+      setConnectionError('');
+      setDisconnectFailed(!result || result.registered);
+    }
+    return result ?? settings;
   });
   const changePreference = (key: PushPreference, enabled: boolean) => run(async () => {
     const saved = await savePushPreference(userId, key, enabled);
