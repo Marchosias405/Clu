@@ -48,8 +48,7 @@ function Preferences({ userId }: { userId: string }) {
     } finally {
       locked.current = false;
       if (active.current && recheck.current) {
-        // A reconnect raced a load or a manual edit. Re-read after the edit,
-        // including a disconnect, instead of applying the reconnect result.
+        // Recheck once after the current read or edit (including a disconnect) finishes.
         recheck.current = false;
         void perform(() => loadPushSettings(userId));
       } else if (active.current) setBusy(false);
@@ -58,12 +57,13 @@ function Preferences({ userId }: { userId: string }) {
   const reload = useCallback(() => run(() => loadPushSettings(userId)), [run, userId]);
   useEffect(() => {
     active.current = true;
-    const unsubscribe = android ? onAndroidPushReconnect(userId, () => {
+    const requestRefresh = () => {
       if (locked.current) recheck.current = true;
       else void reload();
-    }) : null;
+    };
+    const unsubscribe = android ? onAndroidPushReconnect(userId, requestRefresh) : null;
     void reload();
-    const listener = android ? AppState.addEventListener('change', state => { if (state === 'active') void reload(); }) : null;
+    const listener = android ? AppState.addEventListener('change', state => { if (state === 'active') requestRefresh(); }) : null;
     return () => { active.current = false; unsubscribe?.(); listener?.remove(); };
   }, [android, reload, userId]);
   const registerDevice = async () => {

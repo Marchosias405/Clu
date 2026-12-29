@@ -40,6 +40,8 @@ type DisplayClassmate = ClassmateCard & {
   avatarSignedUrl: string | null;
 };
 
+const UNCONFIRMED_INTRODUCTION = "Couldn’t confirm delivery. Retry this message to check.";
+
 const COLORS = {
   primary: "#9B1C31",
   background: "#FFFFFF",
@@ -125,6 +127,9 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
   const focusEpoch = useRef(0);
   const generation = useRef(0);
   const opening = useRef<object | null>(null);
+  // This component is keyed by account and course. Keep dispatched attempts
+  // across roster refreshes without restoring their text until the same card is tapped.
+  const pendingIntroductions = useRef(new Map<string, { viewerId: string; body: string; clientMessageId: string }>());
   const [openingProfileId, setOpeningProfileId] = useState<string | null>(null);
   const [introduction, setIntroduction] = useState<{
     profileId: string; body: string; epoch: number; clientMessageId?: string; error?: string;
@@ -286,9 +291,13 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
         : await findSentClassmateConversation(viewerId, profileId);
       if (!focused.current || !foreground.current || focusEpoch.current !== epoch) return;
       if (!conversationId) {
-        setIntroduction({ profileId, body: "", epoch });
+        const pending = pendingIntroductions.current.get(profileId);
+        setIntroduction(pending?.viewerId === viewerId
+          ? { profileId, epoch, body: pending.body, clientMessageId: pending.clientMessageId, error: UNCONFIRMED_INTRODUCTION }
+          : { profileId, body: "", epoch });
         return;
       }
+      pendingIntroductions.current.delete(profileId);
       router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
     } catch {
       if (focused.current && foreground.current && focusEpoch.current === epoch) {
@@ -300,7 +309,8 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
   };
 
   const closeIntroduction = () => {
-    if (opening.current) return;
+    if (opening.current || !introduction || introduction.epoch !== focusEpoch.current) return;
+    pendingIntroductions.current.delete(introduction.profileId);
     ++focusEpoch.current;
     setIntroduction(null);
   };
@@ -330,15 +340,17 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
       const conversationId = await startDirectConversation(viewerId, profileId);
       if (!current()) return;
       clientMessageId ??= globalThis.crypto.randomUUID();
+      pendingIntroductions.current.set(profileId, { viewerId, clientMessageId, body });
       await sendMessage(viewerId, { conversationId, clientMessageId, body });
       if (!current()) return;
+      pendingIntroductions.current.delete(profileId);
       setIntroduction(null);
       router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
     } catch {
       // A dropped response may already have committed. Retry only the same
       // text and client ID so that confirmation never creates a second send.
       if (current()) setIntroduction({ ...introduction, clientMessageId, error: clientMessageId
-        ? "Couldn’t confirm delivery. Retry this message to check."
+        ? UNCONFIRMED_INTRODUCTION
         : "Couldn’t start the chat. Check your connection and try again." });
     } finally {
       if (opening.current === operation) { opening.current = null; setOpeningProfileId(null); }

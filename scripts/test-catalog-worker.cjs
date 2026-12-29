@@ -209,6 +209,28 @@ test("a group with 101 sections is quarantined whole while a 100-section offerin
   assert.equal(staged.rows[0].units, 4);
 });
 
+test("preliminary summer sections report missing details without staging or logging source data", async (t) => {
+  for (const fields of [{ degreeLevel: "", units: null }, { units: null }, {}]) {
+    const { run, calls } = await fixture(t, {
+      source(index) {
+        if (index === 3) return Response.json({ info: { ...inventory[3].info, ...fields }, courseSchedule: [] });
+      },
+    });
+    await assert.rejects(run(), {
+      message: "SFU listed sections without the required degree, units or location details. No courses staged.",
+    });
+    assert.deepEqual(calls, [{ action: "claim", payload: {} }, { action: "fail", payload: lease }]);
+  }
+});
+
+test("unavailable section details are not mistaken for a preliminary semester", async (t) => {
+  const { run, calls } = await fixture(t, {
+    source(index) { if (index === 3) return new Response(null, { status: 404 }); },
+  });
+  await assert.rejects(run(), { message: "Catalog check failed." });
+  assert.deepEqual(calls.map(({ action }) => action), ["claim", "fail"]);
+});
+
 test("a job deadline reached during staging is unconfirmed even if a late success arrives", async (t) => {
   const deadline = new AbortController();
   const timeout = AbortSignal.timeout;

@@ -184,7 +184,7 @@ function Weekly({ label, value, disabled, change, detail }: {
   return <View style={local.between}>
     <View style={local.flex}>
       <Text style={local.label}>Weekly refresh</Text>
-      <Text style={styles.small}>{detail || 'Fetch automatically for admin review.'}</Text>
+      <Text style={styles.small}>{detail || 'Queue a fetch each week for review. Publishing still needs approval.'}</Text>
     </View>
     <Switch accessibilityLabel={label} disabled={disabled} value={value} onValueChange={change}
       trackColor={{ true: '#9B1C31', false: '#D7CFCE' }} thumbColor="#FFFFFF"
@@ -209,16 +209,18 @@ function SemesterCard({ term, busy, run, open }: Actions & { term: CatalogTerm; 
       onPress={() => open('edit-' + term.editable_id)} />}
     {!past && <Weekly label={'Weekly refresh for ' + term.display_name} value={term.refresh_enabled} disabled={busy || discard}
       change={enabled => run({ type: 'set_refresh', term, enabled })}
-      detail={term.refresh_enabled && term.next_refresh_at ? 'Next fetch · ' + timestamp(term.next_refresh_at) : undefined} />}
+      detail={term.refresh_enabled && term.next_refresh_at ? 'Next fetch due ' + timestamp(term.next_refresh_at) : undefined} />}
     {job && <View style={local.summary}>
       <View style={local.line}>
-        {pending && <ActivityIndicator color="#9B1C31" />}
+        {job.status === 'running' && <ActivityIndicator color="#9B1C31" />}
         <Text accessibilityLiveRegion="polite" style={job.status === 'failed' ? styles.error : local.label}>{jobLabels[job.status]}</Text>
       </View>
       <Text style={styles.small}>{job.origin === 'manual' ? 'Manual' : 'Weekly'} · {timestamp(job.finished_at ?? job.created_at)}</Text>
-      {!past && pending && <Text style={styles.small}>{job.status === 'queued' ? 'Waiting for the catalog worker. ' : ''}Status updates automatically.</Text>}
+      {!past && pending && <Text style={styles.small}>{job.status === 'queued'
+        ? 'Waiting for the next worker run. Refresh status only checks progress. You can leave this screen.'
+        : 'Reading course details from ' + source + '. You can leave this screen and return to review the results.'}</Text>}
       {!past && job.status === 'failed' && <Text style={styles.small}>{term.status === 'upcoming' && !term.offering_count
-        ? 'No courses were added. Check the worker and retry when ' + source + ' lists degree levels, units and campuses or online delivery.'
+        ? 'No courses were added. ' + source + ' may list courses before it posts degree levels, units and locations. Check the worker log before retrying.'
         : 'The catalog is unchanged. Check the worker and retry the fetch.'}</Text>}
       {(ready || job.status === 'approved') && <Text style={styles.small}>{job.counts.added} added · {job.counts.changed} changed · {job.counts.missing} missing · {job.counts.unchanged} unchanged</Text>}
       {hasGaps(job) && <Text style={styles.error}>{job.source_errors} source errors · {job.quarantined} quarantined</Text>}

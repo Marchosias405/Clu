@@ -51,7 +51,7 @@ function ReportQueue({ userId, invalidate, canReviewAppeals }: { userId: string;
     <ModerationRegion area="context">
       <Text style={styles.heading}>Reports to review</Text>
       {canReviewAppeals && <ModerationButton title="Review appeals" onPress={() => router.push('/moderation/appeals' as Href)} />}
-      <Text style={styles.body}>Another staff member must handle reports you filed or reports about you or your content. Those reports stay out of this list.</Text>
+      <Text style={styles.body}>Reports you filed or that target you are hidden. If you’re involved in another report, leave it to another staff member.</Text>
     </ModerationRegion>
     <ModerationRegion area="records">
       <ModerationRegion area="toolbar">

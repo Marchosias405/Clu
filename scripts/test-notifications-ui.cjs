@@ -203,10 +203,10 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     assert.equal(h.calls.length,count);
   });
 
-  await test('a reconnect racing preferences reloads after a pending read or disconnect, and stops on logout', async () => {
+  async function preferencesRace(event) {
     const initial = deferred(), disconnect = deferred(), late = deferred();
     const effects = [], values = [], refs = [];
-    let reconnect, reads = 0, stateIndex = 0, refIndex = 0;
+    let reconnect, onState, reads = 0, stateIndex = 0, refIndex = 0;
     const connected = {push_enabled:true, registered:true};
     const disconnected = {push_enabled:true, registered:false};
     const screen = production('src/app/notification-preferences.tsx', {
@@ -215,7 +215,9 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
         useState(value) { const i = stateIndex++; return [values[i] ?? value, next => {values[i] = next;}]; } },
       'expo-router': {useRouter: () => ({})},
       'react-native': {Platform:{OS:'android',select:() => undefined}, StyleSheet:{create:value=>value},
-        AppState:{addEventListener:()=>({remove(){}})}},
+        AppState:{addEventListener:(name, handler) => {
+          assert.equal(name, 'change'); onState = handler; return { remove() { onState = null; } };
+        }}},
       '../components/ScreenHeader': {}, '../components/NotificationLayout': {}, '../constants/actionStyles': {},
       '../context/AuthContext': {useAuth: () => ({user:{id:A}})},
       '../lib/androidPush': { androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
@@ -230,24 +232,36 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     function render() { stateIndex = refIndex = 0; return screen.type(screen.props); }
     render();
     const unmount = effects[0]();
-    reconnect();
+    const refresh = event === 'reconnect' ? reconnect : () => onState('active');
+    refresh();
+    refresh();
+    assert.equal(reads, 1, 'refreshes wait for the initial read');
     initial.resolve(disconnected);
     await flush();
+    assert.equal(reads, 2, 'overlapping refreshes should cause one follow-up read');
     assert.match(textOf(render()), /Connected for push notifications/);
     const button = nodes(render()).find(n => n.props.onPress && textOf(n) === 'Disconnect this device');
     button.props.onPress();
-    reconnect();
+    refresh();
+    assert.equal(reads, 2, 'refresh must wait for the disconnect');
     disconnect.resolve(disconnected);
     await flush();
+    assert.equal(reads, 3, 'refresh should recheck after the disconnect');
     assert.match(textOf(render()), /Connect this device/);
-    reconnect();
+    refresh();
+    refresh();
     unmount();
     assert.equal(reconnect,null);
+    assert.equal(onState,null);
     late.resolve(connected);
     await flush();
     assert.match(textOf(render()), /Connect this device/);
     assert.equal(reads,4);
-  });
+  }
+  for (const event of ['reconnect', 'foreground']) {
+    await test(`${event} during a preferences read or disconnect queues a refresh, and stops on logout`,
+      () => preferencesRace(event));
+  }
 
   await test('Android reconnects only a previously connected account on this phone and backend', async () => {
     const storage = new Map(), calls = [];

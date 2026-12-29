@@ -267,6 +267,59 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(app.navigation.length, 1); assert.equal(app.navigation[0].params.id, CHAT);
     pass('A hidden viewer enters a reused DM only after a confirmed text, even across retry or double tap');
   }
+  async function backgroundSend() {
+    const draft = await introduction();
+    const { app, type, input } = draft;
+    type('  This is for B  '); app.press('Send'); await app.settle();
+    app.opens[0].resolve(CHAT); await app.settle();
+    assert.equal(app.sends.length, 1);
+    app.appState('background'); await app.settle();
+    assert.equal(input(), undefined);
+    return draft;
+  }
+  {
+    const { app, input } = await backgroundSend();
+    app.appState('active'); await app.settle();
+    assert.equal(input(), undefined);
+    app.press('Message'); await app.settle();
+    assert.equal(input().props.value, 'This is for B');
+    assert.equal(input().props.editable, false);
+    app.press('Retry'); await app.settle();
+    app.opens[1].resolve(CHAT); await app.settle();
+    assert.deepEqual(app.sends[1].args, app.sends[0].args);
+    app.sends[0].resolve({}); await app.settle();
+    assert.equal(app.navigation.length, 0);
+    assert.equal(app.button('Sending…').props.disabled, true);
+    app.sends[1].resolve({}); await app.settle();
+    assert.equal(app.navigation.length, 1);
+    assert.equal(app.navigation[0].params.id, CHAT);
+    pass('A foreground retry uses the same outbound ID and text even if the original send finishes late');
+  }
+  {
+    const { app, input } = await backgroundSend();
+    app.sends[0].reject(Error('lost acknowledgement')); await app.settle();
+    app.state.sentChat = CHAT;
+    app.appState('active'); await app.settle();
+    assert.equal(app.navigation.length, 0);
+    app.press('Message'); await app.settle();
+    assert.equal(app.navigation[0].params.id, CHAT);
+    assert.equal(app.sends.length, 1);
+    assert.equal(input(), undefined);
+    pass('An already committed introduction reopens the chat without a repeat send after resume');
+  }
+  for (const change of ['peer', 'account', 'course']) {
+    const { app, input } = await backgroundSend();
+    if (change === 'peer') app.state.rows = [classmate(C)];
+    if (change === 'account') app.switchAccount(C);
+    if (change === 'course') app.switchCourse(COURSE2);
+    app.appState('active'); await app.settle();
+    app.press('Message'); await app.settle();
+    app.sends[0].reject(Error('old send')); await app.settle();
+    assert.equal(input().props.value, '');
+    assert.equal(input().props.editable, true);
+    assert.equal(app.navigation.length, 0);
+    pass('No unconfirmed message crosses a change of ' + change);
+  }
   for (const transition of ['blur', 'background', 'account', 'course']) {
     const { app, type } = await introduction();
     type('Hello'); app.press('Send'); await app.settle();

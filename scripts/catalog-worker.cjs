@@ -20,6 +20,10 @@ const MAX_SECTIONS = 100;
 
 class RpcRejected extends Error {}
 
+class MissingSectionDetails extends Error {
+  constructor() { super("SFU listed sections without the required degree, units or location details. No courses staged."); }
+}
+
 class StageUnconfirmed extends Error {
   constructor() { super("Catalog staging could not be confirmed."); }
 }
@@ -28,6 +32,15 @@ async function collectSfu({ term, output, signal, fetchImpl }) {
   const snapshot = await collect({
     term, output, signal, fetchImpl, refresh: true, quiet: true, maxRequests: 10_000, failOnRequestLimit: true,
   });
+  // Only diagnose missing details when every enrollment section was read and
+  // every one was set aside for missing metadata. Never stage an empty diff.
+  const { enrollment_sections_discovered: sections, section_details_read: read, quarantine_by_reason: gaps } = snapshot.coverage;
+  const incomplete = (gaps.unknown_degree_level ?? 0) + (gaps.unknown_or_variable_units ?? 0)
+    + (gaps.missing_campus_or_delivery ?? 0);
+  if (!snapshot.rows.length && sections > 0 && read === sections && incomplete === sections) {
+    signal.throwIfAborted();
+    throw new MissingSectionDetails();
+  }
   // SFU sometimes lists unpublished sections. Stage the verified subset
   // and gap counts for human review. Absence is never evidence of removal.
   const { rows, complete, sourceErrors, quarantined } = validateSnapshot(snapshot, { term, allowSourceGaps: true });
@@ -122,6 +135,7 @@ async function poll(rpc, options) {
     if (stageSignal && !(error instanceof RpcRejected)) throw new StageUnconfirmed();
     // A disconnected worker may also fail to report. The lease then expires.
     await rpc("fail", lease);
+    if (error instanceof MissingSectionDetails) throw error;
     throw new Error("Catalog job failed.");
   }
 }
@@ -141,8 +155,10 @@ async function runWorker(args, {
       if (!loop) return;
     } catch (error) {
       // Never print a response body, API error, key, lease or source data.
-      const notice = error instanceof StageUnconfirmed ? error.message : "Catalog check failed.";
-      if (!loop) throw new Error(notice);
+      const safe = error instanceof StageUnconfirmed || error instanceof MissingSectionDetails
+        ? error : new Error("Catalog check failed.");
+      if (!loop) throw safe;
+      const notice = safe.message;
       console.error(signal.aborted ? notice : notice + " Resuming polling after the delay.");
       if (signal.aborted) return;
     }
@@ -160,6 +176,7 @@ if (require.main === module) {
   process.once("SIGTERM", () => shutdown.abort());
   runWorker(process.argv.slice(2), { signal: shutdown.signal }).catch((error) => {
     console.error(error.message);
-    process.exitCode = 1;
+    // A one-shot scheduler can distinguish incomplete SFU data from a worker failure.
+    process.exitCode = error instanceof MissingSectionDetails ? 2 : 1;
   });
 }

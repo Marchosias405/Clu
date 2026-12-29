@@ -182,6 +182,9 @@ async function main() {
   fetch(); fetch(); await h.settle();
   assert.equal(h.calls.filter(c => c.p_action === 'fetch').length, 1);
   assert.match(h.content(), /Queued/); assert.equal(h.button('Fetch from SFU'), undefined);
+  assert.match(h.content(), /Waiting for the next worker run/);
+  assert.match(h.content(), /Refresh status only checks progress/);
+  assert.equal(h.find('ActivityIndicator'), undefined);
   h.state.reply = failed('CC_MOD_NETWORK');
   for (let i = 0; i < 2; i++) {
     h.poll(); await h.settle();
@@ -194,6 +197,8 @@ async function main() {
   h.poll(); await h.settle();
   assert.doesNotMatch(h.content(), /retrying automatically/);
   assert.match(h.content(), /Fetching courses/); assert.match(h.content(), /Last worker check/);
+  assert.doesNotMatch(h.content(), /Waiting for the next worker run/);
+  assert.match(h.content(), /Reading course details from SFU/);
   h.state.reply = withJob({ status: 'failed' });
   h.poll(); await h.settle(); assert.equal(h.timers.size, 0);
   h.state.reply = pending('queued');
@@ -210,6 +215,17 @@ async function main() {
   assert.match(h.content(), /Discarded/); assert.equal(h.timers.size, 0);
   h.close();
   console.log('PASS weekly and manual fetches, worker polling, retry, discard and stale poll suppression');
+
+  h = harness(); await h.settle();
+  h.state.reply = page({ year: 2027, season: 'summer', display_name: 'Summer 2027', code: '2027-summer',
+    starts_on: '2027-05-10', ends_on: '2027-08-22', offering_count: 0, job: { ...job, status: 'failed' } });
+  h.press('Refresh status'); await h.settle();
+  assert.match(h.content(), /No courses were added\. SFU may list courses before/);
+  assert.ok(h.button('Retry fetch'));
+  assert.equal(h.button('Review changes'), undefined);
+  assert.equal(h.timers.size, 0);
+  h.close();
+  console.log('PASS empty Summer catalog has retry guidance and no publish action');
 
   for (const closeGate of [false, true]) {
     h = harness(); await h.settle();
@@ -362,6 +378,6 @@ async function main() {
   h = harness(); await h.settle(); h.state.reply = failed('CC_MOD_SESSION');
   h.press('Refresh status'); await h.settle(); assert.equal(h.state.invalidations, 1); h.close();
   console.log('PASS preview retry, out-of-order pages and lost access clear protected content');
-  console.log('Catalog administration screen: 10 groups passed.');
+  console.log('Catalog administration screen: 11 groups passed.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
