@@ -34,7 +34,7 @@ function loadDraftStore(storage) {
   const exports = {};
   vm.runInNewContext(draftSource, {
     exports, require: name => {
-      if (name === '@react-native-async-storage/async-storage') return storage;
+      if (name === '../demo/storage') return { sessionDataStore: () => storage };
       if (name === './campusTime') return campusTime;
       if (name === './env') return { env: { supabaseUrl: 'http://127.0.0.1:54321' } };
       assert.fail(`Unexpected draft dependency ${name}`);

@@ -1,4 +1,5 @@
 import { AuthBrand, AuthPanel } from "@/components/AuthPanel";
+import { DemoButton } from "@/demo/StudentDemo";
 import LegalLinks from "@/components/LegalLinks";
 import SocialSignInButtons from "@/components/SocialSignInButtons";
 import { MotionPressable as Pressable } from '@/components/motion';
@@ -456,6 +457,7 @@ export default function SignUpScreen() {
               <Text style={styles.secondaryButtonText}>Forgot Password?</Text>
             </Pressable>
           </View>
+          <DemoButton disabled={isSubmitting} />
         </AuthPanel>
       </ScrollView>
     </KeyboardAvoidingView>

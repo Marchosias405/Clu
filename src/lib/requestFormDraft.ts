@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { sessionDataStore } from '../demo/storage';
 import type { CampusRequest } from '../types';
 import { campusEndOfDay, campusPickerDay } from './campusTime';
 import { env } from './env';
@@ -43,8 +43,9 @@ export function requestDraftKey(userId: string, editId?: string) {
 
 // A read after recreation or a discard after typing must see all preceding writes.
 const pending = new Map<string, Promise<unknown>>();
-function inOrder<T>(key: string, operation: () => Promise<T>): Promise<T> {
-  const next = (pending.get(key) ?? Promise.resolve()).catch(() => undefined).then(operation);
+function inOrder<T>(key: string, operation: (storage: ReturnType<typeof sessionDataStore>) => Promise<T>): Promise<T> {
+  const storage = sessionDataStore();
+  const next = (pending.get(key) ?? Promise.resolve()).catch(() => undefined).then(() => operation(storage));
   pending.set(key, next);
   const finish = () => { if (pending.get(key) === next) pending.delete(key); };
   void next.then(finish, finish);
@@ -52,20 +53,20 @@ function inOrder<T>(key: string, operation: () => Promise<T>): Promise<T> {
 }
 
 export function clearRequestDraft(key: string, submitted?: { baseline: string; values: RequestFormValues }) {
-  return inOrder(key, async () => {
+  return inOrder(key, async storage => {
     // A server response can arrive after the student has left and started another draft.
-    if (submitted && await AsyncStorage.getItem(key) !== JSON.stringify(submitted)) return;
-    await AsyncStorage.removeItem(key);
+    if (submitted && await storage.getItem(key) !== JSON.stringify(submitted)) return;
+    await storage.removeItem(key);
   });
 }
 
 export function saveRequestDraft(key: string, baseline: string, values: RequestFormValues) {
-  return inOrder(key, () => AsyncStorage.setItem(key, JSON.stringify({ baseline, values })));
+  return inOrder(key, storage => storage.setItem(key, JSON.stringify({ baseline, values })));
 }
 
 export function readRequestDraft(key: string, baseline: string): Promise<RequestFormValues | null> {
-  return inOrder(key, async () => {
-    const raw = await AsyncStorage.getItem(key);
+  return inOrder(key, async storage => {
+    const raw = await storage.getItem(key);
     if (!raw) return null;
     let stored;
     try { stored = JSON.parse(raw); } catch { /* Discard unreadable local data below. */ }
@@ -87,11 +88,11 @@ export function readRequestDraft(key: string, baseline: string): Promise<Request
         (!v.deadlineAt || Number.isFinite(Date.parse(v.deadlineAt)))) {
       if (legacy) {
         // Persist once in the same queue. A failed rewrite must not hide a readable draft.
-        await AsyncStorage.setItem(key, JSON.stringify({ baseline, values: v })).catch(() => undefined);
+        await storage.setItem(key, JSON.stringify({ baseline, values: v })).catch(() => undefined);
       }
       return v;
     }
-    await AsyncStorage.removeItem(key);
+    await storage.removeItem(key);
     return null;
   });
 }

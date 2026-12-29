@@ -18,7 +18,7 @@ import { useProfile } from '../../context/ProfileContext';
 import { useSfuVerification } from '../../context/SfuVerificationContext';
 import { useUnreadMessages } from '../../context/UnreadMessagesContext';
 import { env } from '../../lib/env';
-import { getConversationProfileTarget, getConversationThreadPresentation, getMessageSenderLabel } from '../../lib/groupMessagingUi';
+import { getConversationProfileTarget, getConversationStudentReportTarget, getConversationThreadPresentation, getMessageSenderLabel } from '../../lib/groupMessagingUi';
 import { loadConversationSummary, loadMessagePage, loadMessageReadReceipts, markConversationRead, messagingError, sendMessage } from '../../lib/messages';
 import { compareSequences, createMessageThread, isConversationId } from '../../lib/messageThread';
 import { GROUP_MESSAGING_ENABLED } from '../../lib/messagingFeatures';
@@ -140,8 +140,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
     && state.summary.other_profile_id.toLowerCase() !== userId.toLowerCase()
     ? state.summary.other_profile_id : null;
   const profileTarget = peerId ? getConversationProfileTarget(state.summary, verification.isVerified) : null;
-  const showSafetyButton = !!peerId && profileTarget?.pathname !== '/students/[id]' && state.summary?.type === 'direct'
-    && (state.summary.is_request_chat || state.summary.blocked_by_me || compareSequences(state.summary.last_message_sequence ?? '0', '0') > 0);
+  const reportTarget = peerId ? getConversationStudentReportTarget(state.summary, userId, conversationId) : null;
   const openPeerProfile = () => {
     if (!focused.current || !foreground.current || !profileTarget || model.getSnapshot().summary !== state.summary) return;
     router.push(profileTarget);
@@ -181,7 +180,8 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
         disabled={!active} style={styles.headerIdentity} onPress={openPeerProfile}>
         {identity}
       </Pressable> : <View style={styles.headerIdentity}>{identity}</View>}
-      {showSafetyButton && <Pressable accessibilityRole="button" accessibilityLabel="Conversation safety options"
+      {reportTarget && <Pressable accessibilityRole="button" accessibilityLabel="Conversation safety options"
+        accessibilityHint="Block or report this student"
         accessibilityState={{ disabled: !active, expanded: showSafety }} disabled={!active} hitSlop={10}
         style={styles.refresh} onPress={() => setShowSafety(value => !value)}>
         <Ionicons name="shield-outline" size={23} color="white" />
@@ -196,8 +196,11 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
       </Pressable>
     </ScreenHeader>
     <KeyboardAvoidingView nativeID="clu-chat-body" style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
-      {showSafety && peerId && showSafetyButton &&
-        <BlockStudentControl userId={userId} profileId={peerId} onChanged={model.invalidate} />}
+      {showSafety && peerId && reportTarget &&
+        <BlockStudentControl userId={userId} profileId={peerId} onChanged={model.invalidate} onReport={() => {
+          if (!focused.current || !foreground.current || model.getSnapshot().summary !== state.summary) return;
+          router.push(reportTarget);
+        }} />}
       {!!(state.error || state.readError || state.receiptError || state.storageError || state.sendError || state.pending || (state.summary && closed)) &&
         <ScrollView style={styles.feedback} keyboardShouldPersistTaps="handled" nestedScrollEnabled
           accessibilityLabel="Message status and recovery">

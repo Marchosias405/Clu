@@ -199,6 +199,10 @@ For **C2–C4** use an [isolated disposable catalog and worker](docs/admin-cours
 
 The v18 report identified **P1, P6** (install and deletion receipt), **M6, P5, P5b, INV** (signup, social links and invite), **C7, C5–6, C9, POST** (catalog, retry and request), **P2, B4** (invited student and request contact), **PAY, R1** (10-point transfer and password reset) and **P7, P8, P10, P11** (social deletion). **33** passed again on v20. **19** passed on v27. Keep those results tied to their tested builds.
 
+## Try a fictional student account
+
+In a build that includes the [student demo](docs/student-demo.md), scroll down on either sign-in or account creation and tap **Explore demo**. Try classmates, course reviews, requests, points, messages and reports with sample data. **Exit demo** resets the session. No SFU email or password is needed.
+
 ## Local web test
 
 **C10 · Local fixture only.** Follow the [local Expo and Supabase setup for C10](docs/backend-setup.md#local-web-fixture-for-c10). Use the legacy review for `ZZQB 501`, a code that never appeared in the catalog or its history. The Preview APK connects to a different backend. See the [Preview release check](docs/preview-deployment.md#catalog-and-review-rollout) for that environment.

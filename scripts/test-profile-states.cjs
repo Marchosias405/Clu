@@ -493,6 +493,7 @@ function ownTab(profile, auth, signAvatar = async () => null, verification = 'un
     '@/components/ProfileRegion': 'ProfileRegion',
     '../../components/PointsBalance': 'Points', '../../components/RatingSummary': 'Rating',
     '../../components/ModerationEntry': 'ModerationEntry',
+    '@/demo/StudentDemo': { useStudentDemo: () => undefined, DemoButton: 'DemoButton' },
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
   }, module => module.default());
   return { render, navigation };
@@ -624,6 +625,7 @@ function rootProfile(profile, auth) {
   const Stack = { Screen: 'Screen', Protected: 'Protected' };
   return mount(layout, {
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
+    '@/demo/StudentDemo': { useStudentDemo: () => undefined, DemoButton: 'DemoButton' },
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
     '@/context/ConfirmationProvider': { ConfirmationProvider: 'ConfirmationProvider' },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' },
@@ -643,7 +645,7 @@ function rootProfile(profile, auth) {
   }, module => {
     const boundary = nodes(module.default()).find(n => typeof n.type === 'function');
     assert.ok(boundary);
-    return boundary.type();
+    return boundary.type(boundary.props);
   });
 }
 test('the profile loading, offline and missing screens hide private routes and offer the correct retry', () => {

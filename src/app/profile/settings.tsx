@@ -67,6 +67,7 @@ export default function ProfileSettingsScreen() {
 }
 
 function ProfileForm() {
+  const { isDemo } = useAuth();
   const router = useRouter();
   const { profile, saveProfile } = useProfile();
   const profileId = profile?.id;
@@ -291,7 +292,7 @@ function ProfileForm() {
               )}
             </View>
 
-            <Pressable
+            {!isDemo && <Pressable
               accessibilityRole="button"
               style={styles.avatarButton}
               accessibilityLabel="Choose profile photo"
@@ -311,7 +312,7 @@ function ProfileForm() {
                   ? "Change profile photo"
                   : "Choose profile photo"}
               </Text>
-            </Pressable>
+            </Pressable>}
 
             <Text style={styles.avatarHelperText}>
               JPEG, PNG, or WebP. Maximum 5 MB.

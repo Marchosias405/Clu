@@ -30,6 +30,7 @@ function harness(params = {}, appEnvironment = 'preview') {
     '@/assets/images/splash-icon.png': 1,
     '@/lib/env': { env: { appEnvironment } },
     '@/components/motion': require('./motion-test-mock.cjs'),
+    '@/demo/StudentDemo': { useStudentDemo: () => undefined, DemoButton: 'DemoButton' },
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' },
     react,

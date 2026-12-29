@@ -19,6 +19,7 @@ export default function NotificationPreferences() {
   return user ? <Preferences key={user.id} userId={user.id} /> : null;
 }
 function Preferences({ userId }: { userId: string }) {
+  const { isDemo } = useAuth();
   const router = useRouter();
   const [settings, setSettings] = useState<PushSettings | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,6 +44,7 @@ function Preferences({ userId }: { userId: string }) {
   const reload = useCallback(() => run(() => loadPushSettings(userId)), [run, userId]);
   useEffect(() => { active.current = true; void reload(); return () => { active.current = false; }; }, [reload]);
   const registerDevice = async () => {
+    if (isDemo) return loadPushSettings(userId);
     const token = await androidPushToken(true);
     if (!active.current) throw new Error('Screen closed');
     if (!token) { setDenied(true); return loadPushSettings(userId); }
@@ -51,7 +53,7 @@ function Preferences({ userId }: { userId: string }) {
   const connect = () => run(() => settings?.registered ? savePushDevice(userId, null) : registerDevice());
   const changePreference = (key: PushPreference, enabled: boolean) => run(async () => {
     const saved = await savePushPreference(userId, key, enabled);
-    if (active.current && Platform.OS === 'android' && key === 'push_enabled' && enabled && !saved.registered) {
+    if (!isDemo && active.current && Platform.OS === 'android' && key === 'push_enabled' && enabled && !saved.registered) {
       setSettings(saved);
       return registerDevice();
     }
@@ -67,7 +69,7 @@ function Preferences({ userId }: { userId: string }) {
       <PreferencesSection area="intro">
         <Text accessibilityRole="header" style={styles.heading}>Alerts outside the app</Text>
         <Text style={styles.body}>Choose push alerts for your account. Updates stay in your bell inbox.</Text>
-        {Platform.OS === 'web' && <Text nativeID="clu-push-device-note" style={[styles.body, styles.desktopNote]}>
+        {!isDemo && Platform.OS === 'web' && <Text nativeID="clu-push-device-note" style={[styles.body, styles.desktopNote]}>
           To receive push alerts, connect your Android device in the Clu app.
         </Text>}
       </PreferencesSection>
@@ -79,7 +81,8 @@ function Preferences({ userId }: { userId: string }) {
               onValueChange={enabled => void changePreference(key, enabled)}
               trackColor={switchTrack} />
           </View>)}
-          {Platform.OS === 'android' && <View style={styles.device}>
+          {isDemo && <Text style={styles.body}>Preferences reset when you exit. No alerts are sent to this device.</Text>}
+          {!isDemo && Platform.OS === 'android' && <View style={styles.device}>
             <Text style={styles.heading}>This device</Text>
             <Text style={styles.body}>{settings.registered ? 'Connected for push notifications.' :
               'Connect to get alerts outside the app. Android will ask permission if needed.'}</Text>

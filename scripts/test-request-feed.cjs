@@ -57,7 +57,7 @@ function client(responses, userIds = [], storage = localStore(), timers = {}) {
   const offers = load(offersCode, { './supabase': { supabase } });
   return { calls, offerError: offers.offerError, ...load(requestsCode, { './serverClock': { serverNow: Clock.now }, './supabase': { supabase }, './offers': offers, './profiles': {}, './points': {} }),
     ...load(boardCode, { './supabase': { supabase }, './offers': offers, './env': { env: { supabaseUrl: 'https://fixture.invalid' } },
-      '@react-native-async-storage/async-storage': { default: storage } }) };
+      '../demo/storage': { sessionDataStore: () => storage } }) };
 }
 
 const viewer = '00000000-0000-4000-8000-000000000001';

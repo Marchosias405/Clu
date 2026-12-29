@@ -30,6 +30,7 @@ function harness(screen = 'sign-up', params = {}, { privacyEmail, mailAppAvailab
     if (!mailAppAvailable) throw new Error('No mail app');
   } };
   const stubs = {
+    '@/demo/StudentDemo': { DemoButton: () => null },
     '@/components/SocialSignInButtons': { __esModule: true, default: () => null },
     '@/assets/images/splash-icon.png': 1,
     react, 'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' }, 'react-native': native,

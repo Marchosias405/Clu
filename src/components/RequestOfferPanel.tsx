@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConfirmation } from '@/context/ConfirmationProvider';
@@ -39,14 +39,18 @@ function Button({ label, onPress, disabled, secondary, plain }: {
   </Pressable>;
 }
 
-function Sheet({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
+function Sheet({ title, close, children, scrollRef, onResize }: {
+  title: string; close: () => void; children: React.ReactNode;
+  scrollRef?: React.Ref<ScrollView>; onResize?: () => void;
+}) {
   const insets = useSafeAreaInsets();
   return <Modal visible transparent animationType="slide" onRequestClose={close} accessibilityLabel={title}>
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.overlay}>
+    <KeyboardAvoidingView style={s.overlay}
+      behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={StyleSheet.absoluteFill} />
       <View accessibilityViewIsModal style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <View style={s.handle} />
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.actions}>
+        <ScrollView ref={scrollRef} onLayout={onResize} keyboardShouldPersistTaps="handled" contentContainerStyle={s.actions}>
           {children}
           <Button label="Cancel" plain onPress={close} />
         </ScrollView>
@@ -62,7 +66,17 @@ export default function RequestOfferPanel({ request, owner, rows, ready, hasMore
   const [choice, setChoice] = useState<string | null>(null);
   const [replacing, setReplacing] = useState(false);
   const [compose, setCompose] = useState(false);
-  const close = useCallback(() => { setChoice(null); setReplacing(false); setCompose(false); }, []);
+  const composer = useRef<ScrollView>(null);
+  const messageTop = useRef(0);
+  const typing = useRef(false);
+  // Focus often arrives before Android finishes resizing the modal. Keep the
+  // field in view on both events, even when the buttons need to scroll below it.
+  const revealMessage = () => {
+    if (typing.current && Platform.OS !== 'web') {
+      composer.current?.scrollTo({ y: Math.max(0, messageTop.current - 8), animated: false });
+    }
+  };
+  const close = useCallback(() => { typing.current = false; setChoice(null); setReplacing(false); setCompose(false); }, []);
   useFocusEffect(useCallback(() => close, [close]));
   const taking = isTakingOffers(request);
   const round = request.offerRound ?? 1;
@@ -104,11 +118,13 @@ export default function RequestOfferPanel({ request, owner, rows, ready, hasMore
           {running && helping && <View style={!small && s.grow}><Button label="Leave request" secondary disabled={!ready} onPress={leave} /></View>}
         </View>
       </View>}
-      {compose && canSend && <Sheet title="Offer help" close={close}>
+      {compose && canSend && <Sheet title="Offer help" close={close} scrollRef={composer} onResize={revealMessage}>
         <Text style={s.heading}>Offer help for {price} pts?</Text>
         <Text style={s.body}>{disclosure} You get the points when the poster confirms completion.</Text>
         <TextInput accessibilityLabel="Optional offer message" style={s.input} multiline maxLength={1000} value={draft}
-          editable={ready} onChangeText={setDraft} placeholder="Add a message (optional)" placeholderTextColor="#6f6262" textAlignVertical="top" />
+          onLayout={event => { messageTop.current = event.nativeEvent.layout.y; revealMessage(); }}
+          onFocus={() => { typing.current = true; revealMessage(); }} onBlur={() => { typing.current = false; }}
+          onChangeText={setDraft} placeholder="Add a message (optional)" placeholderTextColor="#6f6262" textAlignVertical="top" />
         <Button label="Confirm offer" disabled={!ready} onPress={() => { close(); submit(draft, mine); }} />
       </Sheet>}
     </>;
@@ -246,7 +262,7 @@ const s = StyleSheet.create({
   buttonText: { color: 'white', fontWeight: '700', fontSize: 16, textAlign: 'center' },
   red: { color: '#9B1C31' },
   dim: { opacity: 0.55 },
-  input: { minHeight: 96, padding: 12, borderWidth: 1, borderColor: '#BDB3B3', borderRadius: 12, color: '#2B2525', fontSize: 16 },
+  input: { minHeight: 96, maxHeight: 128, padding: 12, borderWidth: 1, borderColor: '#BDB3B3', borderRadius: 12, color: '#2B2525', fontSize: 16 },
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(43,20,26,0.34)' },
   sheet: { backgroundColor: 'white', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, maxHeight: '90%', width: '100%', maxWidth: 560, alignSelf: 'center' },
   handle: { width: 38, height: 4, borderRadius: 2, alignSelf: 'center', backgroundColor: '#E6DCDC', marginVertical: 12 },

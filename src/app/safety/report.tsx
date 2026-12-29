@@ -11,6 +11,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenHeader from '../../components/ScreenHeader';
 import { actionButton, actionButtonText } from '../../constants/actionStyles';
 import { useAuth } from '../../context/AuthContext';
+import { getConversationStudentReportTarget } from '../../lib/groupMessagingUi';
+import { loadConversationSummary } from '../../lib/messages';
 import { getProfileById } from '../../lib/profiles';
 import { loadRequest } from '../../lib/requests';
 import { createReportDraftModel } from '../../lib/reportDraft';
@@ -40,11 +42,13 @@ function ReportHeader({ title }: { title: string }) {
 }
 
 export default function ReportScreen() {
-  const params = useLocalSearchParams<{ targetType?: string; targetId?: string }>();
+  const params = useLocalSearchParams<{ targetType?: string; targetId?: string; conversationId?: string }>();
   const { user, draftSessionId } = useAuth();
   const targetType = typeof params.targetType === 'string' ? params.targetType : '';
   const targetId = typeof params.targetId === 'string' ? params.targetId.toLowerCase() : '';
+  const conversationId = typeof params.conversationId === 'string' ? params.conversationId.toLowerCase() : '';
   if (!user || !isReportTargetType(targetType) || !UUID.test(targetId)
+    || (params.conversationId !== undefined && (targetType !== 'student' || !UUID.test(conversationId)))
     || (targetType === 'student' && targetId === user.id.toLowerCase())) {
     return <View nativeID="clu-safety-report" style={styles.page}>
       <ReportHeader title="Report a concern" />
@@ -54,15 +58,16 @@ export default function ReportScreen() {
       </ScrollView>
     </View>;
   }
-  return <ReportForm key={`${user.id}:${draftSessionId}:${targetType}:${targetId}`} userId={user.id}
-    targetType={targetType} targetId={targetId} />;
+  return <ReportForm key={`${user.id}:${draftSessionId}:${targetType}:${targetId}:${conversationId}`} userId={user.id}
+    targetType={targetType} targetId={targetId} conversationId={conversationId} />;
 }
 
-function ReportForm({ userId, targetType, targetId }: {
-  userId: string; targetType: ReportTargetType; targetId: string;
+function ReportForm({ userId, targetType, targetId, conversationId }: {
+  userId: string; targetType: ReportTargetType; targetId: string; conversationId: string;
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isDemo } = useAuth();
   const model = useMemo(() => createReportDraftModel({ userId, targetType, targetId }),
     [userId, targetType, targetId]);
   const [state, setState] = useState(model.getState);
@@ -80,7 +85,12 @@ function ReportForm({ userId, targetType, targetId }: {
     setTarget({ status: 'loading', label: '' });
     try {
       let label = '';
-      if (targetType === 'student') {
+      if (targetType === 'student' && conversationId) {
+        // Resolve DM membership again without looking up private profile details.
+        const summary = await loadConversationSummary(userId, conversationId);
+        const report = getConversationStudentReportTarget(summary, userId, conversationId);
+        if (report?.params.targetId === targetId) label = summary.other_display_name?.trim() || 'Student';
+      } else if (targetType === 'student') {
         const profile = await getProfileById(targetId);
         if (profile && profile.id.toLowerCase() !== userId.toLowerCase()) {
           label = profile.displayName || 'Student';
@@ -106,7 +116,7 @@ function ReportForm({ userId, targetType, targetId }: {
         setTarget({ status: unavailable ? 'unavailable' : 'error', label: '' });
       }
     }
-  }, [targetId, targetType, userId]);
+  }, [conversationId, targetId, targetType, userId]);
 
   useEffect(() => {
     const unsubscribe = model.subscribe(() => setState(model.getState()));
@@ -167,7 +177,7 @@ function ReportForm({ userId, targetType, targetId }: {
         {state.receipt ? <View style={styles.card}>
           <Ionicons name="checkmark-circle-outline" size={40} color={PRIMARY} />
           <Text accessibilityRole="header" style={styles.heading}>Report received</Text>
-          <Text style={styles.body}>Report sent to moderators. Other students cannot see it.</Text>
+          <Text style={styles.body}>{isDemo ? 'Demo report saved for this session. Nothing was sent.' : 'Report sent to moderators. Other students cannot see it.'}</Text>
           <Pressable accessibilityRole="button" style={styles.primaryButton}
             onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}>
             <Text style={styles.primaryText}>Done</Text>
@@ -179,7 +189,7 @@ function ReportForm({ userId, targetType, targetId }: {
               <Text style={styles.label}>{TARGET_LABELS[targetType]}</Text>
               <Text style={styles.targetName}>{target.label}</Text>
             </View> : null}
-            <Text style={styles.body}>Only authorized moderators can see your report.</Text>
+            <Text style={styles.body}>{isDemo ? 'This practice report stays on your device until you exit the demo.' : 'Only authorized moderators can see your report.'}</Text>
             <Text style={styles.body}>For immediate danger, contact emergency services.</Text>
           </ModerationRegion>
 
@@ -235,7 +245,7 @@ function ReportForm({ userId, targetType, targetId }: {
             </Pressable>}
             {confirmDiscard && <View style={styles.notice}>
               <Text accessibilityRole="header" style={styles.label}>Discard this saved attempt?</Text>
-              <Text style={styles.body}>Remove the saved attempt from this device? A report already received by moderators will stay.</Text>
+              <Text style={styles.body}>{isDemo ? 'Remove this practice report?' : 'Remove the saved attempt from this device? A report already received by moderators will stay.'}</Text>
               <Pressable accessibilityRole="button" style={styles.secondaryButton} disabled={state.busy}
                 accessibilityState={{ disabled: state.busy }} onPress={() => setConfirmDiscard(false)}>
                 <Text style={styles.secondaryText}>Keep saved attempt</Text>

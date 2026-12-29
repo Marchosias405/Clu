@@ -15,7 +15,7 @@ const SAM_OFFER = 'f0000000-0000-4000-8000-000000000006';
 const KAI_OFFER = 'f0000000-0000-4000-8000-000000000007';
 const files = { contact: 'src/components/RequestContact.tsx', offers: 'src/components/RequestOffers.tsx', rating: 'src/components/RatingSummary.tsx',
   panel: 'src/components/RequestOfferPanel.tsx', requests: 'src/lib/requests.ts',
-  profile: 'src/app/messages/profile/[id].tsx', ui: 'src/lib/groupMessagingUi.ts' };
+  report: 'src/app/safety/report.tsx', profile: 'src/app/messages/profile/[id].tsx', ui: 'src/lib/groupMessagingUi.ts' };
 const compiled = Object.fromEntries(Object.entries(files).map(([kind, file]) => [kind, ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true },
 }).outputText]));
@@ -67,6 +67,11 @@ function harness(kind = 'contact', options = {}) {
       }];
     },
     useRef(initial) { const index = cursor++; if (!slots[index]) slots[index] = { current: initial }; return slots[index]; },
+    useMemo(make, deps) {
+      const index = cursor++;
+      if (!slots[index] || !equal(slots[index].deps, deps)) slots[index] = { value: make(), deps };
+      return slots[index].value;
+    },
     useCallback(callback, deps) {
       const index = cursor++;
       if (!slots[index] || !equal(slots[index].deps, deps)) slots[index] = { callback, deps };
@@ -100,13 +105,14 @@ function harness(kind = 'contact', options = {}) {
     react,
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 16 }) },
     'react-native': { AppState, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', TextInput: 'TextInput',
-      Platform: { OS: 'android' }, Modal: 'Modal', KeyboardAvoidingView: 'KeyboardAvoidingView', ScrollView: 'ScrollView',
+      Platform: { OS: options.platform ?? 'android' }, Modal: 'Modal', KeyboardAvoidingView: 'KeyboardAvoidingView', ScrollView: 'ScrollView',
       useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
       StyleSheet: { create: value => value } },
     'expo-router': { useFocusEffect, useRouter: () => ({ push: value => { navigation.push(value); blur(); } }),
-      useLocalSearchParams: () => ({ id: CHAT }), Redirect: 'Redirect' },
+      useLocalSearchParams: () => options.params ?? { id: CHAT }, Redirect: 'Redirect' },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     '../../../components/ScreenHeader': { default: 'ScreenHeader', __esModule: true },
+    '../../../constants/actionStyles': { actionButton: {}, actionButtonText: {} },
     '../../../context/AuthContext': { useAuth: () => ({ user: { id: userId } }) },
     '../../../context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: !!options.verified }) },
     '../../../lib/groupMessagingUi': ui,
@@ -130,6 +136,21 @@ function harness(kind = 'contact', options = {}) {
     '@/components/LoadingState': { LoadingSkeleton: 'LoadingSkeleton', LoadingNotice: 'LoadingNotice' },
     '../lib/ratings': { loadProfileRatingSummary: (...args) => pending(reads, args) },
   };
+  if (kind === 'report') {
+    for (const name of ['components/ScreenHeader', 'constants/actionStyles', 'context/AuthContext', 'lib/groupMessagingUi', 'lib/messages']) {
+      modules['../../' + name] = modules['../../../' + name];
+    }
+    modules['react-native'].Keyboard = { dismiss() {} };
+    modules['../../components/ModerationRegion'] = { default: 'View', __esModule: true };
+    modules['../../lib/profiles'] = { getProfileById: (...args) => pending(reads, args) };
+    modules['../../lib/requests'] = requests;
+    modules['../../lib/studentBlocks'] = {};
+    modules['../../lib/safetyReports'] = { REPORT_REASONS: [], isReportTargetType: value => value === 'student', validateReportFields: () => null };
+    modules['../../lib/reportDraft'] = { createReportDraftModel: args => {
+      const state = { restored: true, reason: 'spam', details: '' };
+      return { getState: () => state, subscribe: () => () => {}, restore() {}, setActive() {}, dispose() {}, submit: () => writes.push(args) };
+    } };
+  }
   function load(source) {
     const exports = {};
     vm.runInNewContext(compiled[source], { exports, require: name => {
@@ -201,15 +222,39 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     app.reads[0].resolve(identity(B)); await app.settle();
     assert.match(app.content(), /Student b/);
     assert.match(app.content(), /ComputingYear 2/);
-    assert.doesNotMatch(app.content(), /Burnaby|Block|Report/);
+    assert.doesNotMatch(app.content(), /Burnaby|Block/);
+    const original = app.button('Report student');
     app.appState('background'); await app.settle();
-    assert.doesNotMatch(app.content(), /Student b|Computing/);
+    original.props.onPress();
+    assert.equal(app.navigation.length, 0);
+    assert.doesNotMatch(app.content(), /Student b|Computing|Report student/);
     app.appState('active'); app.opens[1].resolve(chat); await app.settle();
     app.reads[1].resolve(null); await app.settle();
     assert.match(app.content(), /Chat contact/);
     assert.match(app.content(), /Chat started/);
     assert.doesNotMatch(app.content(), /Student b|Computing/);
+    app.press('Report student');
+    assert.equal(app.navigation[0].pathname, '/safety/report');
+    const params = app.navigation[0].params;
+    assert.deepEqual({ ...params }, { targetType: 'student', targetId: B, conversationId: CHAT });
     pass('a fresh and reopened request chat only shows permitted fields, with a history fallback for expired posts');
+    const form = harness('report', { params });
+    assert.deepEqual(form.opens[0].args, [A, CHAT]);
+    assert.equal(form.button('Submit report').props.disabled, true);
+    form.opens[0].resolve({ ...chat, other_display_name: null }); await form.settle();
+    assert.equal(form.reads.length, 0);
+    form.press('Submit report');
+    assert.deepEqual({ ...form.writes[0] }, { userId: A, targetType: 'student', targetId: B });
+    pass('a limited request contact can be reported without loading their private profile');
+    for (const change of [{ other_profile_id: C }, { type: 'group' }, { status: 'removed' }, { other_profile_deleted: true },
+      { id: REQUEST }, { is_request_chat: false, last_message_sequence: '0' }]) {
+      const denied = harness('report', { params });
+      denied.opens[0].resolve({ ...chat, ...change }); await denied.settle();
+      assert.equal(denied.button('Submit report').props.disabled, true);
+      assert.doesNotMatch(denied.content(), /Chat contact/);
+      assert.equal(denied.reads.length, 0);
+    }
+    pass('DM reports reject mismatched peers, groups, removed or deleted contacts, and empty classmate chats');
   }
   {
     const app = harness('profile', { verified: true });
@@ -221,7 +266,7 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
       { other_profile_deleted: true }, { status: 'removed' }]) {
       const gated = harness('profile');
       gated.opens[0].resolve({ ...chat, ...change }); await gated.settle();
-      assert.equal(gated.reads.length, 0); assert.doesNotMatch(gated.content(), /Chat contact/);
+      assert.equal(gated.reads.length, 0); assert.doesNotMatch(gated.content(), /Chat contact|Report student/);
     }
     pass('inbox profile taps recheck current visibility and reject group, non-request, blocked and removed targets');
   }
@@ -352,6 +397,40 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     assert.doesNotMatch(stale.content(), /Confirm completion/);
     stale.choose('Sam Lee'); assert.equal(stale.button('Add Sam for 30 pts').props.disabled, true);
     pass('completion identifies the selected helper, expires on blur and stays hidden for an incomplete roster');
+  }
+  {
+    for (const [platform, behavior] of [['android', 'height'], ['ios', 'padding'], ['web', undefined]]) {
+      for (const renew of [false, true]) {
+        const rows = renew ? [{ ...sam, status: 'withdrawn' }] : [];
+        const app = harness('offers', { platform, props: { request: team }, rows });
+        await app.settle();
+        app.press(renew ? 'Offer again' : 'Offer help');
+        const props = type => app.nodes().find(node => node.type === type).props;
+        assert.equal(props('KeyboardAvoidingView').behavior, behavior);
+        const scroll = props('ScrollView');
+        assert.equal(scroll.keyboardShouldPersistTaps, 'handled');
+        assert.ok(!scroll.automaticallyAdjustKeyboardInsets, 'avoid double keyboard insets');
+        const offsets = [];
+        scroll.ref.current = { scrollTo: ({ y }) => offsets.push(y) };
+        const input = props('TextInput');
+        assert.ok(input.multiline && input.style.maxHeight >= input.style.minHeight);
+        input.onLayout({ nativeEvent: { layout: { y: 200 } } });
+        scroll.onLayout();
+        assert.equal(offsets.length, 0);
+        input.onFocus();
+        input.onChangeText('Ready after class');
+        await app.settle();
+        props('ScrollView').onLayout(); // delayed resize after the keyboard opens
+        props('TextInput').onBlur();
+        props('ScrollView').onLayout();
+        assert.deepEqual(offsets, platform === 'web' ? [] : [192, 192]);
+        assert.equal(props('TextInput').value, 'Ready after class');
+        app.press('Confirm offer');
+        assert.equal(app.writes.length, 1);
+        assert.ok(app.writes[0].args.includes('Ready after class'));
+      }
+    }
+    pass('new and repeat offers keep the focused field visible on keyboard resize and submit the draft once');
   }
   {
     const app = harness('offers', { props: { request: team }, rows: [] });

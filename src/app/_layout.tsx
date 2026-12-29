@@ -1,3 +1,4 @@
+import { StudentDemo, useStudentDemo } from "@/demo/StudentDemo";
 import { ConfirmationProvider } from "@/context/ConfirmationProvider";
 import { LegalDocumentsProvider } from "@/context/LegalDocumentsProvider";
 import { LoadingState } from "@/components/LoadingState";
@@ -29,26 +30,32 @@ import MfaGate from "@/components/MfaGate";
 import SharedWebLink from "@/components/SharedWebLink";
 
 export default function RootLayout() {
+  const demo = useStudentDemo();
+  const campus = (
+    <SfuVerificationProvider><ProfileProvider>
+      <RequestsProvider>
+        <UnreadMessagesProvider><NotificationsProvider><RootNavigator demo={!!demo} /></NotificationsProvider></UnreadMessagesProvider>
+      </RequestsProvider>
+    </ProfileProvider></SfuVerificationProvider>
+  );
   return (
     <SafeAreaProvider>
       <ThemeProvider value={DefaultTheme}>
         <LegalDocumentsProvider>
-        <AuthProvider>
-          <AccountDeletionProvider><MfaGate><AccountStandingGate>
-          <SfuVerificationProvider><ProfileProvider>
-            <RequestsProvider>
-              <UnreadMessagesProvider><NotificationsProvider><RootNavigator /></NotificationsProvider></UnreadMessagesProvider>
-            </RequestsProvider>
-          </ProfileProvider></SfuVerificationProvider>
-          </AccountStandingGate></MfaGate></AccountDeletionProvider>
-        </AuthProvider>
+          {demo ? <StudentDemo session={demo}>{campus}</StudentDemo> : (
+            <AuthProvider>
+              <AccountDeletionProvider><MfaGate><AccountStandingGate>
+                {campus}
+              </AccountStandingGate></MfaGate></AccountDeletionProvider>
+            </AuthProvider>
+          )}
         </LegalDocumentsProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );
 }
 
-function RootNavigator() {
+function RootNavigator({ demo }: { demo: boolean }) {
   const {
     session,
     isRestoringSession,
@@ -66,7 +73,7 @@ function RootNavigator() {
     refreshProfile,
   } = useProfile();
 
-  useAndroidPush(!isRestoringSession && !isPasswordRecovery && isProfileComplete && session?.user.id === profile?.id ? profile?.id : undefined);
+  useAndroidPush(!demo && !isRestoringSession && !isPasswordRecovery && isProfileComplete && session?.user.id === profile?.id ? profile?.id : undefined);
 
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -212,13 +219,6 @@ function RootNavigator() {
           <Stack.Screen name="requests/offers" />
           <Stack.Screen name="students/[id]" />
           <Stack.Screen name="safety/report" />
-          <Stack.Screen name="moderation/index" />
-          <Stack.Screen name="moderation/[id]" />
-          <Stack.Screen name="moderation/appeals" />
-          <Stack.Screen name="moderation/direct" />
-          <Stack.Screen name="moderation/students" />
-          <Stack.Screen name="moderation/catalog" />
-          <Stack.Screen name="moderation/holds" />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="notification-preferences" />
           <Stack.Screen name="messages/[id]" />
@@ -231,8 +231,17 @@ function RootNavigator() {
             <Stack.Screen name="messages/groups/invite/[id]" />
           </Stack.Protected>
           <Stack.Screen name="profile/settings" />
-          <Stack.Screen name="profile/security" />
-          <Stack.Screen name="profile/verify-sfu" />
+          <Stack.Protected guard={!demo}>
+            <Stack.Screen name="moderation/index" />
+            <Stack.Screen name="moderation/[id]" />
+            <Stack.Screen name="moderation/appeals" />
+            <Stack.Screen name="moderation/direct" />
+            <Stack.Screen name="moderation/students" />
+            <Stack.Screen name="moderation/catalog" />
+            <Stack.Screen name="moderation/holds" />
+            <Stack.Screen name="profile/security" />
+            <Stack.Screen name="profile/verify-sfu" />
+          </Stack.Protected>
           <Stack.Screen name="profile/blocked" />
           <Stack.Screen name="profile/appeals" />
         </Stack.Protected>
@@ -256,9 +265,11 @@ function RootNavigator() {
           <Stack.Screen name="auth/social-callback" />
         </Stack.Protected>
 
-        <Stack.Screen name="auth/reset-password" />
+        <Stack.Protected guard={!demo}>
+          <Stack.Screen name="auth/reset-password" />
+        </Stack.Protected>
       </Stack>
-      {session && isProfileComplete && !isPasswordRecovery && <SharedWebLink />}
+      {!demo && session && isProfileComplete && !isPasswordRecovery && <SharedWebLink />}
 
       <StatusBar
         style={

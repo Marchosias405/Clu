@@ -17,7 +17,7 @@ function client() {
   const state = { account: uid(1), calls: [], sessionCalls: 0, response: result(), error: null, execute: null, thrown: null };
   const api = {};
   vm.runInNewContext(source, { exports: api, require: name => {
-    if (name === '@react-native-async-storage/async-storage') return { default: {} };
+    if (name === '../demo/storage') return { sessionDataStore: () => ({}) };
     if (name === './env') return { env: { supabaseUrl: 'https://default.test' } };
     if (name === './offers') return { assertOfferSession: async expected => {
       state.sessionCalls++;

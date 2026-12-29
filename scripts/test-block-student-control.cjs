@@ -17,11 +17,11 @@ const text = node => node == null || typeof node === 'boolean' ? '' : typeof nod
 const nodes = node => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props.children)];
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
 let serial = 0;
-function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
+function harness({ existingBlockOnly = false, retryBlockedRead = false, onReport } = {}) {
   let slots = [], cursor = 0, dirty = true, effects = [], focused = true, tree;
   const focus = new Set(), normal = new Set(), events = new Set(), changes = [], sends = [], storage = new Map(), server = new Map();
   const config = { offline: false, wait: null, readError: null };
-  const props = { userId: id(1), profileId: id(2), displayName: 'Test student', existingBlockOnly, onChanged: value => changes.push(value) };
+  const props = { userId: id(1), profileId: id(2), displayName: 'Test student', existingBlockOnly, onReport, onChanged: value => changes.push(value) };
   const equal = (a, b) => a?.length === b?.length && a.every((item, index) => Object.is(item, b[index]));
   const react = {
     createElement: (type, properties, ...children) => ({ type, props: { ...properties, children } }),
@@ -43,9 +43,9 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
   const AppState = { currentState: 'active', addEventListener: (_event, handler) => { events.add(handler); return { remove: () => events.delete(handler) }; } };
   const api = {};
   vm.runInNewContext(library, { exports: api, require: name => {
-    if (name === '@react-native-async-storage/async-storage') return {
+    if (name === '../demo/storage') return { sessionDataStore: () => ({
       getItem: async key => storage.get(key) ?? null, setItem: async (key, value) => storage.set(key, value), removeItem: async key => storage.delete(key),
-    };
+    }) };
     if (name === './env') return { env: { supabaseUrl: `https://control-${++serial}.test` } };
     if (name === './offers') return { assertOfferSession: async expected => {
       if (expected !== props.userId) throw Error('Account switched');
@@ -97,6 +97,23 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
     appState(value) { AppState.currentState = value; for (const handler of events) handler(value); render(); } };
 }
 (async () => {
+  {
+    let reports = 0;
+    const app = harness({ onReport: () => { reports++; } });
+    await app.settle();
+    app.button('Block student');
+    app.press('Report student');
+    assert.equal(reports, 1);
+    assert.equal(app.sends.length, 0);
+    app.press('Block student');
+    assert.doesNotMatch(app.content(), /Report student/);
+    app.press('Confirm block'); await app.settle();
+    app.button('Unblock student');
+    app.press('Report student');
+    assert.equal(reports, 2);
+    assert.equal(app.sends.length, 1);
+    console.log('PASS DM safety reports work before and after blocking without changing the block');
+  }
   {
     const app = harness({ existingBlockOnly: true });
     app.config.readError = { code: '42501', message: 'Student unavailable' };

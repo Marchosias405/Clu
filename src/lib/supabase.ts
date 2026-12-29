@@ -4,7 +4,7 @@ import "react-native-url-polyfill/auto";
 import { createClient, navigatorLock, processLock } from "@supabase/supabase-js";
 import { Platform } from "react-native";
 
-import { fetchWithAuthClock, forAuthScheduler } from './serverClock';
+import { fetchWithAuthClock, forAuthScheduler, serverNow, startSampleClock } from './serverClock';
 import { env } from "@/lib/env";
 import { credentialStorage, sessionStorageForProject } from './credentialStorage';
 
@@ -58,7 +58,7 @@ export function onDeletedSession(listener: () => void) {
   return () => channel?.close();
 }
 
-export const supabase = createClient(
+export let supabase = createClient(
   env.supabaseUrl,
   env.supabasePublishableKey,
   {
@@ -74,6 +74,22 @@ export const supabase = createClient(
     },
   }
 );
+
+// Selection is one-way for the lifetime of this JS runtime. In particular,
+// a slow sample write can never pick up credentials from a subsequent login.
+export async function startStudentDemo() {
+  const [{ createStudentDemo }, { activateDemo, isDemo }] = await Promise.all([
+    import('../demo/backend'), import('../demo/mode'),
+  ]);
+  const live = supabase;
+  const { data, error } = await live.auth.getSession();
+  if (error || data.session || socialVerifier || isDemo()) throw new Error('Sign out first');
+  const sample = createStudentDemo(serverNow);
+  supabase = sample.client;
+  startSampleClock();
+  activateDemo(sample.session, sample.invite);
+  void live.auth.stopAutoRefresh();
+}
 
 // The server has already deleted this account. Retire its cached credential
 // even if the access token has time left. Serialize with the SDK's storage

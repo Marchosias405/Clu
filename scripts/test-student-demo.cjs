@@ -1,0 +1,229 @@
+/* global __dirname */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+const ts = require('typescript');
+
+// Intercept before loading the SDK. Some SDK methods turn fetch errors into
+// result objects, so count calls independently of the response assertions.
+const fetch = globalThis.fetch;
+let attempts = 0;
+globalThis.fetch = async () => { attempts++; throw new Error('Unexpected network request'); };
+test.after(() => {
+  globalThis.fetch = fetch;
+  assert.equal(attempts, 0, 'Demo operations must never reach global fetch');
+});
+
+function load(file, mocks = {}) {
+  const filename = file + '.ts';
+  const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  vm.compileFunction(code, ['exports', 'require'], { filename })(exports, name => {
+    if (Object.hasOwn(mocks, name)) return mocks[name];
+    if (name === '@supabase/supabase-js' || name === 'base64-js') return require(name);
+    assert.ok(name.startsWith('.'), 'Unexpected dependency ' + name);
+    return load(path.resolve(path.dirname(file), name));
+  });
+  return exports;
+}
+
+const { createStudentDemo } = load(path.resolve(__dirname, '../src/demo/backend'));
+function demo() {
+  const { client, session } = createStudentDemo(() => Date.parse('2027-01-15T17:00:00Z'));
+  return { client, session, me: session.user.id, rpc: (name, args) => data(client.rpc(name, args)) };
+}
+async function data(call) {
+  const result = await call;
+  assert.equal(result.error, null, result.error?.message);
+  return result.data;
+}
+
+test('only a confirmed signed-out state can enter, and late work cannot switch back to a hosted client', async () => {
+  const mode = load(path.resolve(__dirname, '../src/demo/mode'));
+  let session = { user: { id: 'already-signed-in' } };
+  let error = null;
+  let stops = 0;
+  const live = { auth: {
+    getSession: async () => ({ data: { session }, error }),
+    stopAutoRefresh() { stops++; },
+  } };
+  const runtime = load(path.resolve(__dirname, '../src/lib/supabase'), {
+    '@/lib/crypto': {}, 'react-native-url-polyfill/auto': {},
+    'react-native': { Platform: { OS: 'android' } },
+    '@supabase/supabase-js': { createClient: () => live },
+    '@/lib/env': { env: { supabaseUrl: 'https://existing.invalid' } },
+    './credentialStorage': { sessionStorageForProject: () => null },
+    './serverClock': { serverNow: Date.now, startSampleClock() {} },
+    '../demo/mode': mode, '../demo/backend': { createStudentDemo },
+  });
+  await assert.rejects(runtime.startStudentDemo(), /Sign out first/);
+  session = null;
+  error = new Error('Restore failed');
+  await assert.rejects(runtime.startStudentDemo(), /Sign out first/);
+  assert.equal(runtime.supabase, live);
+  assert.equal(stops, 0);
+  assert.equal(mode.isDemo(), false);
+  error = null;
+  await runtime.startStudentDemo();
+  const sample = runtime.supabase;
+  assert.notEqual(sample, live);
+  assert.equal(stops, 1);
+  assert.equal((await sample.auth.getSession()).data.session, mode.demoSession());
+  await assert.rejects(runtime.startStudentDemo(), /Sign out first/);
+  assert.equal(runtime.supabase, sample);
+});
+
+test('the local student is verified without admin or hosted access, even for unsupported operations', async () => {
+  const { client, session, rpc } = demo();
+  assert.equal(session.user.email, 'alex@students.invalid');
+  assert.equal(session.refresh_token, '');
+  assert.equal((await client.auth.getUser()).data.user.id, session.user.id);
+  assert.equal((await client.auth.getSession()).data.session.access_token, session.access_token);
+  assert.equal(await rpc('is_my_sfu_verified'), true);
+  assert.equal((await rpc('get_my_moderation_access')).role, null);
+  const stranger = 'aaaaaaaa-aaaa-4000-8000-aaaaaaaaaaaa';
+  assert.equal(await data(client.from('profiles').select().eq('id', stranger).maybeSingle()), null);
+  assert.ok((await client.rpc('start_direct_conversation', { p_other_profile_id: stranger })).error);
+  assert.equal((await client.rpc('unsupported_demo_call')).status, 403);
+  assert.equal((await client.from('unsupported_table').select()).status, 403);
+  assert.ok((await client.functions.invoke('unsupported')).error);
+  assert.ok((await client.storage.from('avatars').list()).error);
+});
+
+test('demo drafts never touch signed-in storage and a reload discards them', async () => {
+  function boot() {
+    const mode = load(path.resolve(__dirname, '../src/demo/mode'));
+    const live = { getItem: async () => 'existing data' };
+    const { sessionDataStore } = load(path.resolve(__dirname, '../src/demo/storage'), {
+      './mode': mode, '@react-native-async-storage/async-storage': { default: live },
+    });
+    assert.equal(sessionDataStore(), live);
+    mode.activateDemo(demo().session, () => false);
+    return sessionDataStore();
+  }
+  const sample = boot();
+  assert.equal(await sample.getItem('draft'), null);
+  await sample.setItem('draft', 'Fictional reply');
+  assert.equal(await sample.getItem('draft'), 'Fictional reply');
+  assert.equal(await boot().getItem('draft'), null);
+});
+
+test('the invite simulation awards 50 points once in the sample wallet only', async () => {
+  const { client, invite } = createStudentDemo(Date.now);
+  assert.equal(invite(), true);
+  assert.equal(invite(), false);
+  const wallet = await data(client.rpc('get_my_points'));
+  assert.equal(wallet.balance, 200);
+  assert.equal(wallet.history[0].kind, 'referral_reward');
+  assert.equal((await demo().rpc('get_my_points')).balance, 150);
+});
+
+test('profile and leaderboard changes are independent and disappear in a fresh demo', async () => {
+  const { client, me, rpc } = demo();
+  const board = await rpc('get_points_leaderboard');
+  const hide = { p_identity_private: true, p_revision: board.revision };
+  const hidden = await rpc('set_leaderboard_privacy', hide);
+  assert.equal(hidden.entries.find(e => e.is_self).display_name, null);
+  assert.ok((await client.rpc('set_leaderboard_privacy', hide)).error);
+  const edited = await data(client.from('profiles').update({ bio: 'Demo edit' }).eq('id', me).select().single());
+  assert.equal(edited.bio, 'Demo edit');
+  assert.equal(edited.is_discoverable, true);
+  const other = demo();
+  assert.equal((await other.rpc('get_points_leaderboard')).identity_private, false);
+  assert.notEqual((await data(other.client.from('profiles').select().eq('id', other.me).single())).bio, edited.bio);
+});
+
+test('current classmates, anonymous course reviews and enrollment changes work offline', async () => {
+  const { client, rpc } = demo();
+  const rows = await data(client.from('course_memberships').select());
+  const course = rows.find(r => r.courses.academic_terms.status === 'current').courses;
+  const enrollment = { p_course_id: course.id };
+  const classmates = await rpc('get_course_classmates', enrollment);
+  assert.ok(classmates.some(row => row.can_view_profile && row.is_sfu_verified));
+  const query = { p_course_code: course.code };
+  const reviews = await rpc('list_course_reviews_with_major', { ...query, p_limit: 20 });
+  assert.ok(reviews.length && reviews.every(r => r.major && !r.display_name && !r.profile_id));
+  const review = await rpc('save_my_course_review', { ...query, p_term_id: course.academic_terms.id,
+    p_tags: ['Useful'], p_comment: 'Labs made the examples clear.', p_difficulty: 3, p_workload: 2, p_recommend: true });
+  assert.equal((await rpc('get_course_review_summary', query)).my_reviews[0].id, review);
+  assert.equal(await rpc('delete_my_course_review', { p_review_id: review }), true);
+  assert.equal(await rpc('leave_my_course', enrollment), 'left');
+  assert.ok((await client.rpc('get_course_classmates', enrollment)).error);
+  assert.equal(await rpc('join_my_course', enrollment), 'rejoined');
+});
+
+test('a new posting gets an offer and an in-app alert without a push token', async () => {
+  const { rpc } = demo();
+  const request = await rpc('save_my_request', { p_request_id: null, p_payload: {
+    title: 'Set up a display', category: 'other', room_location: 'Study room',
+    description: 'Help set up the display before class', points: 10, people_needed: 1,
+    deadline_at: '2027-01-16T07:59:59Z',
+  } });
+  const [notice] = await rpc('get_my_notifications_v3');
+  assert.equal(notice.event_type, 'offer_created');
+  assert.equal(notice.request_id, request);
+  assert.equal((await rpc('get_my_push_settings')).registered, false);
+});
+
+test('a withdrawn offer can be renewed without duplicating it', async () => {
+  const { rpc } = demo();
+  const [post] = await rpc('get_request_feed', { p_category: 'delivery' });
+  const terms = { p_expected_points: post.points, p_expected_round: post.offer_round, p_message: 'After class' };
+  const submit = 'submit_my_request_offer_with_notice';
+  const first = await rpc(submit, { ...terms, p_action: 'create', p_target_id: post.id });
+  await rpc('decide_request_offer_for_round', { ...terms, p_offer_id: first, p_action: 'withdrawn' });
+  const again = await rpc(submit, { ...terms, p_action: 'reoffer', p_target_id: first });
+  const offers = await rpc('get_request_offer_page_v6', { p_request_id: post.id });
+  assert.equal(offers.length, 1);
+  assert.equal(offers[0].id, again);
+  assert.equal(offers[0].status, 'pending');
+});
+
+test('team completion transfers points once and unlocks an individual rating', async () => {
+  const { client, me, rpc } = demo();
+  const post = await data(client.from('requests').select().eq('owner_id', me).eq('status', 'open').single());
+  const target = { p_request_id: post.id };
+  const offers = await rpc('get_request_offer_page_v6', target);
+  const terms = { ...target, p_expected_points: post.points, p_expected_round: post.offer_round };
+  const helperBalance = async () => (await rpc('get_points_leaderboard')).entries
+    .find(e => e.profile_id === offers[0].offering_user_id).points;
+  const prior = await helperBalance();
+  const before = await rpc('get_my_points');
+  const change = 'change_request_team';
+  await rpc(change, { ...terms, p_expected_revision: 0, p_action: 'add', p_offer_id: offers[0].id });
+  assert.equal((await rpc('get_my_points')).reserved, post.points);
+  const complete = { ...terms, p_expected_revision: 1, p_action: 'complete' };
+  await rpc(change, complete);
+  assert.ok((await client.rpc(change, complete)).error);
+  const after = await rpc('get_my_points');
+  assert.equal(after.available, before.balance - post.points);
+  assert.equal(after.reserved, 0);
+  assert.equal(await helperBalance(), prior + post.points);
+  const [rating] = await rpc('get_my_request_rating_contexts_v2', target);
+  await rpc('submit_individual_request_rating', { ...target, p_expected_round: rating.offer_round, p_score: 5 });
+  assert.equal((await rpc('get_my_request_rating_contexts_v2', target))[0].published, true);
+  assert.equal((await demo().rpc('get_my_points')).balance, before.balance);
+});
+
+test('messages and report retries are idempotent, and blocking stops sends and profile reads', async () => {
+  const { client, rpc } = demo();
+  const [chat] = await rpc('get_my_conversation_summaries');
+  const thread = { p_conversation_id: chat.id };
+  const [incoming] = await rpc('get_conversation_messages', thread);
+  const message = { ...thread, p_client_message_id: 'bbbbbbbb-bbbb-4000-8000-bbbbbbbbbbbb', p_body: 'I can help.' };
+  const sent = await rpc('send_conversation_message', message);
+  assert.equal((await rpc('send_conversation_message', message)).id, sent.id);
+  const report = { p_target_type: 'message', p_target_id: incoming.id, p_operation_id: sent.id, p_reason: 'spam' };
+  const receipt = await rpc('submit_safety_report', report);
+  assert.equal((await rpc('submit_safety_report', report)).report_id, receipt.report_id);
+  const peer = { p_profile_id: chat.other_profile_id };
+  const block = await rpc('get_student_block_state', peer);
+  await rpc('set_student_block', { ...peer, p_blocked: true, p_expected_revision: block.revision });
+  assert.ok((await client.rpc('send_conversation_message', { ...message, p_client_message_id: sent.id })).error);
+  assert.equal(await data(client.from('profiles').select().eq('id', peer.p_profile_id).maybeSingle()), null);
+  assert.equal((await demo().rpc('get_my_blocked_students')).length, 0);
+});

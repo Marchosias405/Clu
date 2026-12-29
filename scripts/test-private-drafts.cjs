@@ -35,7 +35,7 @@ function load(name, modules) {
   return exports;
 }
 const sessionIdentity = load('sessionIdentity', { 'base64-js': require('base64-js') });
-function device(web = false) {
+function device(web = false, isDemo = () => false) {
   const disk = new Map(), keychain = new Map();
   const local = {
     getAllKeys: async () => [...disk.keys()],
@@ -44,6 +44,7 @@ function device(web = false) {
     removeItem: async key => { disk.delete(key); },
   };
   const modules = {
+    '../demo/mode': { isDemo },
     '@react-native-async-storage/async-storage': local,
     'expo-secure-store': {
       getItemAsync: async key => keychain.get(key) ?? null,
@@ -61,6 +62,45 @@ function device(web = false) {
   const open = () => load('privateDrafts', modules).privateDrafts;
   return { disk, keychain, local, open };
 }
+
+test('demo drafts and retry records never touch the signed-out storage', async () => {
+  let demo = false;
+  const { local, disk, keychain, open } = device(false, () => demo);
+  const manager = open();
+  await manager.setSession(null);
+  disk.set(dm(alice), 'live');
+  const before = [...disk];
+  local.getAllKeys = async () => assert.fail('demo read device storage');
+  demo = true;
+  await manager.setSession(session(bob));
+  const drafts = manager.forAccount(bob);
+  for (const key of [dm(bob), report(bob)]) {
+    await drafts.setItem(key, 'sample');
+    assert.equal(await drafts.getItem(key), 'sample');
+  }
+  await manager.clearAccount(alice);
+  await manager.clearAccount(bob);
+  await assert.rejects(drafts.getItem(dm(bob)), /session has ended/);
+  assert.deepEqual([...disk], before);
+  assert.equal(keychain.size, 0);
+});
+
+test('demo request drafts and privacy markers disappear on reload', async () => {
+  let demo = false;
+  const { local, disk } = device();
+  const modules = { './mode': { isDemo: () => demo }, '@react-native-async-storage/async-storage': local };
+  const { sessionDataStore } = load('../demo/storage', modules);
+  assert.equal(sessionDataStore(), local);
+  disk.set(requestDraft, 'live');
+  demo = true;
+  assert.equal(await sessionDataStore().getItem(requestDraft), null);
+  await sessionDataStore().setItem(requestDraft, 'sample');
+  await sessionDataStore().setItem('privacy', 'hide');
+  await sessionDataStore().multiRemove(['privacy']);
+  assert.deepEqual(Array.from(await sessionDataStore().getAllKeys()), [requestDraft]);
+  assert.equal(disk.get(requestDraft), 'live');
+  assert.equal(await load('../demo/storage', modules).sessionDataStore().getItem(requestDraft), null);
+});
 
 test('upgrade protects both drafts, preserves exact pending attempts and removes unopened legacy drafts', async () => {
   const { open, disk, keychain } = device();
@@ -271,6 +311,7 @@ test('moderation retries retain the operation ID after upgrade and refresh, then
     function start() {
       if (!web) return open();
       const api = load('privateDrafts', { '@react-native-async-storage/async-storage':local,
+        '../demo/mode': { isDemo: () => false },
         './sessionIdentity': sessionIdentity,
         'base64-js':require('base64-js'), 'react-native':{Platform:{OS:'web'}},
         './credentialStorage':{}, './env':{env:{supabaseUrl:project}} });

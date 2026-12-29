@@ -165,8 +165,8 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       bell.props.onPress(); assert.equal(routes[0], '/notifications');
     });
   }
-  for (const [os, permission] of [['android', true], ['android', false], ['web', false]]) {
-    await test(`push opt-in on ${os} with device permission ${permission}`, async () => {
+  for (const [os, permission, isDemo = false] of [['android', true], ['android', false], ['web', false], ['android', true, true]]) {
+    await test(`push opt-in on ${os} with device permission ${permission} in ${isDemo ? 'demo' : 'ordinary'} mode`, async () => {
       let settings = { registered: false, push_enabled: false, messages: true };
       const calls = [], effects = [], values = [], refs = [];
       let stateIndex = 0, refIndex = 0;
@@ -178,7 +178,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
         'react-native': { Platform: { OS: os, select: choices => choices[os] ?? choices.default },
           Switch: 'Switch', StyleSheet: { create: value => value } },
         '../components/ScreenHeader': {}, '../components/NotificationLayout': {}, '../constants/actionStyles': {},
-        '../context/AuthContext': { useAuth: () => ({user: {id: A}}) },
+        '../context/AuthContext': { useAuth: () => ({user: {id: A}, isDemo}) },
         '../lib/androidPush': { androidPushToken: async prompt => { calls.push(['permission', prompt]); return permission ? 'fixture-token' : null; } },
         '../lib/notifications': { loadPushSettings: async () => settings,
           savePushPreference: async (_, key, enabled) => { calls.push([key, enabled]); return settings = {...settings, [key]: enabled}; },
@@ -188,6 +188,12 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       render(); effects[0](); await flush();
       const toggle = nodes(render()).find(n => n.props.accessibilityLabel === 'Allow push notifications');
       toggle.props.onValueChange(true); await flush();
+      if (isDemo) {
+        assert.deepEqual(calls, [['push_enabled', true]]);
+        assert.equal(settings.registered, false);
+        assert.doesNotMatch(textOf(render()), /Connect this device|Open Android settings/);
+        return;
+      }
       assert.deepEqual(calls, [['push_enabled', true], ...(os === 'android' ? [['permission', true]] : []),
         ...(permission ? [['register', 'fixture-token']] : [])]);
       assert.equal(settings.registered, permission);

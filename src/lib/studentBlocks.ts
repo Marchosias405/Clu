@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { sessionDataStore } from '../demo/storage';
 import { env } from './env';
 import { assertOfferSession } from './offers';
 import { supabase } from './supabase';
@@ -112,7 +112,7 @@ export function studentBlockKey(namespace: string, options: StudentBlockOptions)
 export function createStudentBlockModel(options: StudentBlockOptions, overrides: Partial<StudentBlockDependencies> = {}) {
   validateIds(options.userId, options.profileId);
   const scope = { userId: options.userId.toLowerCase(), profileId: options.profileId.toLowerCase() };
-  const deps: StudentBlockDependencies = { namespace: env.supabaseUrl, storage: AsyncStorage,
+  const deps: StudentBlockDependencies = { namespace: env.supabaseUrl, storage: sessionDataStore(),
     load: getStudentBlockState, send: setStudentBlock, ...overrides };
   const namespace = deps.namespace.replace(/\/+$/, '');
   const key = studentBlockKey(namespace, scope);

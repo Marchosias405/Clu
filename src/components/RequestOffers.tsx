@@ -203,7 +203,7 @@ const styles = StyleSheet.create({
   card: { padding: 16, borderWidth: 1, borderColor: '#ECE3E3', borderRadius: 18, gap: 12 },
   title: { fontSize: 18, fontWeight: '800', color: '#2B2525' }, status: { color: '#9B1C31', fontWeight: '800', fontSize: 16 },
   text: { fontSize: 15, lineHeight: 22, color: '#635C5C' }, label: { fontSize: 15, color: '#2B2525', fontWeight: '700' },
-  error: { color: '#9B1C31', lineHeight: 22 }, input: { minHeight: 100, padding: 12, borderWidth: 1, borderColor: '#BDB3B3', borderRadius: 12, color: '#2B2525', fontSize: 16 },
+  error: { color: '#9B1C31', lineHeight: 22 }, input: { minHeight: 100, maxHeight: 128, padding: 12, borderWidth: 1, borderColor: '#BDB3B3', borderRadius: 12, color: '#2B2525', fontSize: 16 },
   primary: { minHeight: 48, padding: 14, borderRadius: 16, backgroundColor: '#9B1C31', alignItems: 'center' }, primaryText: { color: 'white', fontWeight: '800', fontSize: 16 },
   secondary: { minHeight: 44, padding: 12, borderWidth: 1, borderColor: '#9B1C31', borderRadius: 14, alignItems: 'center' }, secondaryText: { color: '#9B1C31', fontWeight: '700', fontSize: 15 }, disabled: { opacity: .45 },
 });

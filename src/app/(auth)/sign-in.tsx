@@ -1,4 +1,5 @@
 import { AuthBrand, AuthPanel } from "@/components/AuthPanel";
+import { DemoButton } from "@/demo/StudentDemo";
 import LegalLinks from "@/components/LegalLinks";
 import SocialSignInButtons from "@/components/SocialSignInButtons";
 import { MotionPressable as Pressable } from '@/components/motion';
@@ -220,6 +221,7 @@ export default function SignInScreen() {
               </Text>
             </Pressable>
             <LegalLinks disabled={isSubmitting} />
+            <DemoButton disabled={isSubmitting} />
           </View>
         </AuthPanel>
       </ScrollView>

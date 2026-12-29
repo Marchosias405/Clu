@@ -74,7 +74,12 @@ async function calibrate() {
   if (!sample) throw new Error('Could not check server time. Check your connection and retry.');
 }
 
+// The isolated sample campus uses only elapsed local time until app reload.
+let sampleOnly = false;
+export function startSampleClock() { sampleOnly = true; }
+
 export async function syncServerClock() {
+  if (sampleOnly) return;
   if (sample) {
     const tick = performance.now();
     if (tick < retryAfter) return;

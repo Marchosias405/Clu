@@ -572,6 +572,25 @@ test('unverified classmates retain history and safety but cannot compose or retr
   assert.equal(app.navigation[0], '/profile/verify-sfu');
 });
 
+test('the shield reports the current DM peer without sending a message or exposing profile details', () => {
+  for (const verification of ['verified', 'unverified']) {
+    const app = harness([], { verification });
+    app.patchState({ summary: { ...app.snapshot().summary, is_request_chat: true }, draft: 'Keep this' });
+    nodes(app.tree()).find(node => node.props.accessibilityLabel === 'Conversation safety options').props.onPress();
+    app.patchState({});
+    const report = nodes(app.tree()).find(node => node.type === 'BlockStudentControl').props.onReport;
+    report();
+    assert.equal(app.navigation[0].pathname, '/safety/report');
+    assert.deepEqual({ ...app.navigation[0].params }, { targetType: 'student', targetId: B, conversationId: CHAT });
+    assert.equal(app.snapshot().draft, 'Keep this');
+    assert.deepEqual(app.mutations, []);
+    app.patchState({ summary: { ...app.snapshot().summary, status: 'removed' } });
+    report();
+    assert.equal(app.navigation.length, 1);
+    assert.ok(!nodes(app.tree()).some(node => node.props.accessibilityLabel === 'Conversation safety options'));
+  }
+});
+
 test('request contacts open by conversation ID before and after a send, retaining safety and drafts', () => {
   for (const verification of ['verified', 'unverified']) for (const messages of [[], [message(1)]]) {
     const app = harness(messages, { verification });

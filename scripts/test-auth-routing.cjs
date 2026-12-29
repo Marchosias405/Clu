@@ -12,7 +12,8 @@ const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
 
-function navigator() {
+function navigator(demo = false) {
+  const pushes = [];
   let retries = 0;
   const auth = {
     session: null, isRestoringSession: true, restorationError: null, isPasswordRecovery: false,
@@ -25,6 +26,7 @@ function navigator() {
     '@/context/SfuVerificationContext': { SfuVerificationProvider: 'SfuVerificationProvider' },
     '@/components/SharedWebLink': { default: 'SharedWebLink' },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
+    '@/demo/StudentDemo': { useStudentDemo: () => demo || undefined, StudentDemo: 'StudentDemo' },
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
     '@/context/ConfirmationProvider': { ConfirmationProvider: 'ConfirmationProvider' },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' },
@@ -42,7 +44,7 @@ function navigator() {
     '@/context/RequestsContext': { RequestsProvider: 'RequestsProvider' },
     '@/context/NotificationsContext': { NotificationsProvider: 'NotificationsProvider' },
     '@/context/UnreadMessagesContext': { UnreadMessagesProvider: 'UnreadMessagesProvider' },
-    '@/lib/useAndroidPush': { useAndroidPush() {} },
+    '@/lib/useAndroidPush': { useAndroidPush(id) { if (id) pushes.push(id); } },
     '@/lib/messagingFeatures': { GROUP_MESSAGING_ENABLED: false },
     '@/context/AccountDeletionProvider': { AccountDeletionProvider: 'AccountDeletionProvider' },
     '@/components/AccountStandingGate': { default: 'AccountStandingGate' },
@@ -71,7 +73,7 @@ function navigator() {
     visit(exports.default());
     return { routes, labels, buttons, loading, mounted };
   }
-  return { auth, profile, render, retries: () => retries };
+  return { auth, profile, render, pushes, retries: () => retries };
 }
 
 test('two-step verification gates private providers before they fetch data while preserving deletion receipts', () => {
@@ -87,6 +89,21 @@ test('two-step verification gates private providers before they fetch data while
     assert.ok(!locked.mounted.includes(provider), provider);
     assert.ok(app.render().mounted.includes(provider), provider);
   }
+});
+
+test('sample student can practice student actions without live account or push routes', () => {
+  const app = navigator(true);
+  Object.assign(app.auth, { session: { user: { id: 'sample' } }, isRestoringSession: false });
+  Object.assign(app.profile, { profile: { id: 'sample' }, isProfileComplete: true });
+  const { routes, mounted } = app.render();
+  assert.ok(mounted.includes('StudentDemo'));
+  assert.ok(!mounted.includes('AccountDeletionProvider') && !mounted.includes('AuthProvider'));
+  assert.deepEqual(app.pushes, []);
+  for (const name of ['(tabs)', 'courses/classmates', 'courses/reviews', 'requests/create',
+    'messages/[id]', 'students/[id]', 'safety/report', 'profile/settings', 'profile/blocked']) {
+    assert.ok(routes.includes(name), name);
+  }
+  assert.ok(!routes.some(name => /auth|moderation|profile\/(security|verify-sfu)/.test(name)));
 });
 
 test('startup waits for restoration before offering sign-in or recovery links', () => {

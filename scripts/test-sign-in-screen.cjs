@@ -46,6 +46,7 @@ function screen(params = {}) {
     '@/components/SocialSignInButtons': { __esModule: true, default: 'SocialSignInButtons' },
     '@/assets/images/splash-icon.png': 1,
     '@/components/motion': require('./motion-test-mock.cjs'),
+    '@/demo/StudentDemo': { useStudentDemo: () => undefined, DemoButton: 'DemoButton' },
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' },
     react,

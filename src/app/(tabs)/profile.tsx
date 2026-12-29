@@ -40,7 +40,7 @@ const COLORS = {
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { signOut, user } = useAuth();
+  const { signOut, user, isDemo } = useAuth();
   const { profile } = useProfile();
   const { status: sfuStatus } = useSfuVerification();
   const { avatarSignedUrl, isLoadingAvatar } = useProfileAvatar(profile?.avatarPath);
@@ -149,19 +149,21 @@ export default function ProfileScreen() {
             <View style={styles.accountSection}>
               <Text accessibilityRole="header" style={styles.accountHeading}>Your account</Text>
               <View style={styles.accountActions}>
+                {isDemo ? <Text style={styles.bio}>Sample student verified. Exit the demo to manage a real account.</Text> : <>
                 <ProfileActionRow label="SFU email verification" icon="school-outline"
                   onPress={() => router.push('/profile/verify-sfu')} />
                 <ProfileActionRow label="Two-step verification" icon="shield-checkmark-outline"
                   onPress={() => router.push('/profile/security' as any)} />
+                </>}
                 <ProfileActionRow label="Blocked students" icon="ban-outline"
                   onPress={() => router.push('/profile/blocked' as any)} />
                 <ProfileActionRow label="Account decisions & appeals" accessibilityLabel="Account decisions and appeals"
                   icon="document-text-outline" onPress={() => router.push('/profile/appeals' as any)} />
-                <DeleteAccountButton variant="profile" />
+                {!isDemo && <DeleteAccountButton variant="profile" />}
                 {signOutError ? (
                   <Text accessibilityLiveRegion="polite" style={styles.signOutError}>{signOutError}</Text>
                 ) : null}
-                <ProfileActionRow label="Log Out" icon="log-out-outline" chevron={false}
+                <ProfileActionRow label={isDemo ? "Exit demo" : "Log Out"} icon="log-out-outline" chevron={false}
                   busy={isSigningOut} onPress={() => { void handleSignOut(); }} />
               </View>
             </View>
