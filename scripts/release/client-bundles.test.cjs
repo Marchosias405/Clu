@@ -34,7 +34,8 @@ function fixture(platform, scratch) {
 }
 
 function checkOrigins(text, env, allowedLocalUrls) {
-  const urls = /https?:\/\/(?:\[::1\]|[\w.-]+)(?::\d+)?(?:\/[\w./-]*)?/gi;
+  // Keep userinfo and bracketed IPv6 intact so URL.parse sees the actual host.
+  const urls = /https?:\/\/(?:[^\s/?#"'<>`\\]*@)?(?:\[[\da-f:.]+\]|[\w.-]+)(?::\d+)?(?:\/[\w./-]*)?/gi;
   for (const [literal] of text.matchAll(urls)) {
     const url = URL.parse(literal);
     if (!url) continue;
@@ -153,7 +154,8 @@ test('reject extra settings even when the entry contains the correct URL and key
       checkEntry(source, env);
       fs.writeFileSync(path.join(folder, 'entry.js'), source);
     };
-    const defaults = ['https://localhost.example.org', 'http://localhost:9999', 'http://127.0.0.1:54731/reset-password.html'];
+    const defaults = ['https://localhost.example.org', 'https://[2001:db8::1]', 'http://localhost:9999',
+      'http://127.0.0.1:54731/reset-password.html'];
     const metro = 'http://localhost:8081/';
     if (platform === 'android') defaults.push(metro);
     writeEntry(defaults);
@@ -161,6 +163,8 @@ test('reject extra settings even when the entry contains the correct URL and key
     writeEntry([...defaults, metro]);
     assert.throws(() => checkFiles(folder, env), /Unexpected local origin/);
     for (const stale of ['http://127.0.0.1:54421', 'http://localhost:54321', 'http://[::1]:54321',
+      'http://[0:0:0:0:0:0:0:1]:54321', 'http://[::01]:54321',
+      'http://x:y@127.0.0.1:54421', 'http://user@localhost:9999', 'http://user:p%40ss@[::1]:54321',
       'http://10.0.2.2:54321', 'http://192.168.0.3:57641', 'http://172.16.0.1:54321',
       'http://127.0.0.1:54731', other.EXPO_PUBLIC_SUPABASE_URL]) {
       writeEntry(stale);
