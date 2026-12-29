@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - codex/clu-security-skill
+      - codex/android-web-release-checks
 
 permissions:
   contents: read
@@ -44,3 +45,7 @@ jobs:
 
       - name: Run Clu security regression fixtures
         run: node scripts/check-security.cjs
+
+      - name: Verify Android and web exports with synthetic settings
+        if: github.ref == 'refs/heads/codex/android-web-release-checks'
+        run: npm run security:bundles
