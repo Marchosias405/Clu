@@ -6,7 +6,12 @@ import type { Session } from '@supabase/supabase-js';
 import { SampleAuthProvider } from '@/context/AuthContext';
 import { privateDrafts } from '@/lib/privateDrafts';
 import { startStudentDemo } from '@/lib/supabase';
-import { demoSession, subscribeDemo } from './mode';
+import { demoSession, enterWhenIdle, entryBusy, subscribeDemo } from './mode';
+
+export function useAuthEntry() {
+  const busy = useSyncExternalStore(subscribeDemo, entryBusy, entryBusy);
+  return { busy, enter: enterWhenIdle };
+}
 
 export function useStudentDemo() {
   return useSyncExternalStore(subscribeDemo, demoSession, demoSession);
@@ -22,6 +27,7 @@ export function DemoButton({ disabled }: { disabled: boolean }) {
       await startStudentDemo();
     } catch {
       setFailed(true);
+    } finally {
       setOpening(false);
     }
   };

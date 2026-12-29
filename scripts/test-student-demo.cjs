@@ -68,7 +68,15 @@ test('only a confirmed signed-out state can enter, and late work cannot switch b
   assert.equal(stops, 0);
   assert.equal(mode.isDemo(), false);
   error = null;
-  await runtime.startStudentDemo();
+  await mode.enterWhenIdle(async () => {
+    await runtime.startStudentDemo();
+    assert.equal(runtime.supabase, live, 'pending authentication prevents switching clients');
+  });
+  const opening = runtime.startStudentDemo();
+  assert.equal(mode.entryBusy(), true, 'startup locks before importing the sample client');
+  await mode.enterWhenIdle(() => assert.fail('email authentication raced demo startup'));
+  await opening;
+  await mode.enterWhenIdle(() => assert.fail('stale callback reached auth after demo startup'));
   const sample = runtime.supabase;
   assert.notEqual(sample, live);
   assert.equal(stops, 1);
@@ -167,6 +175,29 @@ test('a new posting gets an offer and an in-app alert without a push token', asy
   assert.equal(notice.event_type, 'offer_created');
   assert.equal(notice.request_id, request);
   assert.equal((await rpc('get_my_push_settings')).registered, false);
+});
+
+test('the demo feed prioritizes older urgent requests before paging without reordering My requests', async () => {
+  const { client, me, rpc } = demo();
+  const myPosts = () => data(client.from('requests').select().eq('owner_id', me));
+  const [older] = await myPosts();
+  const save = (title, urgent, key = null) => rpc('save_my_request', { p_request_id: key, p_payload: {
+    title, category: older.category, room_location: older.room_location, description: older.description,
+    points: older.points, people_needed: 1, deadline_at: older.deadline_at, is_urgent: urgent,
+  } });
+  await save(older.title, true, older.id);
+  // The two regular posts share the demo clock's timestamp, so descending ID breaks the tie.
+  const first = await save('Set up a display', false);
+  const second = await save('Check the sound system', false);
+  const before = await myPosts();
+  assert.ok(before.find(row => row.id === first).created_at > older.created_at);
+  const ids = [];
+  for (let offset = 0; offset < 3; offset++) {
+    const [post] = await rpc('get_request_feed', { p_category: older.category, p_limit: 1, p_offset: offset });
+    ids.push(post.id);
+  }
+  assert.deepEqual(ids, [older.id, second, first]);
+  assert.deepEqual(await myPosts(), before);
 });
 
 test('a withdrawn offer can be renewed without duplicating it', async () => {

@@ -7,6 +7,7 @@ import { Platform } from "react-native";
 import { fetchWithAuthClock, forAuthScheduler, serverNow, startSampleClock } from './serverClock';
 import { env } from "@/lib/env";
 import { credentialStorage, sessionStorageForProject } from './credentialStorage';
+import { activateDemo, enterWhenIdle, isDemo } from '../demo/mode';
 
 // Static rendering has no browser storage. Native runtimes may also have no window.
 const isServerRendering =
@@ -78,9 +79,12 @@ export let supabase = createClient(
 // Selection is one-way for the lifetime of this JS runtime. In particular,
 // a slow sample write can never pick up credentials from a subsequent login.
 export async function startStudentDemo() {
-  const [{ createStudentDemo }, { activateDemo, isDemo }] = await Promise.all([
-    import('../demo/backend'), import('../demo/mode'),
-  ]);
+  if (isDemo()) throw new Error('Sign out first');
+  return enterWhenIdle(openStudentDemo);
+}
+
+async function openStudentDemo() {
+  const { createStudentDemo } = await import('../demo/backend');
   const live = supabase;
   const { data, error } = await live.auth.getSession();
   if (error || data.session || socialVerifier || isDemo()) throw new Error('Sign out first');

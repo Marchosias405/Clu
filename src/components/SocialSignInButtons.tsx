@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { enterWhenIdle } from '../demo/mode';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { MotionPressable as Pressable } from './motion';
 import { availableSocialProviders, startSocialSignIn, type SocialProvider } from '@/lib/socialSignIn';
@@ -35,7 +36,7 @@ export default function SocialSignInButtons({ disabled, onBusy, onError, signup 
     {providers.map(provider => (
       <Pressable key={provider} accessibilityRole="button" disabled={disabled || !!opening}
         accessibilityState={{ disabled: disabled || !!opening, busy: opening === provider }}
-        style={[styles.button, provider === 'google' && styles.googleButton]} onPress={() => void open(provider)}>
+        style={[styles.button, provider === 'google' && styles.googleButton]} onPress={() => void enterWhenIdle(() => open(provider))}>
         {provider === 'google' ? (
           <Image source={require('../assets/images/google-sign-in.png')} accessible={false}
             resizeMode="contain" style={styles.googleLogo} />

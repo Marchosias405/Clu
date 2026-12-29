@@ -114,11 +114,12 @@ export default function BlockStudentControl({ userId, profileId, displayName, ex
         }}>
         <Text style={styles.buttonText}>{ownBlocked ? 'Unblock student' : 'Block student'}</Text>
       </Pressable>
-      {onReport && <Pressable accessibilityRole="button" accessibilityLabel="Report student"
-        style={styles.button} disabled={unavailable} accessibilityState={{ disabled: unavailable }} onPress={onReport}>
-        <Text style={styles.buttonText}>Report student</Text>
-      </Pressable>}
     </> : null}
+    {/* The conversation checks report access independently of block retries. */}
+    {onReport && <Pressable accessibilityRole="button" accessibilityLabel="Report student"
+      style={styles.button} onPress={onReport}>
+      <Text style={styles.buttonText}>Report student</Text>
+    </Pressable>}
     {!state.loading && !state.busy && !state.studentUnavailable && (!state.data || state.restoreFailed) && <Pressable
       accessibilityRole="button" accessibilityLabel="Retry loading block setting" style={styles.button}
       onPress={() => { if (focused.current && foreground.current) void model.refresh(); }}>

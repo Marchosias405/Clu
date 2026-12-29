@@ -1,5 +1,5 @@
 import { AuthBrand, AuthPanel } from "@/components/AuthPanel";
-import { DemoButton } from "@/demo/StudentDemo";
+import { DemoButton, useAuthEntry } from "@/demo/StudentDemo";
 import LegalLinks from "@/components/LegalLinks";
 import SocialSignInButtons from "@/components/SocialSignInButtons";
 import { MotionPressable as Pressable } from '@/components/motion';
@@ -58,7 +58,8 @@ export default function SignUpScreen() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [emailBusy, setIsSubmitting] = useState(false);
   const [socialBusy, setSocialBusy] = useState(false);
-  const isSubmitting = emailBusy || socialBusy;
+  const { busy, enter } = useAuthEntry();
+  const isSubmitting = busy || emailBusy || socialBusy;
   const [isResending, setIsResending] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState<string | null>(
     params.verify === "1" ? (typeof params.email === "string" ? params.email.trim().toLowerCase() : "") : null
@@ -68,8 +69,8 @@ export default function SignUpScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleSignUp = async () => {
-    if (requestInFlight.current || socialBusy) return;
+  const handleSignUp = () => {
+    if (requestInFlight.current || isSubmitting) return;
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!normalizedEmail || !password || !confirmPassword) {
@@ -98,6 +99,10 @@ export default function SignUpScreen() {
       return;
     }
 
+    return enter(() => submitEmail(normalizedEmail, invite));
+  };
+
+  const submitEmail = async (normalizedEmail: string, invite: string) => {
     requestInFlight.current = true;
     setIsSubmitting(true);
     setErrorMessage(null);

@@ -41,12 +41,13 @@ function screen(params = {}) {
     },
     useRef(initial) { return state[cursor++] ??= { current: initial }; },
   };
+  const entry = require('./auth-entry-fixture.cjs')();
   const mocks = {
     '@/components/AuthPanel': { AuthPanel: 'Fragment', AuthBrand: 'Fragment' },
     '@/components/SocialSignInButtons': { __esModule: true, default: 'SocialSignInButtons' },
     '@/assets/images/splash-icon.png': 1,
     '@/components/motion': require('./motion-test-mock.cjs'),
-    '@/demo/StudentDemo': { useStudentDemo: () => undefined, DemoButton: 'DemoButton' },
+    '@/demo/StudentDemo': entry,
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' },
     react,
@@ -81,7 +82,7 @@ function screen(params = {}) {
   function enterCredentials() { fill(emailPlaceholder, email); fill(passwordPlaceholder, password); }
   async function settle() { await new Promise(setImmediate); render(); }
   render();
-  return { input, button, enterCredentials, fill, press, render, calls, routes, settle,
+  return { enter: entry.useAuthEntry().enter, input, button, enterCredentials, fill, press, render, calls, routes, settle,
     text: () => textOf(tree), busy: () => nodes(tree).some(node => node.type === 'ActivityIndicator') };
 }
 
@@ -134,6 +135,28 @@ test('invalid credentials and throttling keep the form editable for a successful
   assert.ok(app.busy(), 'the auth navigator handles successful sign-in');
   assert.doesNotMatch(app.text(), /too many sign-in attempts/i);
   assert.deepEqual(app.routes, []);
+});
+
+test('demo startup and email sign-in exclude each other even before a redraw', async () => {
+  const app = screen();
+  app.enterCredentials();
+  const tap = app.button('Sign In').onPress;
+  let finish;
+  const opening = app.enter(() => new Promise(resolve => { finish = resolve; }));
+  tap();
+  app.render();
+  assert.equal(app.button('Sign In').disabled, true);
+  assert.equal(app.input(passwordPlaceholder).editable, false);
+  assert.equal(app.calls.length, 0);
+  finish();
+  await opening;
+  app.render();
+  app.press('Sign In');
+  assert.equal(app.calls.length, 1);
+  await app.enter(() => assert.fail('demo started while signing in'));
+  app.calls[0].reject(new Error('offline'));
+  await app.settle();
+  assert.equal(app.button('Sign In').disabled, false);
 });
 
 test('keyboard submit and a button tap before redraw start only one attempt', async () => {

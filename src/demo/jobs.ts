@@ -264,9 +264,13 @@ export function createJobs(state: DemoState): DemoHandler {
       return;
     }
     switch (name) {
-      case 'get_request_feed':
-        return page(jobs.filter(j => active(j) && !blocked.has(j.owner_id) &&
-          (!a.p_category || a.p_category === j.category)), a);
+      case 'get_request_feed': {
+        const feed = jobs.filter(j => active(j) && !blocked.has(j.owner_id) &&
+          (!a.p_category || a.p_category === j.category));
+        feed.sort((left, right) => Number(right.is_urgent) - Number(left.is_urgent)
+          || right.created_at.localeCompare(left.created_at) || right.id.localeCompare(left.id));
+        return page(feed, a);
+      }
       case 'my_pending_offer_counts':
         return a.p_ids.map((key: string) => ({ request_id: key,
           pending_count: visibleOffers().filter(o => o.request_id === key && o.status === 'pending').length }));

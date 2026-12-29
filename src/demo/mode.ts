@@ -9,6 +9,22 @@ export function trySampleInvite() {
   return sampleInvite?.() ?? false;
 }
 const listeners = new Set<() => void>();
+let entering = false;
+export const entryBusy = () => entering || !!current;
+
+// Claim the entry path before the first await. A second tap can arrive
+// before React disables the form, even from another mounted auth screen.
+export async function enterWhenIdle(action: () => Promise<void>) {
+  if (entryBusy()) return;
+  entering = true;
+  try {
+    listeners.forEach(listener => listener());
+    await action();
+  } finally {
+    entering = false;
+    listeners.forEach(listener => listener());
+  }
+}
 
 export const demoSession = () => current;
 export const isDemo = () => !!current;

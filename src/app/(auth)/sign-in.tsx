@@ -1,5 +1,5 @@
 import { AuthBrand, AuthPanel } from "@/components/AuthPanel";
-import { DemoButton } from "@/demo/StudentDemo";
+import { DemoButton, useAuthEntry } from "@/demo/StudentDemo";
 import LegalLinks from "@/components/LegalLinks";
 import SocialSignInButtons from "@/components/SocialSignInButtons";
 import { MotionPressable as Pressable } from '@/components/motion';
@@ -43,12 +43,13 @@ export default function SignInScreen() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [emailBusy, setIsSubmitting] = useState(false);
   const [socialBusy, setSocialBusy] = useState(false);
-  const isSubmitting = emailBusy || socialBusy;
+  const { busy, enter } = useAuthEntry();
+  const isSubmitting = busy || emailBusy || socialBusy;
   const submitInFlight = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleSignIn = async () => {
-    if (submitInFlight.current || socialBusy) return;
+  const handleSignIn = () => {
+    if (submitInFlight.current || isSubmitting) return;
     const normalizedEmail = email.trim();
 
     if (!normalizedEmail || !password) {
@@ -56,6 +57,10 @@ export default function SignInScreen() {
       return;
     }
 
+    return enter(() => submitEmail(normalizedEmail));
+  };
+
+  const submitEmail = async (normalizedEmail: string) => {
     submitInFlight.current = true;
     setIsSubmitting(true);
     setErrorMessage(null);

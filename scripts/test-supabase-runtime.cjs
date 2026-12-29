@@ -36,6 +36,7 @@ function production(os, storage, createClient, browserWindow, returnModule = fal
     '@/lib/env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
   };
   const globals = browserWindow === undefined ? {} : { window: browserWindow, navigator: { locks: {} } };
+  modules['../demo/mode'] = load('../demo/mode.ts', {});
   modules['./credentialMigration'] = load('credentialMigration.ts', {});
   modules['expo-secure-store'] = storage.keychain;
   modules['react-native-quick-crypto'] = { ...crypto, Buffer };
