@@ -233,6 +233,9 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     app.press('Cancel'); stale(); await app.settle();
     assert.equal(input(), undefined);
     assert.equal(app.opens.length + app.navigation.length + app.sends.length, 0);
+    app.press('Message'); await app.settle();
+    assert.equal(input().props.value, '');
+    assert.equal(input().props.editable, true);
     pass('Empty, invisible, oversized and cancelled introductions never open or create a thread');
   }
   {
@@ -270,19 +273,25 @@ const pass = name => { checks++; console.log('PASS ' + name); };
   async function backgroundSend() {
     const draft = await introduction();
     const { app, type, input } = draft;
-    type('  This is for B  '); app.press('Send'); await app.settle();
+    type('  Hello  '); app.press('Send'); await app.settle();
     app.opens[0].resolve(CHAT); await app.settle();
     assert.equal(app.sends.length, 1);
     app.appState('background'); await app.settle();
     assert.equal(input(), undefined);
     return draft;
   }
-  {
+  for (const cancelAndReopen of [false, true]) {
     const { app, input } = await backgroundSend();
     app.appState('active'); await app.settle();
     assert.equal(input(), undefined);
     app.press('Message'); await app.settle();
-    assert.equal(input().props.value, 'This is for B');
+    if (cancelAndReopen) {
+      app.press('Cancel'); await app.settle();
+      assert.equal(input(), undefined);
+      assert.equal(app.navigation.length, 0);
+      app.press('Message'); await app.settle();
+    }
+    assert.equal(input().props.value, 'Hello');
     assert.equal(input().props.editable, false);
     app.press('Retry'); await app.settle();
     app.opens[1].resolve(CHAT); await app.settle();
@@ -293,7 +302,9 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     app.sends[1].resolve({}); await app.settle();
     assert.equal(app.navigation.length, 1);
     assert.equal(app.navigation[0].params.id, CHAT);
-    pass('A foreground retry uses the same outbound ID and text even if the original send finishes late');
+    pass(cancelAndReopen
+      ? 'Closing and reopening a pending introduction preserves the original outbound ID and text'
+      : 'A foreground retry uses the same outbound ID and text even if the original send finishes late');
   }
   {
     const { app, input } = await backgroundSend();

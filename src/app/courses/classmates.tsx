@@ -310,7 +310,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
 
   const closeIntroduction = () => {
     if (opening.current || !introduction || introduction.epoch !== focusEpoch.current) return;
-    pendingIntroductions.current.delete(introduction.profileId);
+    // Closing clears unsent text, but a dispatched send can still commit. Keep its retry ID.
     ++focusEpoch.current;
     setIntroduction(null);
   };

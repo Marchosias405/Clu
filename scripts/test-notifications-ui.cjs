@@ -334,9 +334,16 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     failure = new Error('Default FirebaseApp is not initialized');
     await assert.rejects(api.androidPushToken(true), api.PushUnavailable);
   });
-  for (const [os, permission, isDemo = false] of [['android', true], ['android', false], ['web', false], ['android', true, true]]) {
-    await test(`push opt-in on ${os} with device permission ${permission} in ${isDemo ? 'demo' : 'ordinary'} mode`, async () => {
-      let settings = { registered: false, push_enabled: false, messages: true };
+  for (const { os, permission, isDemo = false, registered = false, failure } of [
+    { os: 'android', permission: true }, { os: 'android', permission: false },
+    { os: 'web', permission: false }, { os: 'android', permission: true, isDemo: true },
+    { os: 'android', permission: true, registered: true },
+    { os: 'android', permission: true, registered: true, failure: 'token' },
+    { os: 'android', permission: true, registered: true, failure: 'preference' },
+  ]) {
+    await test(`push opt-in on ${os}, permission=${permission}, demo=${isDemo}, registered=${registered}, failure=${failure ?? 'none'}`, async () => {
+      let settings = { registered, push_enabled: false, messages: true };
+      let rejectToken = failure === 'token';
       const calls = [], effects = [], values = [], refs = [];
       let stateIndex = 0, refIndex = 0;
       const screen = production('src/app/notification-preferences.tsx', {
@@ -350,15 +357,43 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
         '../context/AuthContext': { useAuth: () => ({user: {id: A}, isDemo}) },
         '../lib/androidPush': { onAndroidPushReconnect: () => () => {}, androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
           connectAndroidPush: async (_, token) => { calls.push(['register', token]); return settings = {...settings, registered: !!token}; },
-          androidPushToken: async prompt => { calls.push(['permission', prompt]); return permission ? 'fixture-token' : null; } },
+          androidPushToken: async prompt => {
+            calls.push(['permission', prompt]);
+            if (rejectToken) { rejectToken = false; throw new Error('private token error'); }
+            return permission ? 'fixture-token' : null;
+          } },
         '../lib/notifications': { loadPushSettings: async () => settings,
-          savePushPreference: async (_, key, enabled) => { calls.push([key, enabled]); return settings = {...settings, [key]: enabled}; },
+          savePushPreference: async (_, key, enabled) => {
+            calls.push([key, enabled]);
+            if (failure === 'preference') throw new Error('private save error');
+            return settings = {...settings, [key]: enabled};
+          },
         },
       }).default();
       function render() { stateIndex = refIndex = 0; return screen.type(screen.props); }
       render(); effects[0](); await flush();
       const toggle = nodes(render()).find(n => n.props.accessibilityLabel === 'Allow push notifications');
       toggle.props.onValueChange(true); await flush();
+      if (failure === 'preference') {
+        assert.deepEqual(calls, [['push_enabled', true]]);
+        assert.match(textOf(render()), /Could not confirm your push settings/);
+        assert.doesNotMatch(textOf(render()), /saved|Retry connection|private save error/);
+        return;
+      }
+      if (failure === 'token') {
+        const view = render();
+        assert.equal(nodes(view).find(n => n.props.accessibilityLabel === 'Allow push notifications').props.value, true);
+        assert.deepEqual(calls, [['push_enabled', true], ['permission', true]]);
+        assert.match(textOf(view), /This phone is registered/);
+        assert.match(textOf(view), /saved.*reconnect/i);
+        assert.doesNotMatch(textOf(view), /Could not confirm your push settings|private token error|Connected for push/);
+        nodes(view).find(n => n.props.onPress && textOf(n) === 'Retry connection').props.onPress();
+        await flush();
+        assert.deepEqual(calls, [['push_enabled', true], ['permission', true], ['permission', true], ['register', 'fixture-token']]);
+        assert.match(textOf(render()), /Connected for push notifications/);
+        assert.doesNotMatch(textOf(render()), /Retry connection/);
+        return;
+      }
       if (isDemo) {
         assert.deepEqual(calls, [['push_enabled', true]]);
         assert.equal(settings.registered, false);

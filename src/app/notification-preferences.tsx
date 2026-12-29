@@ -25,6 +25,7 @@ function Preferences({ userId }: { userId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [warning, setWarning] = useState('');
+  const [connectionError, setConnectionError] = useState('');
   const android = !isDemo && Platform.OS === 'android';
   const active = useRef(false);
   const locked = useRef(false);
@@ -37,8 +38,9 @@ function Preferences({ userId }: { userId: string }) {
       const result = await action();
       if (!active.current || recheck.current) return;
       setSettings(result);
+      if (!result.push_enabled) setConnectionError('');
       if (android && result.registered && result.push_enabled) {
-        const message = await androidAlertWarning(result);
+        const message = await androidAlertWarning(result).catch(() => 'Could not check Android notification permissions.');
         if (active.current && !recheck.current) setWarning(message);
       }
     } catch (cause) {
@@ -61,24 +63,43 @@ function Preferences({ userId }: { userId: string }) {
       if (locked.current) recheck.current = true;
       else void reload();
     };
-    const unsubscribe = android ? onAndroidPushReconnect(userId, requestRefresh) : null;
+    const unsubscribe = android ? onAndroidPushReconnect(userId, () => {
+      setConnectionError('');
+      requestRefresh();
+    }) : null;
     void reload();
     const listener = android ? AppState.addEventListener('change', state => { if (state === 'active') requestRefresh(); }) : null;
     return () => { active.current = false; unsubscribe?.(); listener?.remove(); };
   }, [android, reload, userId]);
-  const registerDevice = async () => {
-    if (isDemo) return loadPushSettings(userId);
-    const token = await androidPushToken(true);
-    if (!active.current) throw new Error('Screen closed');
-    if (!token) { setWarning('Allow notifications in Android settings, then connect again.'); return loadPushSettings(userId); }
-    return connectAndroidPush(userId, token, () => active.current);
+  const registerDevice = async (saved: PushSettings) => {
+    // Keep the confirmed account preference separate from this phone's connection.
+    // Even an existing registration needs to record consent for this account.
+    if (!android || !saved.push_enabled) return saved;
+    setConnectionError('');
+    try {
+      const token = await androidPushToken(true);
+      if (!active.current) return saved;
+      if (!token) { setWarning('Allow notifications in Android settings, then connect again.'); return saved; }
+      return await connectAndroidPush(userId, token, () => active.current);
+    } catch (cause) {
+      if (active.current) setConnectionError(cause instanceof PushUnavailable
+        ? 'Your preference is saved. This build needs Android push setup.'
+        : saved.registered ? 'Your preference is saved, but this phone couldn’t reconnect.'
+        : 'Your preference is saved, but this phone couldn’t connect.');
+      return saved;
+    }
   };
-  const connect = () => run(() => settings?.registered ? connectAndroidPush(userId, null, () => active.current) : registerDevice());
+  const connect = () => settings && run(async () => {
+    if (!settings.registered) return registerDevice(settings);
+    const result = await connectAndroidPush(userId, null, () => active.current);
+    if (active.current) setConnectionError('');
+    return result;
+  });
   const changePreference = (key: PushPreference, enabled: boolean) => run(async () => {
     const saved = await savePushPreference(userId, key, enabled);
     if (android && active.current && key === 'push_enabled' && enabled) {
       setSettings(saved);
-      return registerDevice();
+      return registerDevice(saved);
     }
     return saved;
   });
@@ -109,7 +130,14 @@ function Preferences({ userId }: { userId: string }) {
             <Text style={styles.heading}>This device</Text>
             <Text style={styles.body}>{!settings.push_enabled ? 'Turn on push notifications to get alerts on this phone.' :
               !settings.registered ? 'Connect this phone to receive alerts when Clu is in the background.' :
-              warning || error || busy ? 'This phone is registered.' : 'Connected for push notifications.'}</Text>
+              warning || error || connectionError || busy ? 'This phone is registered.' : 'Connected for push notifications.'}</Text>
+            {settings.push_enabled && !!connectionError && <>
+              <Text accessibilityRole="alert" style={styles.body}>{connectionError}</Text>
+              {settings.registered && <Pressable accessibilityRole="button" disabled={busy} onPress={() => void run(() => registerDevice(settings))}
+                style={styles.actionButton} accessibilityState={{ disabled: busy, busy }}>
+                <Text style={styles.action}>Retry connection</Text>
+              </Pressable>}
+            </>}
             {(settings.push_enabled || settings.registered) && <Pressable accessibilityRole="button" disabled={busy} onPress={connect} style={styles.actionButton} accessibilityState={{ disabled: busy, busy }}>
               <Text style={styles.action}>{settings.registered ? 'Disconnect this device' : 'Connect this device'}</Text>
             </Pressable>}
