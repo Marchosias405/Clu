@@ -1,27 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { openRequestConversation } from '../lib/messages';
 import { loadRequestConversationAssignments } from '../lib/requestConversations';
 import type { RequestConversationAssignment } from '../lib/requestConversations';
 
-type Props = { requestId: string; requestRevision: string; disabled?: boolean; collapsible?: boolean };
-const labels = { reserved: 'Accepted assignment', released: 'Ended assignment', settled: 'Completed assignment' };
+type Props = { requestId: string; requestRevision: string; disabled?: boolean };
 
-export default function RequestConversation({ requestId, requestRevision, disabled = false, collapsible }: Props) {
+export default function RequestConversation({ requestId, requestRevision, disabled = false }: Props) {
   const { user } = useAuth();
   // Reset identity-sensitive state immediately if an account or route changes.
   return user ? <AssignmentChats key={`${user.id}:${requestId}:${requestRevision}`} userId={user.id} requestId={requestId}
-    requestRevision={requestRevision} disabled={disabled} collapsible={collapsible} /> : null;
+    requestRevision={requestRevision} disabled={disabled} /> : null;
 }
 
-function AssignmentChats({ userId, requestId, disabled, collapsible }: Props & { userId: string }) {
-  const [expanded, setExpanded] = useState(!collapsible);
+function AssignmentChats({ userId, requestId, disabled }: Props & { userId: string }) {
   const router = useRouter();
   const [items, setItems] = useState<RequestConversationAssignment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [openError, setOpenError] = useState('');
   const [hasMore, setHasMore] = useState(false);
@@ -45,8 +42,10 @@ function AssignmentChats({ userId, requestId, disabled, collapsible }: Props & {
       const page = await loadRequestConversationAssignments(userId, requestId, append ? nextRound.current : null);
       if (!active.current || ticket !== generation.current) return;
       // The client rejects any round at or above the previous page's cursor.
-      setItems(previous => append ? [...previous, ...page.items] : page.items);
-      setLoaded(true); setHasMore(page.hasMore); nextRound.current = page.nextRound; setError('');
+      // Active pairs already have a Message action on the offer or poster card.
+      const ended = page.items.filter(item => item.status !== 'reserved');
+      setItems(previous => append ? [...previous, ...ended] : ended);
+      setHasMore(page.hasMore); nextRound.current = page.nextRound; setError('');
     } catch {
       if (active.current && ticket === generation.current) setError('Unable to load assignment chats. Check your connection and refresh.');
     } finally {
@@ -56,7 +55,7 @@ function AssignmentChats({ userId, requestId, disabled, collapsible }: Props & {
 
   useFocusEffect(useCallback(() => {
     active.current = true; ++epoch.current;
-    setItems([]); setLoaded(false); setError(''); setOpenError(''); setHasMore(false); nextRound.current = null;
+    setItems([]); setError(''); setOpenError(''); setHasMore(false); nextRound.current = null;
     void load();
     return () => { active.current = false; ++epoch.current; ++generation.current; reading.current = false; };
   }, [load]));
@@ -91,51 +90,32 @@ function AssignmentChats({ userId, requestId, disabled, collapsible }: Props & {
     }
   };
 
-  if (loaded && !items.length && !loading && !error) return null;
+  if (!items.length && !hasMore && !error) return null;
   const blocked = Boolean(disabled || loading || openingRound !== null);
-  if (collapsible && !expanded) {
-    if (!loaded && !error) return null;
-    return <Pressable accessibilityRole="button" accessibilityState={{ expanded: false }} disabled={blocked}
-      style={[styles.secondary, { marginTop: 16 }]} onPress={() => setExpanded(true)}>
-      <Text style={styles.secondaryText}>Show assignment chats</Text>
-    </Pressable>;
-  }
   return <View style={styles.section}>
-    {collapsible && <Pressable accessibilityRole="button" accessibilityState={{ expanded: true }}
-      style={styles.secondary} onPress={() => setExpanded(false)}><Text style={styles.secondaryText}>Hide assignment chats</Text></Pressable>}
-    <Text style={styles.heading}>Assignment chats</Text>
-    {!!items.length && <Text style={styles.text}>Each chat is shared with that assignment’s poster and helper, and stays available after it ends.</Text>}
-    {loading && <ActivityIndicator accessibilityLabel="Loading assignment chats" color="#9B1C31" />}
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     {!!openError && <Text accessibilityRole="alert" style={styles.error}>{openError}</Text>}
-    {(loaded || !!error) && <Pressable accessibilityRole="button" style={styles.secondary} disabled={blocked}
-      onPress={() => { void load(); }}><Text style={styles.secondaryText}>Refresh chats</Text></Pressable>}
-    {items.map(assignment => <View key={assignment.offer_round} style={styles.card}>
-      <View>
-        <Text style={styles.title}>{labels[assignment.status]}</Text>
-        <Text style={styles.text}>Round {assignment.offer_round}</Text>
-      </View>
-      <Pressable accessibilityRole="button" disabled={blocked} style={[styles.primary, blocked && styles.disabled]}
-        onPress={() => { void open(assignment); }}>
-        <Text style={styles.primaryText}>{openingRound === assignment.offer_round ? 'Opening chat…'
-          : assignment.poster_id === userId ? 'Message helper' : 'Message poster'}</Text>
-      </Pressable>
-    </View>)}
-    {hasMore && <Pressable accessibilityRole="button" style={styles.secondary} disabled={blocked}
-      onPress={() => { void load(true); }}><Text style={styles.secondaryText}>Load older assignments</Text></Pressable>}
+    {!!error && <Pressable accessibilityRole="button" disabled={blocked} style={styles.action}
+      onPress={() => { void load(); }}><Text style={styles.link}>Retry</Text></Pressable>}
+    {items.map(assignment => {
+      const label = assignment.poster_id === userId ? 'Message helper' : 'Message poster';
+      return <Pressable key={assignment.offer_round} accessibilityRole="button"
+        accessibilityLabel={`${label} for round ${assignment.offer_round}`} disabled={blocked}
+        style={[styles.action, blocked && styles.disabled]} onPress={() => { void open(assignment); }}>
+        <Text style={styles.link}>{openingRound === assignment.offer_round ? 'Opening chat…' : label}</Text>
+        <Text style={styles.round}>Round {assignment.offer_round}</Text>
+      </Pressable>;
+    })}
+    {hasMore && <Pressable accessibilityRole="button" style={styles.action} disabled={blocked}
+      onPress={() => { void load(true); }}><Text style={styles.link}>{loading ? 'Loading…' : 'Older chats'}</Text></Pressable>}
   </View>;
 }
 
 const styles = StyleSheet.create({
-  section: { marginTop: 24, gap: 12 },
-  heading: { color: '#2B2525', fontSize: 20, fontWeight: '800' },
-  text: { color: '#8C8585', fontSize: 14, lineHeight: 21 },
+  section: { marginTop: 12 },
+  action: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  round: { color: '#635C5C', fontSize: 14 },
   error: { color: '#9B1C31', fontSize: 14, lineHeight: 21 },
-  card: { borderWidth: 1, borderColor: '#ECE3E3', borderRadius: 14, padding: 14, gap: 12 },
-  title: { color: '#2B2525', fontSize: 15, fontWeight: '700' },
-  primary: { backgroundColor: '#9B1C31', padding: 14, borderRadius: 12, alignItems: 'center' },
-  primaryText: { color: '#FFFFFF', fontWeight: '800', fontSize: 15 },
+  link: { color: '#9B1C31', fontWeight: '700', fontSize: 15 },
   disabled: { opacity: 0.5 },
-  secondary: { borderWidth: 1, borderColor: '#E8CDCD', padding: 12, borderRadius: 12, alignItems: 'center' },
-  secondaryText: { color: '#9B1C31', fontWeight: '700', fontSize: 14 },
 });

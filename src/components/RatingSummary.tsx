@@ -81,7 +81,7 @@ export default function RatingSummary({ profileId, requestId, compact = false }:
         <Text style={styles.score}>{Number(visible.average_score).toFixed(1)} / 5</Text>
         <Text style={styles.text}>Based on {visible.rating_count} {visible.rating_count === 1 ? 'rating' : 'ratings'}</Text>
       </View> : <Text style={styles.text}>No published ratings yet.</Text>}
-      <Text style={styles.text}>Ratings count as soon as either person rates a completed or cancelled job.</Text>
+      <Text style={styles.text}>Published ratings count right away. Private ratings count once both people have rated.</Text>
     </>}
   </View>;
 }

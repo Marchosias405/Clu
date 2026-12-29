@@ -9,6 +9,7 @@ import { NotificationPage } from '../components/NotificationLayout';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationsContext';
 import { createNotificationInbox } from '../lib/notificationInbox';
+import { onAndroidPushReconnect } from '../lib/androidPush';
 import { getNotificationTarget, loadPushSettings } from '../lib/notifications';
 import type { NotificationItem } from '../types/notifications';
 
@@ -35,14 +36,19 @@ function AccountNotifications({ userId, android }: { userId: string; android: bo
 
   useFocusEffect(useCallback(() => {
     if (!android) return;
-    let current = true;
-    setPushHint('');
-    void loadPushSettings(userId).then(settings => {
-      if (!current) return;
-      if (!settings.push_enabled) setPushHint('Turn on background alerts');
-      else if (!settings.registered) setPushHint('Connect this phone for background alerts');
-    }).catch(() => { /* The inbox still works if settings are offline. */ });
-    return () => { current = false; };
+    let revision = 0;
+    const reload = () => {
+      const ticket = ++revision;
+      setPushHint('');
+      void loadPushSettings(userId).then(settings => {
+        if (ticket !== revision) return;
+        if (!settings.push_enabled) setPushHint('Turn on background alerts');
+        else if (!settings.registered) setPushHint('Connect this phone for background alerts');
+      }).catch(() => { /* The inbox still works if settings are offline. */ });
+    };
+    const unsubscribe = onAndroidPushReconnect(userId, reload);
+    reload();
+    return () => { ++revision; unsubscribe(); };
   }, [android, userId]));
 
   useFocusEffect(useCallback(() => {

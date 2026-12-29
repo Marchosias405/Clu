@@ -44,6 +44,15 @@ export async function androidAlertWarning(settings: PushSettings) {
 // connection on this installation, never the Expo token or a different user's choice.
 const consentKey = (account: string) => 'clu.push.' + env.appEnvironment + '.' + account;
 const optedIn = async (account: string) => await SecureStore.getItemAsync(consentKey(account)) === env.supabaseUrl;
+// A foreground reconnect can finish after a screen's first settings read.
+// Invalidate that account only. Never cache or replay a previous login's settings.
+const reconnectListeners = new Set<(account: string) => void>();
+export function onAndroidPushReconnect(account: string, reload: () => void) {
+  const listener = (id: string) => { if (id === account) reload(); };
+  reconnectListeners.add(listener);
+  return () => { reconnectListeners.delete(listener); };
+}
+
 let pending = Promise.resolve();
 function inOrder<T>(task: () => Promise<T>) {
   const result = pending.then(task);
@@ -76,7 +85,10 @@ export async function refreshAndroidPush(account: string, active: () => boolean,
       }
     } else if (await optedIn(account) && active()) {
       // The user may have disconnected while Android retrieved the token.
-      await savePushDevice(account, token);
+      const saved = await savePushDevice(account, token);
+      if (saved.registered && active()) {
+        for (const listener of reconnectListeners) listener(account);
+      }
     }
   });
 }

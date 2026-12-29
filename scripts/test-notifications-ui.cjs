@@ -38,7 +38,7 @@ const flush = async () => { for (let i = 0; i < 10; ++i) await Promise.resolve()
 
 function harness(options = {}) {
   let userId = options.userId === undefined ? A : options.userId;
-  let changed, background, cleanupFocus;
+  let changed, background;
   const focus = [], effects = [], calls = [], pushes = [];
   const state = { items: [item], unreadCount: 1, loaded: true, loading: false, refreshing: false,
     loadingMore: false, hasMore: false, error: null, mutatingIds: [], markingAllRead: false, ...options.state };
@@ -63,17 +63,18 @@ function harness(options = {}) {
     '../context/NotificationsContext': { useNotifications: () => ({ refreshUnread: async () => { calls.push(['badge']); },
       subscribeNotifications: listener => { changed = listener; return () => {}; } }) },
     '../lib/notificationInbox': { createNotificationInbox: id => { calls.push(['model', id]); return model; } },
-    '../lib/notifications': { loadPushSettings: async () => {calls.push(['push-settings']);return options.settings;}, getNotificationTarget: row => row.navigation_key === 'account_notice' ? { pathname: '/profile/appeals' } : row.request_id ? { pathname: '/requests/[id]', params: { id: row.request_id } }
+    '../lib/androidPush': {onAndroidPushReconnect: options.onReconnect ?? (() => () => {})},
+    '../lib/notifications': { loadPushSettings: async () => {calls.push(['push-settings']);return options.readPushSettings?.() ?? options.settings;}, getNotificationTarget: row => row.navigation_key === 'account_notice' ? { pathname: '/profile/appeals' } : row.request_id ? { pathname: '/requests/[id]', params: { id: row.request_id } }
       : row.conversation_id ? { pathname: '/messages/[id]', params: { id: row.conversation_id } } : null },
   };
   const component = production('src/app/notifications.tsx', modules).default;
   const outer = component();
   const tree = outer ? outer.type(outer.props) : null;
   effects.forEach(callback => callback());
-  focus.forEach(callback => { cleanupFocus = callback(); });
+  const cleanupFocus = focus.map(callback => callback());
   const list = nodes(tree).find(node => node.type === 'FlatList');
   return { state, calls, pushes, tree, list, outer, account: id => { userId = id; return component(); },
-    row: (value = item) => list.props.renderItem({ item: value }), blur: () => cleanupFocus?.(),
+    row: (value = item) => list.props.renderItem({ item: value }), blur: () => cleanupFocus.forEach(cleanup => cleanup?.()),
     background: () => background?.('background'), changed: () => changed?.(null) };
 }
 
@@ -177,6 +178,77 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     assert.equal(demo.calls.some(call => call[0] === 'push-settings'), false);
   });
 
+  await test('a reconnect clears the inbox prompt and ignores earlier reads and late answers after blur', async () => {
+    const slow = deferred(), late = deferred();
+    let reconnect, reads = 0;
+    const h = harness({os:'android',
+      onReconnect: (id, reload) => { assert.equal(id,A); reconnect = reload; return () => { reconnect = null; }; },
+      readPushSettings: () => [slow.promise, {push_enabled:true, registered:false},
+        {push_enabled:true, registered:true}, late.promise][reads++],
+    });
+    reconnect();
+    await flush();
+    assert.deepEqual(h.calls.at(-1), ['state', 'Connect this phone for background alerts']);
+    reconnect();
+    await flush();
+    slow.resolve({push_enabled:true, registered:false});
+    await flush();
+    assert.deepEqual(h.calls.findLast(call => call[0] === 'state'), ['state', '']);
+    reconnect();
+    h.blur();
+    assert.equal(reconnect, null);
+    const count = h.calls.length;
+    late.resolve({push_enabled:true, registered:false});
+    await flush();
+    assert.equal(h.calls.length,count);
+  });
+
+  await test('a reconnect racing preferences reloads after a pending read or disconnect, and stops on logout', async () => {
+    const initial = deferred(), disconnect = deferred(), late = deferred();
+    const effects = [], values = [], refs = [];
+    let reconnect, reads = 0, stateIndex = 0, refIndex = 0;
+    const connected = {push_enabled:true, registered:true};
+    const disconnected = {push_enabled:true, registered:false};
+    const screen = production('src/app/notification-preferences.tsx', {
+      react: { createElement, useCallback: fn => fn, useEffect: fn => effects.push(fn),
+        useRef(value) { const i = refIndex++; return refs[i] ??= {current:value}; },
+        useState(value) { const i = stateIndex++; return [values[i] ?? value, next => {values[i] = next;}]; } },
+      'expo-router': {useRouter: () => ({})},
+      'react-native': {Platform:{OS:'android',select:() => undefined}, StyleSheet:{create:value=>value},
+        AppState:{addEventListener:()=>({remove(){}})}},
+      '../components/ScreenHeader': {}, '../components/NotificationLayout': {}, '../constants/actionStyles': {},
+      '../context/AuthContext': {useAuth: () => ({user:{id:A}})},
+      '../lib/androidPush': { androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
+        onAndroidPushReconnect: (id,reload) => {assert.equal(id,A); reconnect=reload; return () => { reconnect=null; };},
+        connectAndroidPush: (id,token) => {assert.equal(id,A);assert.equal(token,null);return disconnect.promise;},
+      },
+      '../lib/notifications': {loadPushSettings: async id => {
+        assert.equal(id,A);
+        return [initial.promise,connected,disconnected,late.promise][reads++];
+      }},
+    }).default();
+    function render() { stateIndex = refIndex = 0; return screen.type(screen.props); }
+    render();
+    const unmount = effects[0]();
+    reconnect();
+    initial.resolve(disconnected);
+    await flush();
+    assert.match(textOf(render()), /Connected for push notifications/);
+    const button = nodes(render()).find(n => n.props.onPress && textOf(n) === 'Disconnect this device');
+    button.props.onPress();
+    reconnect();
+    disconnect.resolve(disconnected);
+    await flush();
+    assert.match(textOf(render()), /Connect this device/);
+    reconnect();
+    unmount();
+    assert.equal(reconnect,null);
+    late.resolve(connected);
+    await flush();
+    assert.match(textOf(render()), /Connect this device/);
+    assert.equal(reads,4);
+  });
+
   await test('Android reconnects only a previously connected account on this phone and backend', async () => {
     const storage = new Map(), calls = [];
     const settings = { registered: false, push_enabled: true, messages: true };
@@ -206,6 +278,9 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
         refreshPushDevice: async id => {calls.push([id,'refresh']);return {...settings};},
       },
     });
+    let recovered = 0;
+    const stop = api.onAndroidPushReconnect(A, () => { ++recovered; });
+    api.onAndroidPushReconnect(B, () => assert.fail('leaked registration change to another account'));
     await api.refreshAndroidPush(A, active);
     assert.deepEqual(calls, [], 'account switch alone is not permission to connect a new phone');
     await api.connectAndroidPush(A,'initial-token',active);
@@ -226,6 +301,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     assert.equal(calls.length, 1);
     await api.refreshAndroidPush(A, active);
     assert.deepEqual(calls.at(-1), [A,'rotated-token']);
+    assert.equal(recovered,1);
     settings.registered = true;
     await api.refreshAndroidPush(A,active);
     assert.deepEqual(calls.at(-1), [A,'refresh']);
@@ -239,6 +315,8 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     await api.refreshAndroidPush(A,active);
     assert.equal(storage.size, 0);
     assert.deepEqual(calls.slice(3), [[A,null]], 'disconnect wins over stale reconnect');
+    assert.equal(recovered,1,'stale reconnect must not announce a restored device');
+    stop();
     failure = new Error('Default FirebaseApp is not initialized');
     await assert.rejects(api.androidPushToken(true), api.PushUnavailable);
   });
@@ -256,7 +334,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
           AppState:{addEventListener:()=>({remove(){}})}, Switch: 'Switch', StyleSheet: { create: value => value } },
         '../components/ScreenHeader': {}, '../components/NotificationLayout': {}, '../constants/actionStyles': {},
         '../context/AuthContext': { useAuth: () => ({user: {id: A}, isDemo}) },
-        '../lib/androidPush': { androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
+        '../lib/androidPush': { onAndroidPushReconnect: () => () => {}, androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
           connectAndroidPush: async (_, token) => { calls.push(['register', token]); return settings = {...settings, registered: !!token}; },
           androidPushToken: async prompt => { calls.push(['permission', prompt]); return permission ? 'fixture-token' : null; } },
         '../lib/notifications': { loadPushSettings: async () => settings,

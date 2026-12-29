@@ -5,7 +5,7 @@ import ScreenHeader from '../components/ScreenHeader';
 import { NotificationPage, PreferencesSection } from '../components/NotificationLayout';
 import { actionButton, actionButtonText } from '../constants/actionStyles';
 import { useAuth } from '../context/AuthContext';
-import { androidAlertWarning, androidPushToken, connectAndroidPush, PushUnavailable } from '../lib/androidPush';
+import { androidAlertWarning, androidPushToken, connectAndroidPush, onAndroidPushReconnect, PushUnavailable } from '../lib/androidPush';
 import { loadPushSettings, savePushPreference } from '../lib/notifications';
 import type { PushPreference, PushSettings } from '../lib/notifications';
 
@@ -28,17 +28,18 @@ function Preferences({ userId }: { userId: string }) {
   const android = !isDemo && Platform.OS === 'android';
   const active = useRef(false);
   const locked = useRef(false);
-  const run = useCallback(async (action: () => Promise<PushSettings>) => {
+  const recheck = useRef(false);
+  const run = useCallback(async function perform(action: () => Promise<PushSettings>) {
     if (locked.current) return;
     locked.current = true;
     setBusy(true); setError(''); setWarning('');
     try {
       const result = await action();
-      if (!active.current) return;
+      if (!active.current || recheck.current) return;
       setSettings(result);
       if (android && result.registered && result.push_enabled) {
         const message = await androidAlertWarning(result);
-        if (active.current) setWarning(message);
+        if (active.current && !recheck.current) setWarning(message);
       }
     } catch (cause) {
       if (active.current) setError(cause instanceof PushUnavailable
@@ -46,16 +47,25 @@ function Preferences({ userId }: { userId: string }) {
         : 'Could not confirm your push settings. Check your connection and retry.');
     } finally {
       locked.current = false;
-      if (active.current) setBusy(false);
+      if (active.current && recheck.current) {
+        // A reconnect raced a load or a manual edit. Re-read after the edit,
+        // including a disconnect, instead of applying the reconnect result.
+        recheck.current = false;
+        void perform(() => loadPushSettings(userId));
+      } else if (active.current) setBusy(false);
     }
-  }, [android]);
+  }, [android, userId]);
   const reload = useCallback(() => run(() => loadPushSettings(userId)), [run, userId]);
   useEffect(() => {
     active.current = true;
+    const unsubscribe = android ? onAndroidPushReconnect(userId, () => {
+      if (locked.current) recheck.current = true;
+      else void reload();
+    }) : null;
     void reload();
     const listener = android ? AppState.addEventListener('change', state => { if (state === 'active') void reload(); }) : null;
-    return () => { active.current = false; listener?.remove(); };
-  }, [android, reload]);
+    return () => { active.current = false; unsubscribe?.(); listener?.remove(); };
+  }, [android, reload, userId]);
   const registerDevice = async () => {
     if (isDemo) return loadPushSettings(userId);
     const token = await androidPushToken(true);

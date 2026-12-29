@@ -589,8 +589,8 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     const summary = { profile_id: B, average_score: 4.87, rating_count: 30, rater_count: 24 };
     const full = harness('rating', { props: { profileId: B } });
     full.reads[0].resolve(summary); await full.settle();
-    assert.match(full.content(), /Ratings count as soon as either person rates/);
-    assert.doesNotMatch(full.content(), /earlier rules|until both people/);
+    assert.match(full.content(), /Published ratings count right away\. Private ratings count once both people have rated\./);
+    assert.doesNotMatch(full.content(), /earlier rules|previous rules/);
     const rating = harness('rating', { props: { compact: true, profileId: B } });
     assert.deepEqual(rating.reads[0].args, [A, B, REQUEST]);
     rating.reads[0].resolve(summary); await rating.settle();

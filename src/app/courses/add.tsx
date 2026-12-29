@@ -15,6 +15,7 @@ import {
   courseDetailsLabel, getAcademicTerms, getMyCourses, isCurrentCourse,
   joinCourse, searchCourseCatalog,
 } from "@/lib/courses";
+import { coursePeriods } from "@/lib/courseList";
 import type { CourseCatalogCursor } from "@/lib/courses";
 import type { AcademicTerm, CourseCatalogItem, MyCourse } from "@/types";
 
@@ -76,12 +77,12 @@ function AddCourseScreen({ userId }: { userId: string }) {
       setTerms(termResult);
       latestMemberships.current = new Map(memberships.map(course => [course.id, course]));
       setMyCourses(latestMemberships.current);
-      // The catalog is newest first. Open the nearest term on the chosen tab.
-      const nextTerm = [...termResult].reverse().find(term => term.status === "upcoming");
-      const requested = period === "previous" ? termResult.find(term => term.status === "past")
-        : period === "upcoming" ? nextTerm : undefined;
-      const defaultTerm = requested ?? termResult.find(term => term.status === "current")
-        ?? nextTerm ?? termResult[0];
+      const { current, previous, upcoming } = coursePeriods(termResult);
+      const requested = period === "previous" ? previous : period === "upcoming" ? upcoming
+        : period === "current" ? current : undefined;
+      // Home has no selected tab. During a break, prefer the next semester there.
+      const preferred = current?.status === "past" ? upcoming : current;
+      const defaultTerm = requested ?? preferred ?? current ?? upcoming;
       setSelectedTermId((id) => termResult.some((term) => term.id === id) ? id : defaultTerm?.id ?? null);
     } catch {
       if (!active.current || ticket !== dataEpoch.current) return;

@@ -27,6 +27,7 @@ import RequestOffers from "../../components/RequestOffers";
 import ReopenRequest from "../../components/ReopenRequest";
 import RequestCompletion from "../../components/RequestCompletion";
 import RequestRating from "../../components/RequestRating";
+import RequestConversation from "../../components/RequestConversation";
 import { useRequests } from "../../context/RequestsContext";
 
 const categoryIcons = {
@@ -284,6 +285,7 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
             </View>}
             {legacy && (request.status === 'accepted' || request.status === 'completed') && (!owner || offers || closed) &&
               <RequestCompletion key={revision} request={request} disabled={disabled} onChanged={refresh} />}
+            {showHistory && <RequestConversation requestId={request.id} requestRevision={revision} disabled={disabled} />}
             {showHistory && <RequestRating requestId={request.id} requestRevision={revision} disabled={disabled} onChanged={async () => { setRatingsRevision(value => value + 1); }} />}
             {!owner && <View style={styles.links}>
               {admin.allowed && <Pressable accessibilityRole="button" style={styles.reportButton} disabled={disabled}

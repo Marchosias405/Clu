@@ -42,8 +42,8 @@ function ContactCard({ userId, requestId, profileId, role, compact = false, vari
   const openingOperation = useRef<object | null>(null);
 
   const load = useCallback(async () => {
-    // Standalone buttons never display profile fields. The start-request RPC
-    // authorizes the contact under a request lock at the moment of the tap.
+    // Standalone buttons never display profile fields. Resolve the active
+    // assignment and authorize the chat at tap time, even on a stale card.
     if (actionOnly || !focused.current || !foreground.current || reading.current) return;
     const operation = {};
     const started = epoch.current;

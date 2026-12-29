@@ -183,13 +183,18 @@ test('roster uses the old version only if v2 is missing, never after an authoriz
 });
 
 test('the pilot and summer use Vancouver rollover dates for all three lists', async () => {
+  // Vancouver's winter offset differs across installed time-zone databases.
+  // Check both sides of local midnight, down to the last millisecond.
+  const { campusEndOfDay } = load(path.resolve(__dirname, '../src/lib/campusTime'));
+  const beforePilot = campusEndOfDay(new Date(2026, 11, 27, 12)).getTime();
+  const beforeSummer = campusEndOfDay(new Date(2027, 4, 9, 12)).getTime();
   for (const [at, codes] of [
-    ['2026-12-28T07:59:59Z', ['2026-summer','2026-fall','2027-spring']],
-    ['2026-12-28T08:00:00Z', ['2026-fall','2027-spring','2027-summer']],
-    ['2027-05-10T06:59:59Z', ['2026-fall','2027-spring','2027-summer']],
-    ['2027-05-10T07:00:00Z', ['2027-spring','2027-summer','2027-fall']],
+    [beforePilot, ['2026-summer', '2026-fall', '2027-spring']],
+    [beforePilot + 1, ['2026-fall', '2027-spring', '2027-summer']],
+    [beforeSummer, ['2026-fall', '2027-spring', '2027-summer']],
+    [beforeSummer + 1, ['2027-spring', '2027-summer', '2027-fall']],
   ]) {
-    const { client } = createStudentDemo(() => Date.parse(at));
+    const { client } = createStudentDemo(() => at);
     const rows = await data(client.from('course_memberships').select());
     assert.deepEqual(['past','current','upcoming'].map(s => rows.find(r => r.courses.academic_terms.status === s).courses.academic_terms.code), codes);
   }

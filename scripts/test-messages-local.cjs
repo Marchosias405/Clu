@@ -37,6 +37,7 @@ function service(client) {
   } });
   const contacts = {};
   vm.runInNewContext(compiledContacts, { exports: contacts, Error, require: name => {
+    if (name === './requestConversations') return assignments;
     if (name === './supabase') return { supabase: client };
     if (name === './messages') return exports;
     throw Error('Unexpected runtime import: ' + name);
@@ -185,6 +186,11 @@ async function rpc(user, name, args) {
     assert.equal((await b.api.loadRequestConversationAssignments(b.id, requestId)).items.length, 0);
     pass('a pending offer cannot grant request-conversation access');
     await rpc(a, 'decide_request_offer_for_round', { p_offer_id: offerId, p_action: 'accepted', p_expected_round: 1, p_expected_points: 10 });
+    assert.equal(await b.api.startRequestContactConversation(b.id, requestId, a.id), id);
+    const link = await b.client.from('request_conversations').select('offer_round,conversation_id')
+      .eq('request_id', requestId).single();
+    assert.ifError(link.error);
+    assert.deepEqual(link.data, { offer_round: 1, conversation_id: id });
     assert.equal(await b.api.openRequestConversation(b.id, requestId, 1), id);
     await assert.rejects(c.api.openRequestConversation(c.id, requestId, 1));
     pass('accepted assignment links the original pair and excludes outsiders');
@@ -211,7 +217,8 @@ async function rpc(user, name, args) {
     assert.equal((await c.api.loadRequestConversationAssignments(c.id, requestId)).items[0].offer_round, 2);
     await assert.rejects(b.api.openRequestConversation(b.id, requestId, 2));
     await assert.rejects(c.api.openRequestConversation(c.id, requestId, 1));
-    const replacementChat = await c.api.openRequestConversation(c.id, requestId, 2);
+    const replacementChat = await a.api.startRequestContactConversation(a.id, requestId, c.id);
+    assert.equal(await c.api.openRequestConversation(c.id, requestId, 2), replacementChat);
     assert.equal(replacementChat, preofferChat);
     assert.notEqual(replacementChat, id);
     assert.equal((await c.api.loadMessagePage(c.id, replacementChat)).items.length, 0);

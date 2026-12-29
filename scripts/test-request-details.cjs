@@ -283,7 +283,7 @@ test('owner controls follow request status and other students cannot edit or can
   }
 });
 
-test('details show ratings without a redundant assignment chat section', async () => {
+test('details connect past job messages and ratings to the displayed request revision', async () => {
   const app = screen();
   const request = row({ status: 'accepted' });
   await show(app, request);
@@ -292,7 +292,8 @@ test('details show ratings without a redundant assignment chat section', async (
   const before = app.component('RequestOffers').props.ratingsRevision;
   app.press('Details');
   assert.equal(app.component('ReopenRequest').props.request, request);
-  assert.equal(app.component('RequestConversation'), undefined);
+  assert.equal(app.component('RequestConversation').props.requestId, 'r1');
+  assert.equal(app.component('RequestConversation').props.requestRevision, '3:accepted:');
   assert.equal(app.component('RequestRating').props.requestId, 'r1');
   assert.equal(app.component('RequestRating').props.requestRevision, '3:accepted:');
   await app.component('RequestRating').props.onChanged();
@@ -332,7 +333,8 @@ test('cancelling a selected team confirms all helpers and sends the displayed re
   assert.equal(app.component('RequestCompletion'), undefined);
   app.press('Details');
   assert.match(app.text(), /Status2 helpers selected/);
-  assert.equal(app.component('RequestConversation'), undefined);
+  assert.equal(app.component('RequestConversation').props.requestId, 'r1');
+  assert.equal(app.component('RequestConversation').props.requestRevision, '3:accepted:7');
   assert.equal(app.component('RequestRating').props.requestRevision, '3:accepted:7');
   assert.equal(app.component('ReopenRequest'), undefined);
   app.press('Cancel Request');
