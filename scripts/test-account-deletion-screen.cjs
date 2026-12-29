@@ -55,7 +55,13 @@ function harness(restored=null, options={}) {
  function press(title){const b=button(title);assert.ok(b,title);if(!b.props.disabled)b.props.onPress();render();}
  function fill(label,value){const input=nodes(tree).find(n=>n.type==='Input'&&n.props.accessibilityLabel===label);assert.ok(input,label);input.props.onChangeText(value);render();}
  async function settle(){for(let i=0;i<5;i++){await new Promise(setImmediate);render();}}
- render();return{state,calls,button,press,fill,settle,reads:()=>reads,dismissals:()=>dismissals,open(){tree.props.value();render();},text:()=>text(tree),tree:()=>tree,receipt};
+ // Follow a unique fixture value while its input is unmounted, without hard-coding hook order.
+ function watchStoredValue(value){
+   const index=slots.indexOf(value);
+   assert.ok(index>=0 && index===slots.lastIndexOf(value),'Expected one matching state slot');
+   return ()=>slots[index];
+ }
+ render();return{state,calls,button,press,fill,settle,watchStoredValue,reads:()=>reads,dismissals:()=>dismissals,open(){tree.props.value();render();},text:()=>text(tree),tree:()=>tree,receipt};
 }
 (async()=>{
  for (const back of ['hardware', 'button']) {
@@ -111,7 +117,11 @@ function harness(restored=null, options={}) {
  }
  const changing={};const switched=harness(null,changing);await switched.settle();switched.open();
  switched.fill('Account password','fixture');switched.fill('Type DELETE to confirm','DELETE');
+ const storedPassword=switched.watchStoredValue('fixture');
+ const storedConfirmation=switched.watchStoredValue('DELETE');
  changing.otherUser=true;await switched.settle();assert.match(switched.text(),/Normal app/);
+ assert.equal(storedPassword(),'','Account switch must clear the password before reopening');
+ assert.equal(storedConfirmation(),'','Account switch must clear confirmation before reopening');
  switched.open();assert.ok(switched.button('Permanently delete account').props.disabled);
  for(const label of ['Account password','Type DELETE to confirm']){
    assert.equal(nodes(switched.tree()).find(n=>n.props.accessibilityLabel===label).props.value,'');
