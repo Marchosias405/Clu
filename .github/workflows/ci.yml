@@ -86,6 +86,9 @@ jobs:
       - name: Test Preview deployment safeguards
         run: node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs scripts/release/preview-reader-proof.test.cjs
 
+      - name: Test offline security reporting with synthetic inputs
+        run: node --test scripts/test-security-report.cjs
+
       - name: Check public build settings and private file exclusions
         run: node --test scripts/test-public-client-security.cjs
 

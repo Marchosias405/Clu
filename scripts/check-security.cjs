@@ -7,12 +7,15 @@ const path = require('node:path');
 // Only self-contained regression fixtures belong here. The *-local and browser
 // suites need running services and have their own jobs in CI.
 const fixtures = (...names) => names.map(name => 'scripts/test-' + name + '.cjs');
+// The reviewer demo is only present on the app branches that ship it.
+const authTests = require('../package.json').scripts['test:auth-runtime'] || '';
 const suites = new Map([
   ['auth', [
     ...fixtures('supabase-runtime', 'private-drafts', 'mfa', 'mfa-ui', 'auth-routing',
       'sign-in-screen', 'signup-screen', 'social-sign-in', 'session-recovery',
       'forgot-password-screen', 'password-recovery', 'account-deletion-client',
       'account-deletion-screen', 'deletion-verification'),
+    ...(authTests.includes('scripts/test-student-demo.cjs') ? fixtures('student-demo') : []),
     'scripts/test-sfu-verification-mail.mjs', 'scripts/test-mfa-recovery-mail.mjs',
   ]],
   ['privacy', fixtures('home-dashboard', 'profile-states', 'student-profile-states',
@@ -37,7 +40,7 @@ const suites = new Map([
   ['interface', fixtures('bottom-navigation', 'confirmation-dialog', 'email-verification-callback',
     'interface-usability', 'legal-documents', 'loading-state', 'message-thread-layout', 'motion')],
   ['release', [
-    ...fixtures('public-client-security', 'build-dependencies'),
+    ...fixtures('public-client-security', 'build-dependencies', 'security-report'),
     'scripts/test-edge-request-boundaries.mjs', 'scripts/release/preview.test.cjs',
     'scripts/release/preview-migrations.test.cjs', 'scripts/release/preview-reader-proof.test.cjs',
   ]],
@@ -64,7 +67,7 @@ function completion(output, file) {
   return { skipped: counts.skipped };
 }
 
-function check(requested) {
+function check(requested, onSummary) {
   const groups = requested.length ? new Set(requested) : new Set(suites.keys());
   for (const group of groups) {
     if (!suites.has(group)) {
@@ -85,6 +88,7 @@ function check(requested) {
     if (process.env[key]) env[key] = process.env[key];
   }
 
+  const rows = [];
   let total = 0;
   let failures = 0;
   let skipped = 0;
@@ -92,6 +96,7 @@ function check(requested) {
     for (const group of groups) {
       const files = suites.get(group);
       const before = failures;
+      const priorSkips = skipped;
       for (const file of files) {
         const result = spawnSync(process.execPath, ['--test-reporter=tap', file], {
           cwd: root, env, windowsHide: true, timeout: 60000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
@@ -113,14 +118,24 @@ function check(requested) {
           }
         }
       }
-      console.log(group + '  ' + (files.length - (failures - before)) + '/' + files.length + ' files completed');
+      const completed = files.length - (failures - before);
+      rows.push('| ' + group + ' | ' + completed + '/' + files.length + ' | ' + (skipped - priorSkips) + ' |');
+      console.log(group + '  ' + completed + '/' + files.length + ' files completed');
     }
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
   console.log((total - failures) + '/' + total + ' security test files completed, ' + skipped + ' TAP cases skipped');
+  if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+      '### Clu offline regression checks', '',
+      '| Group | Files completed | Cases skipped |', '| --- | ---: | ---: |',
+      ...rows, '', 'Database, browser and device checks are separate.', '',
+    ].join('\n'));
+  }
+  onSummary?.({ total, failures, skipped });
   return failures ? 1 : 0;
 }
 
-module.exports = { completion };
+module.exports = { completion, check };
 if (require.main === module) process.exitCode = check(process.argv.slice(2));

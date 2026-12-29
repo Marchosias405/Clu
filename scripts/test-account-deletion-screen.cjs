@@ -4,7 +4,7 @@ const text=n=>n==null||typeof n==='boolean'?'':typeof n!=='object'?String(n):Arr
 const nodes=n=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(nodes):[n,...nodes(n.props?.children)];
 function harness(restored=null, options={}) {
  const slots=[],effects=[];let cursor=0,tree;const calls=[];const receipt={id:'fixture-operation',secret:'fixture-secret',userId:'fixture-user'};
- const state={finish:'pending',blocked:false,readError:!!options.readError,clearError:false};let dismissals=0,reads=0;
+ const state={stored:restored,finish:'pending',blocked:false,readError:!!options.readError,clearError:false};let dismissals=0,reads=0;
  const renderedComponents=new Set();
  const React={createElement:(type,props,...children)=>renderedComponents.has(type)?type({...props,children}):({type,props:{...props,children}}),
   createContext:()=>({Provider:'Provider'}),useContext:()=>()=>{},
@@ -30,9 +30,15 @@ function harness(restored=null, options={}) {
     return {provider,factors:options.freshFactors??[],expiresAt:Date.now()+300000,dispose(){calls.push('dispose');}};
    }},
   '../components/ModerationShell':{ModerationButton:'Button',moderationStyles:{}},
-  '../lib/accountDeletion':{readDeletionReceipt:async()=>{reads++;if(state.readError)throw Error('storage unavailable');return restored;},clearDeletionReceipt:async()=>{calls.push('clear');if(state.clearError)throw Error('storage unavailable');return true;},clearDeletedAccountDrafts:async id=>{calls.push('drafts:'+id);},
-   confirmAccountDeletion:async(id,email,password,existing,saved,rejected,current,totp)=>{calls.push('confirm');state.totp=totp;if(state.blocked)throw Error('Finish or cancel accepted jobs before deleting your account.');saved(receipt);return receipt;},
-   finishAccountDeletion:async()=>{calls.push('finish');return state.finish;},
+  '../lib/accountDeletion':{readDeletionReceipt:async()=>{reads++;if(state.readError)throw Error('storage unavailable');return state.stored;},
+   clearDeletionReceipt:async value=>{
+    calls.push('clear');if(state.clearError)throw Error('storage unavailable');
+    if(JSON.stringify(state.stored)!==JSON.stringify(value))return false;
+    state.stored=null;return true;
+   },
+   clearDeletedAccountDrafts:async id=>{calls.push('drafts:'+id);},
+   confirmAccountDeletion:async(id,email,password,existing,saved,rejected,current,totp)=>{calls.push('confirm');state.totp=totp;if(state.blocked)throw Error('Finish or cancel accepted jobs before deleting your account.');state.stored=receipt;saved(receipt);return receipt;},
+   finishAccountDeletion:async value=>{calls.push('finish');state.lastChecked=value;return state.finish;},
   },
  };
  const exports={};const code=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/context/AccountDeletionProvider.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
@@ -107,10 +113,29 @@ function harness(restored=null, options={}) {
  switched.fill('Account password','fixture');switched.fill('Type DELETE to confirm','DELETE');
  changing.otherUser=true;await switched.settle();assert.match(switched.text(),/Normal app/);
  switched.open();assert.ok(switched.button('Permanently delete account').props.disabled);
+ for(const label of ['Account password','Type DELETE to confirm']){
+   assert.equal(nodes(switched.tree()).find(n=>n.props.accessibilityLabel===label).props.value,'');
+ }
  const delayed={};const completing=harness(h.receipt,delayed);await completing.settle();
  let finish;completing.state.finish=new Promise(resolve=>{finish=resolve;});
  completing.press('Check deletion status');delayed.otherUser=true;await completing.settle();
  finish('complete');await completing.settle();assert.equal(completing.calls.includes('signout'),false);
+ assert.equal(completing.state.stored,null);
+ assert.doesNotMatch(completing.text(),/Account deleted/);
+ // A newer operation can replace the receipt while the first status check is pending.
+ const login={};const changed=harness(h.receipt,login);await changed.settle();
+ let resolveStatus;changed.state.finish=new Promise(resolve=>{resolveStatus=resolve;});
+ changed.press('Check deletion status');assert.equal(changed.state.lastChecked,h.receipt);
+ login.otherUser=true;await changed.settle();
+ const newer={id:'next-operation',secret:'next-secret',userId:'other-user'};
+ changed.state.stored=newer;
+ resolveStatus('complete');await changed.settle();
+ assert.equal(changed.reads(),2,'Re-read the replacement after cleanup loses the race');
+ assert.equal(changed.state.stored,newer);
+ assert.deepEqual(changed.calls,['finish','drafts:fixture-user','clear']);
+ assert.doesNotMatch(changed.text(),/Account deleted/);
+ changed.state.finish='pending';changed.press('Check deletion status');await changed.settle();
+ assert.equal(changed.state.lastChecked,newer,'Only the new receipt can be retried');
  for (const provider of ['google','discord']) {
    const opt={providers:[provider],cancel:true};
    const social=harness(null,opt);await social.settle();social.open();
