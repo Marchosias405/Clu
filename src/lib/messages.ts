@@ -235,6 +235,48 @@ function conversationPeer(userId: string, otherProfileId: string) {
   return otherId;
 }
 
+/** A request can create a pair before either student sends anything. Never open one for this lookup. */
+export async function findSentClassmateConversation(userId: string, otherProfileId: string): Promise<string | null> {
+  const actor = uuid(userId, 'account'), peer = conversationPeer(actor, otherProfileId);
+  const [low, high] = actor < peer ? [actor, peer] : [peer, actor];
+  const { access_token } = await messagingSession(actor);
+  const authorization = `Bearer ${access_token}`;
+  try {
+    const pair = await supabase.from('direct_conversation_pairs')
+      .select('conversation_id,user_low_id,user_high_id')
+      .eq('user_low_id', low).eq('user_high_id', high).limit(2)
+      .setHeader('Authorization', authorization);
+    if (pair.error) throw pair.error;
+    const id = parse(() => {
+      const matches = rows(pair.data, 1);
+      if (!matches.length) return null;
+      const row = record(matches[0]);
+      if (row.user_low_id !== low || row.user_high_id !== high) throw new Error();
+      return uuid(row.conversation_id, 'conversation');
+    });
+    if (!id) return null;
+
+    await messagingSession(actor);
+    const sent = await supabase.from('messages').select('conversation_id,sender_id')
+      .eq('conversation_id', id).eq('sender_id', actor).limit(1)
+      .setHeader('Authorization', authorization);
+    if (sent.error) throw sent.error;
+    return parse(() => {
+      const matches = rows(sent.data, 1);
+      if (!matches.length) return null;
+      const row = record(matches[0]);
+      if (row.conversation_id !== id || row.sender_id !== actor) throw new Error();
+      return id;
+    });
+  } catch (error) {
+    const failure = safeError(error);
+    if (failure.code !== 'UNCONFIRMED') throw failure;
+    throw new MessagingError('LOOKUP_UNAVAILABLE', 'Unable to check this conversation. Refresh and try again.');
+  } finally {
+    await messagingSession(actor);
+  }
+}
+
 export async function startDirectConversation(userId: string, otherProfileId: string): Promise<string> {
   const data = await call(userId, 'start_direct_conversation', { p_other_profile_id: conversationPeer(userId, otherProfileId) });
   return parse(() => uuid(data, 'conversation'));

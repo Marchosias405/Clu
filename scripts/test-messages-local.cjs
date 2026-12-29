@@ -78,6 +78,8 @@ async function rpc(user, name, args) {
   const before = dataFingerprint();
   try {
     const a = await account(), b = await account(), c = await account();
+    assert.equal(await a.api.findSentClassmateConversation(a.id, b.id), null);
+    assert.equal((await a.api.loadConversationPage(a.id)).items.length, 0);
     const id = await a.api.startDirectConversation(a.id, b.id);
     assert.equal(await b.api.startDirectConversation(b.id, a.id), id);
     pass('opposite participants reuse one persisted direct conversation');
@@ -89,11 +91,15 @@ async function rpc(user, name, args) {
     pass('empty conversation summary uses exact string cursors and the authorized counterpart');
     assert.equal((await a.api.loadMessagePage(a.id, id)).items.length, 0);
     pass('empty message history is persistent and empty');
+    assert.equal(await a.api.findSentClassmateConversation(a.id, b.id), null);
     const retryId = crypto.randomUUID();
     const first = await a.api.sendMessage(a.id, { conversationId: id, clientMessageId: retryId, body: '  First persisted message  ' });
     assert.equal(first.body, 'First persisted message');
     assert.equal(first.sequence, '1');
     assert.equal(first.sender_id, a.id);
+    assert.equal(await a.api.findSentClassmateConversation(a.id, b.id), id);
+    assert.equal(await b.api.findSentClassmateConversation(b.id, a.id), null);
+    pass('classmate lookup requires a saved outbound message, not an empty pair or an incoming message');
     assert.equal((await a.api.sendMessage(a.id, { conversationId: id, clientMessageId: retryId, body: 'First persisted message' })).id, first.id);
     pass('retrying a send returns the original row without duplication');
     await assert.rejects(a.api.sendMessage(a.id, { conversationId: id, clientMessageId: retryId, body: 'Changed content' }));
@@ -167,6 +173,10 @@ async function rpc(user, name, args) {
     await assert.rejects(c.api.startDirectConversation(c.id, a.id));
     const preofferChat = await c.api.startRequestContactConversation(c.id, requestId, a.id);
     assert.equal(await c.api.startRequestContactConversation(c.id, requestId, a.id), preofferChat);
+    assert.equal(await a.api.findSentClassmateConversation(a.id, c.id), null);
+    assert.equal(await c.api.findSentClassmateConversation(c.id, a.id), null);
+    assert.equal(await a.api.findSentClassmateConversation(a.id, b.id), id);
+    pass('an empty request pair never inherits a sent message from another classmate');
     assert.equal(await b.api.startRequestContactConversation(b.id, requestId, a.id), id);
     assert.equal(sql(`select count(*) from public.request_conversations where request_id='${requestId}'`), '0');
     pass('preoffer request messaging permits a hidden poster, reuses pairs and creates no assignment links');

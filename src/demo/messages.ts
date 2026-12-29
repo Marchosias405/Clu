@@ -87,8 +87,25 @@ export function createMessages(state: DemoState): DemoHandler {
     };
   }
 
-  return ({ rpc, name, args }) => {
-    if (!rpc) return undefined;
+  return ({ rpc, name, args, query, method }) => {
+    if (!rpc) {
+      if (method !== 'GET') return undefined;
+      if (name === 'direct_conversation_pairs') {
+        for (const chat of chats.values()) {
+          const [low, high] = [me, chat.peer].sort();
+          if (query.get('user_low_id') === 'eq.' + low && query.get('user_high_id') === 'eq.' + high) {
+            return [{ conversation_id: chat.id, user_low_id: low, user_high_id: high }];
+          }
+        }
+        return [];
+      }
+      if (name === 'messages' && query.get('sender_id') === 'eq.' + me) {
+        const chat = chats.get(query.get('conversation_id')?.replace(/^eq\./, '') ?? '');
+        return chat?.messages.some(message => message.sender_id === me)
+          ? [{ conversation_id: chat.id, sender_id: me }] : [];
+      }
+      return undefined;
+    }
     const limit = args.p_limit ?? 20;
     const before = (at: string, key: string, cutoff?: string) =>
       !cutoff || at < cutoff || (at === cutoff && key < args.p_before_id);

@@ -59,6 +59,19 @@ function client(initialResponse = null) {
       if (state.onSession) await state.onSession(state);
       return { data: { session: state.session }, error: state.authError };
     } },
+    from: name => {
+      const args = { filters: {} };
+      return {
+        select(fields) { args.fields = fields; return this; },
+        eq(field, value) { args.filters[field] = value; return this; },
+        limit(count) { args.limit = count; return this; },
+        async setHeader(header, value) {
+          const call = { name, args, header, value };
+          state.calls.push(call);
+          return state.onExecute(call, state);
+        },
+      };
+    },
     rpc: (name, args) => {
       if (state.onRpc) state.onRpc(state);
       return { setHeader: async (header, value) => {
@@ -82,6 +95,67 @@ function client(initialResponse = null) {
 const codeIs = code => error => error.code === code;
 
 (async () => {
+  const pair = { conversation_id: CHAT, user_low_id: A, user_high_id: B };
+  const sent = { conversation_id: CHAT, sender_id: A };
+  await test('classmate lookup checks only the exact pair and the caller\'s saved outbound, without loading history', async () => {
+    const { api, state } = client();
+    const find = () => api.findSentClassmateConversation(A.toUpperCase(), B.toUpperCase());
+    for (const bad of [A, 'bad']) await assert.rejects(api.findSentClassmateConversation(A, bad), codeIs('INVALID_INPUT'));
+    assert.equal(state.calls.length, 0);
+    state.onExecute = () => ({ data: [], error: null });
+    assert.equal(await find(), null);
+    assert.equal(state.calls.length, 1);
+    assert.deepEqual(state.calls[0], {
+      name: 'direct_conversation_pairs', header: 'Authorization', value: 'Bearer initial-access-token',
+      args: { fields: 'conversation_id,user_low_id,user_high_id', filters: { user_low_id: A, user_high_id: B }, limit: 2 },
+    });
+    const messages = [];
+    state.onExecute = ({ name }) => ({ data: name === 'messages' ? messages : [pair], error: null });
+    assert.equal(await find(), null);
+    assert.deepEqual(state.calls[2], {
+      name: 'messages', header: 'Authorization', value: 'Bearer initial-access-token',
+      args: { fields: 'conversation_id,sender_id', filters: sent, limit: 1 },
+    });
+    messages.push(sent);
+    assert.equal(await find(), CHAT);
+    state.session = session(B);
+    messages[0] = { conversation_id: CHAT, sender_id: B };
+    assert.equal(await api.findSentClassmateConversation(B, A), CHAT);
+    assert.deepEqual(state.calls.at(-2).args.filters, { user_low_id: A, user_high_id: B });
+    assert.deepEqual(state.calls.at(-1).args.filters, messages[0]);
+  });
+  await test('classmate lookup rejects malformed or unrelated results and never treats errors as an empty chat', async () => {
+    const { api, state } = client();
+    const find = () => api.findSentClassmateConversation(A, B);
+    for (const data of [null, [pair, pair], [{ ...pair, user_low_id: CLIENT }], [{ ...pair, conversation_id: 'bad' }]]) {
+      state.onExecute = () => ({ data, error: null });
+      await assert.rejects(find(), codeIs('INVALID_RESPONSE'));
+    }
+    for (const data of [null, [sent, sent], [{ ...sent, sender_id: B }], [{ ...sent, conversation_id: OTHER_CHAT }]]) {
+      state.onExecute = ({ name }) => ({ data: name === 'messages' ? data : [pair], error: null });
+      await assert.rejects(find(), codeIs('INVALID_RESPONSE'));
+    }
+    for (const table of ['direct_conversation_pairs', 'messages']) {
+      state.onExecute = ({ name }) => name === table ? { data: [], error: { code: '42501' } } : { data: [pair], error: null };
+      await assert.rejects(find(), codeIs('42501'));
+    }
+  });
+  await test('classmate lookup stops at an account switch on either read, including failed reads', async () => {
+    for (const table of ['direct_conversation_pairs', 'messages']) {
+      for (const fail of [false, true]) {
+        const { api, state } = client();
+        state.onExecute = ({ name }) => {
+          if (name === table) {
+            state.session = session(B);
+            if (fail) throw new Error('offline');
+          }
+          return { data: name === 'messages' ? [sent] : [pair], error: null };
+        };
+        await assert.rejects(api.findSentClassmateConversation(A, B), codeIs('ACCOUNT_CHANGED'));
+        assert.equal(state.calls.length, table === 'messages' ? 2 : 1);
+      }
+    }
+  });
   await test('direct block flags survive summary and inbox parsing, malformed states fail closed', async () => {
     const { api, state } = client(summary({ interaction_blocked: true, blocked_by_me: true, can_open_peer_profile: false, is_request_chat: true }));
     const direct = await api.loadConversationSummary(A, CHAT);

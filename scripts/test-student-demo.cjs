@@ -308,6 +308,25 @@ test('team completion transfers points once and unlocks an individual rating', a
   assert.equal((await demo().rpc('get_my_points')).balance, before.balance);
 });
 
+test('classmate lookup distinguishes a sent message from an incoming-only request without creating any chats', async () => {
+  const { client, me, rpc } = demo();
+  const { findSentClassmateConversation, sendMessage } = load(path.resolve(__dirname, '../src/lib/messages'), {
+    './supabase': { supabase: client },
+  });
+  const chats = await rpc('get_my_conversation_summaries');
+  const incoming = chats.find(chat => chat.is_request_chat);
+  const study = chats.find(chat => !chat.is_request_chat);
+  assert.equal(await findSentClassmateConversation(me, 'aaaaaaaa-aaaa-4000-8000-aaaaaaaaaaaa'), null);
+  assert.equal(await findSentClassmateConversation(me, incoming.other_profile_id), null);
+  assert.equal(await findSentClassmateConversation(me, study.other_profile_id), study.id);
+  assert.deepEqual(await rpc('get_my_conversation_summaries'), chats);
+  await sendMessage(me, {
+    conversationId: incoming.id, clientMessageId: 'bbbbbbbb-bbbb-4000-8000-bbbbbbbbbbbb', body: 'I can help.',
+  });
+  assert.equal(await findSentClassmateConversation(me, incoming.other_profile_id), incoming.id);
+  assert.equal(await findSentClassmateConversation(me, study.other_profile_id), study.id);
+});
+
 test('messages and report retries are idempotent, and blocking stops sends and profile reads', async () => {
   const { client, rpc } = demo();
   const [chat] = await rpc('get_my_conversation_summaries');

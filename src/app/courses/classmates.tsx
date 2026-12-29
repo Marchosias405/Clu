@@ -9,6 +9,10 @@ import React, {
 import {
   AppState,
   Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  TextInput,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,7 +27,7 @@ import ScreenHeader from "../../components/ScreenHeader";
 import { useAuth } from "@/context/AuthContext";
 import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { useProfile } from "@/context/ProfileContext";
-import { startDirectConversation } from "@/lib/messages";
+import { findSentClassmateConversation, sendMessage, startDirectConversation } from "@/lib/messages";
 import { getProfileAvatarSignedUrl } from "@/lib/avatars";
 import { getCourseClassmates, type ClassmateCard } from "@/lib/courses";
 import { getCourseList, watchCourseDay } from "@/lib/courseList";
@@ -106,7 +110,7 @@ export default function ClassmateMatchesScreen() {
     ? params.courseId[0] ?? ""
     : params.courseId ?? "";
 
-  return <ClassmateMatchesContent key={`${user?.id}:${routeCourseId}:${showProfiles}`} viewerId={user?.id} routeCourseId={routeCourseId} showProfiles={showProfiles} verificationStatus={status} />;
+  return <ClassmateMatchesContent key={`${user?.id}:${routeCourseId}:${showProfiles}:${status}`} viewerId={user?.id} routeCourseId={routeCourseId} showProfiles={showProfiles} verificationStatus={status} />;
 }
 
 function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verificationStatus }: {
@@ -122,6 +126,9 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
   const generation = useRef(0);
   const opening = useRef<object | null>(null);
   const [openingProfileId, setOpeningProfileId] = useState<string | null>(null);
+  const [introduction, setIntroduction] = useState<{
+    profileId: string; body: string; epoch: number; clientMessageId?: string; error?: string;
+  } | null>(null);
   const [messageError, setMessageError] = useState<{ profileId: string; text: string } | null>(null);
 
 
@@ -216,6 +223,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
       setClassmates([]);
       setCourse(null);
       setMessageError(null);
+      setIntroduction(null);
       opening.current = null; setOpeningProfileId(null);
     };
     const refresh = () => {
@@ -261,8 +269,9 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
     !!item.profileId && (!duringBreak || (showProfiles && item.canViewProfile));
 
   const handleMessage = async (profileId: string) => {
+    const peer = classmates.find(item => item.profileId === profileId);
     if (!canMessage || !viewerId || profileId.toLowerCase() === viewerId.toLowerCase()
-      || !course || !classmates.some(item => item.profileId === profileId && canContact(item))
+      || !course || !peer || !canContact(peer) || introduction
       || !focused.current || !foreground.current || opening.current || isLoading) return;
     const operation = {};
     const epoch = focusEpoch.current;
@@ -270,14 +279,67 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
     setOpeningProfileId(profileId);
     setMessageError(null);
     try {
-      const conversationId = await startDirectConversation(viewerId, profileId);
-      if (focused.current && foreground.current && focusEpoch.current === epoch) {
-        router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
+      // Requests, the leaderboard and classmates reuse the same DM. An
+      // incoming message or request introduction isn't a send by this viewer.
+      const conversationId = showProfiles && peer.canViewProfile
+        ? await startDirectConversation(viewerId, profileId)
+        : await findSentClassmateConversation(viewerId, profileId);
+      if (!focused.current || !foreground.current || focusEpoch.current !== epoch) return;
+      if (!conversationId) {
+        setIntroduction({ profileId, body: "", epoch });
+        return;
       }
+      router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
     } catch {
       if (focused.current && foreground.current && focusEpoch.current === epoch) {
         setMessageError({ profileId, text: "Unable to open this chat. Check your connection and try again." });
       }
+    } finally {
+      if (opening.current === operation) { opening.current = null; setOpeningProfileId(null); }
+    }
+  };
+
+  const closeIntroduction = () => {
+    if (opening.current) return;
+    ++focusEpoch.current;
+    setIntroduction(null);
+  };
+
+  const body = introduction?.body.trim() ?? "";
+  const tooLong = Array.from(body).length > 4000;
+  const validBody = !tooLong && /[^\s\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f]/.test(body);
+  const sendIntroduction = async () => {
+    if (!canMessage || !viewerId || !course || !introduction || !validBody || opening.current) return;
+    const { profileId, epoch } = introduction;
+    const current = () => focused.current && foreground.current && focusEpoch.current === epoch;
+    if (!current()) return;
+    const operation = {};
+    opening.current = operation;
+    setOpeningProfileId(profileId);
+    let clientMessageId = introduction.clientMessageId;
+    try {
+      // A previously opened request thread can outlive a class enrollment.
+      // Recheck this card before creating or reusing the pair.
+      const roster = await getCourseClassmates(course.id, true);
+      if (!current()) return;
+      if (!roster.some(row => row.profileId === profileId)) {
+        setIntroduction(null);
+        setMessageError({ profileId, text: "This classmate is no longer available." });
+        return;
+      }
+      const conversationId = await startDirectConversation(viewerId, profileId);
+      if (!current()) return;
+      clientMessageId ??= globalThis.crypto.randomUUID();
+      await sendMessage(viewerId, { conversationId, clientMessageId, body });
+      if (!current()) return;
+      setIntroduction(null);
+      router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
+    } catch {
+      // A dropped response may already have committed. Retry only the same
+      // text and client ID so that confirmation never creates a second send.
+      if (current()) setIntroduction({ ...introduction, clientMessageId, error: clientMessageId
+        ? "Couldn’t confirm delivery. Retry this message to check."
+        : "Couldn’t start the chat. Check your connection and try again." });
     } finally {
       if (opening.current === operation) { opening.current = null; setOpeningProfileId(null); }
     }
@@ -617,11 +679,52 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
           </ScrollView>
         )}
       </CoursePage>
+      {introduction && canMessage && (
+        <Modal visible transparent animationType="slide" onRequestClose={closeIntroduction}
+          accessibilityLabel="Message classmate">
+          <KeyboardAvoidingView style={styles.overlay}
+            behavior={Platform.OS === "ios" ? "padding" : Platform.OS === "android" ? "height" : undefined}>
+            <View accessibilityViewIsModal style={styles.sheet}>
+              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.compose}>
+                <Text accessibilityRole="header" style={styles.composeTitle}>Message classmate</Text>
+                <Text style={styles.privacyText}>Once you send a message, you’ll both see each other’s names. Your profile stays hidden.</Text>
+                <TextInput multiline autoFocus accessibilityLabel="First message" placeholder="Write a message"
+                  placeholderTextColor={COLORS.mutedText} style={styles.input}
+                  value={introduction.body} editable={!openingProfileId && !introduction.clientMessageId}
+                  onChangeText={text => setIntroduction(previous => previous && !previous.clientMessageId
+                    ? { ...previous, body: text, error: undefined } : previous)} />
+                {tooLong && <Text accessibilityRole="alert" style={styles.messageError}>Keep your message within 4,000 characters.</Text>}
+                {introduction.error && <Text accessibilityRole="alert" style={styles.messageError}>{introduction.error}</Text>}
+                <View style={styles.composeActions}>
+                  <Pressable accessibilityRole="button" disabled={!!openingProfileId} style={styles.cancel}
+                    onPress={closeIntroduction}><Text style={styles.messageText}>Cancel</Text></Pressable>
+                  <Pressable accessibilityRole="button" disabled={!validBody || !!openingProfileId}
+                    style={[styles.send, (!validBody || !!openingProfileId) && styles.inactive]}
+                    onPress={() => { void sendIntroduction(); }}>
+                    <Text style={styles.sendLabel}>{openingProfileId ? "Sending…" : introduction.clientMessageId ? "Retry" : "Send"}</Text>
+                  </Pressable>
+                </View>
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  overlay: { flex: 1, justifyContent: "flex-end", alignItems: "center", backgroundColor: "rgba(43,37,37,0.42)" },
+  sheet: { backgroundColor: COLORS.cardWhite, borderTopLeftRadius: 22, borderTopRightRadius: 22, width: "100%", maxWidth: 520, maxHeight: "95%" },
+  compose: { padding: 22, paddingBottom: 36, gap: 14 },
+  composeTitle: { color: COLORS.textDark, fontSize: 20, fontWeight: "800" },
+  input: { color: COLORS.textDark, backgroundColor: COLORS.inactiveGray, borderColor: COLORS.border, borderWidth: 1,
+    borderRadius: 14, fontSize: 16, lineHeight: 22, padding: 14, minHeight: 84, maxHeight: 150, textAlignVertical: "top" },
+  composeActions: { flexDirection: "row", alignItems: "center", gap: 12 },
+  cancel: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16 },
+  send: { backgroundColor: COLORS.primary, flex: 1, minHeight: 48, borderRadius: 14, justifyContent: "center", alignItems: "center" },
+  sendLabel: { color: COLORS.background, fontWeight: "800", fontSize: 16 },
+  inactive: { opacity: 0.45 },
   privacyNote: { paddingHorizontal: 16, paddingTop: 12, marginBottom: 16, borderRadius: 12, backgroundColor: COLORS.softPink },
   privacyText: { fontSize: 14, lineHeight: 21, color: COLORS.textDark },
   visibilityLink: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
