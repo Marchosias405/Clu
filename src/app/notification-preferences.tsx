@@ -80,7 +80,12 @@ function Preferences({ userId }: { userId: string }) {
       const token = await androidPushToken(true);
       if (!active.current) return saved;
       if (!token) { setWarning('Allow notifications in Android settings, then connect again.'); return saved; }
-      return await connectAndroidPush(userId, token, () => active.current);
+      const { consentStorageFailed, ...confirmed } = await connectAndroidPush(userId, token, () => active.current);
+      if (active.current) {
+        setSettings(confirmed);
+        if (consentStorageFailed) setConnectionError('Clu couldn’t remember this phone for your next sign-in.');
+      }
+      return confirmed;
     } catch (cause) {
       if (active.current) setConnectionError(cause instanceof PushUnavailable
         ? 'Your preference is saved. This build needs Android push setup.'

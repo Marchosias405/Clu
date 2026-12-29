@@ -338,6 +338,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     { os: 'android', permission: true }, { os: 'android', permission: false },
     { os: 'web', permission: false }, { os: 'android', permission: true, isDemo: true },
     { os: 'android', permission: true, registered: true },
+    { os: 'android', permission: true, failure: 'consent' },
     { os: 'android', permission: true, registered: true, failure: 'token' },
     { os: 'android', permission: true, registered: true, failure: 'preference' },
   ]) {
@@ -345,6 +346,19 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       let settings = { registered, push_enabled: false, messages: true };
       let rejectToken = failure === 'token';
       const calls = [], effects = [], values = [], refs = [];
+      const finishRegistration = () => new Promise(resolve => setImmediate(resolve));
+      let writes = 0;
+      const device = production('src/lib/androidPush.ts', {
+        'expo-constants': {}, 'react-native': { Platform: { OS: os } },
+        './env': { env: { appEnvironment: 'preview', supabaseUrl: 'https://preview.invalid' } },
+        'expo-secure-store': { setItemAsync: async () => {
+          if (++writes === 1 && failure === 'consent') throw new Error('private storage error');
+        } },
+        './notifications': { savePushDevice: async (_, token) => {
+          calls.push(['register', token]);
+          return settings = {...settings, registered: !!token};
+        } },
+      });
       let stateIndex = 0, refIndex = 0;
       const screen = production('src/app/notification-preferences.tsx', {
         react: { createElement, useCallback: fn => fn, useEffect: fn => effects.push(fn),
@@ -356,7 +370,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
         '../components/ScreenHeader': {}, '../components/NotificationLayout': {}, '../constants/actionStyles': {},
         '../context/AuthContext': { useAuth: () => ({user: {id: A}, isDemo}) },
         '../lib/androidPush': { onAndroidPushReconnect: () => () => {}, androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
-          connectAndroidPush: async (_, token) => { calls.push(['register', token]); return settings = {...settings, registered: !!token}; },
+          connectAndroidPush: device.connectAndroidPush,
           androidPushToken: async prompt => {
             calls.push(['permission', prompt]);
             if (rejectToken) { rejectToken = false; throw new Error('private token error'); }
@@ -373,11 +387,27 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       function render() { stateIndex = refIndex = 0; return screen.type(screen.props); }
       render(); effects[0](); await flush();
       const toggle = nodes(render()).find(n => n.props.accessibilityLabel === 'Allow push notifications');
-      toggle.props.onValueChange(true); await flush();
+      toggle.props.onValueChange(true); await finishRegistration();
       if (failure === 'preference') {
         assert.deepEqual(calls, [['push_enabled', true]]);
         assert.match(textOf(render()), /Could not confirm your push settings/);
         assert.doesNotMatch(textOf(render()), /saved|Retry connection|private save error/);
+        return;
+      }
+      if (failure === 'consent') {
+        const view = render();
+        assert.equal(writes, 1);
+        assert.equal(settings.registered, true);
+        assert.match(textOf(view), /Disconnect this device/);
+        assert.match(textOf(view), /This phone is registered/);
+        assert.match(textOf(view), /remember this phone/);
+        assert.doesNotMatch(textOf(view), /Connect this device|couldn’t connect|private storage error/);
+        nodes(view).find(n => n.props.onPress && textOf(n) === 'Retry connection').props.onPress();
+        await finishRegistration();
+        assert.equal(writes, 2);
+        assert.equal(calls.filter(([action]) => action === 'push_enabled').length, 1);
+        assert.match(textOf(render()), /Connected for push notifications/);
+        assert.doesNotMatch(textOf(render()), /remember this phone|Retry connection/);
         return;
       }
       if (failure === 'token') {
@@ -388,7 +418,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
         assert.match(textOf(view), /saved.*reconnect/i);
         assert.doesNotMatch(textOf(view), /Could not confirm your push settings|private token error|Connected for push/);
         nodes(view).find(n => n.props.onPress && textOf(n) === 'Retry connection').props.onPress();
-        await flush();
+        await finishRegistration();
         assert.deepEqual(calls, [['push_enabled', true], ['permission', true], ['permission', true], ['register', 'fixture-token']]);
         assert.match(textOf(render()), /Connected for push notifications/);
         assert.doesNotMatch(textOf(render()), /Retry connection/);

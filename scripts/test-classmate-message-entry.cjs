@@ -38,7 +38,8 @@ function deferred() {
 }
 function harness(initial = {}) {
   let slots = [], focusEffects = new Set(), normalEffects = new Set(), effectQueue = [];
-  let cursor = 0, dirty = true, focused = true, tree, currentKey;
+  let cursor = 0, dirty = true, focused = true, tree;
+  const owners = [];
   let userId = initial.userId === undefined ? A : initial.userId, routeId = initial.routeId ?? COURSE;
   const events = new Set(), calls = [], opens = [], sends = [], navigation = [], courseQueue = [], classmateQueue = [], avatarQueue = [];
   const state = { rows: [classmate(B)], completedProfile: true, currentCourse: true, isDiscoverable: true, ...initial };
@@ -91,7 +92,10 @@ function harness(initial = {}) {
       useLocalSearchParams: () => ({ courseId: routeId }) },
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
-    '@/context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: state.isVerified !== false, status: state.isVerified === false ? 'unverified' : 'verified' }) },
+    '@/context/SfuVerificationContext': { useSfuVerification: () => {
+      const status = state.verificationStatus ?? (state.isVerified === false ? 'unverified' : 'verified');
+      return { status, isVerified: status === 'verified' };
+    } },
     '@/context/ProfileContext': { useProfile: () => ({ profile: userId ? { id: state.profileId ?? userId, isDiscoverable: state.isDiscoverable,
       onboardingCompletedAt: state.completedProfile ? '2026-01-01T00:00:00Z' : null } : null }) },
     '@/lib/messages': {
@@ -127,9 +131,20 @@ function harness(initial = {}) {
     let iterations = 0;
     while (dirty) {
       assert.ok(++iterations < 100, 'Render should settle'); dirty = false;
-      const outer = exports.default();
-      if (currentKey !== outer.props.key) { reset(); currentKey = outer.props.key; }
-      cursor = 0; tree = outer.type(outer.props);
+      // Preserve parent hook state when a keyed child remounts. Only the
+      // innermost roster component owns focus and app-state subscriptions.
+      let depth = 0;
+      tree = exports.default();
+      while (typeof tree.type === 'function') {
+        if (owners[depth]?.type !== tree.type || owners[depth].key !== tree.props.key) {
+          reset();
+          owners.length = depth;
+          owners.push({ type: tree.type, key: tree.props.key, slots: [] });
+        }
+        slots = owners[depth++].slots;
+        cursor = 0;
+        tree = tree.type(tree.props);
+      }
       while (effectQueue.length) effectQueue.shift()();
     }
   }
@@ -144,6 +159,7 @@ function harness(initial = {}) {
   function press(label) { const found = button(label); assert.ok(!found.props.disabled); found.props.onPress(); render(); }
   return { clock, settle, render, press, button, blur, focus, appState, state, calls, opens, sends, navigation, courseQueue, classmateQueue, avatarQueue,
     content: () => textOf(tree), allNodes: () => nodes(tree),
+    switchVerification: status => { state.verificationStatus = status; dirty = true; render(); },
     switchAccount: id => { userId = id; dirty = true; render(); },
     switchCourse: id => { routeId = id; dirty = true; render(); },
   };
@@ -270,15 +286,40 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(app.navigation.length, 1); assert.equal(app.navigation[0].params.id, CHAT);
     pass('A hidden viewer enters a reused DM only after a confirmed text, even across retry or double tap');
   }
-  async function backgroundSend() {
+  async function dispatchedIntroduction() {
     const draft = await introduction();
-    const { app, type, input } = draft;
+    const { app, type } = draft;
     type('  Hello  '); app.press('Send'); await app.settle();
     app.opens[0].resolve(CHAT); await app.settle();
     assert.equal(app.sends.length, 1);
+    return draft;
+  }
+  async function backgroundSend() {
+    const draft = await dispatchedIntroduction();
+    const { app, input } = draft;
     app.appState('background'); await app.settle();
     assert.equal(input(), undefined);
     return draft;
+  }
+  {
+    const { app, input } = await dispatchedIntroduction();
+    app.switchVerification('error'); await app.settle();
+    assert.equal(input(), undefined);
+    assert.doesNotMatch(app.content(), /Hello|Student b|View Profile/);
+    app.switchVerification('verified'); await app.settle();
+    assert.equal(input(), undefined);
+    app.press('Message'); await app.settle();
+    assert.equal(input().props.value, 'Hello');
+    assert.equal(input().props.editable, false);
+    app.press('Retry'); await app.settle();
+    app.opens[1].resolve(CHAT); await app.settle();
+    assert.deepEqual(app.sends[1].args, app.sends[0].args);
+    app.sends[0].resolve({}); await app.settle();
+    assert.equal(app.navigation.length, 0);
+    app.sends[1].resolve({}); await app.settle();
+    assert.equal(app.navigation.length, 1);
+    assert.equal(app.navigation[0].params.id, CHAT);
+    pass('A verification error resets the roster but preserves the dispatched retry after recovery');
   }
   for (const cancelAndReopen of [false, true]) {
     const { app, input } = await backgroundSend();
@@ -331,13 +372,20 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(app.navigation.length, 0);
     pass('No unconfirmed message crosses a change of ' + change);
   }
-  for (const transition of ['blur', 'background', 'account', 'course']) {
-    const { app, type } = await introduction();
+  for (const transition of ['blur', 'background', 'account', 'course', 'verification']) {
+    const { app, type, input } = await introduction();
     type('Hello'); app.press('Send'); await app.settle();
     if (transition === 'blur') app.blur();
     if (transition === 'background') app.appState('background');
     if (transition === 'account') app.switchAccount(C);
     if (transition === 'course') app.switchCourse(COURSE2);
+    if (transition === 'verification') {
+      app.switchVerification('error'); await app.settle();
+      app.switchVerification('verified'); await app.settle();
+      app.press('Message'); await app.settle();
+      assert.equal(input().props.value, '');
+      assert.equal(input().props.editable, true);
+    }
     app.opens[0].resolve(CHAT); await app.settle();
     assert.equal(app.sends.length + app.navigation.length, 0);
     pass('A pending classmate introduction is invalidated after ' + transition);

@@ -61,11 +61,18 @@ function inOrder<T>(task: () => Promise<T>) {
 }
 
 export function connectAndroidPush(account: string, token: string | null, active: () => boolean) {
-  return inOrder(async () => {
+  return inOrder<PushSettings & { consentStorageFailed?: true }>(async () => {
     if (!active()) throw new Error('Screen closed');
     if (!token) await SecureStore.deleteItemAsync(consentKey(account));
     const saved = await savePushDevice(account, token);
-    if (token && saved.registered) await SecureStore.setItemAsync(consentKey(account), env.supabaseUrl);
+    if (token && saved.registered) {
+      try {
+        await SecureStore.setItemAsync(consentKey(account), env.supabaseUrl);
+      } catch {
+        // The server already registered this login. Only future reconnects need local consent.
+        return { ...saved, consentStorageFailed: true };
+      }
+    }
     return saved;
   });
 }

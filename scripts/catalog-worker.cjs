@@ -32,12 +32,13 @@ async function collectSfu({ term, output, signal, fetchImpl }) {
   const snapshot = await collect({
     term, output, signal, fetchImpl, refresh: true, quiet: true, maxRequests: 10_000, failOnRequestLimit: true,
   });
-  // Only diagnose missing details when every enrollment section was read and
-  // every one was set aside for missing metadata. Never stage an empty diff.
+  // An inventory failure can hide departments or courses even when every
+  // discovered section was read. Only diagnose missing details on a clean fetch.
   const { enrollment_sections_discovered: sections, section_details_read: read, quarantine_by_reason: gaps } = snapshot.coverage;
   const incomplete = (gaps.unknown_degree_level ?? 0) + (gaps.unknown_or_variable_units ?? 0)
     + (gaps.missing_campus_or_delivery ?? 0);
-  if (!snapshot.rows.length && sections > 0 && read === sections && incomplete === sections) {
+  if (snapshot.coverage.errors_count === 0 && !snapshot.rows.length
+    && sections > 0 && read === sections && incomplete === sections) {
     signal.throwIfAborted();
     throw new MissingSectionDetails();
   }

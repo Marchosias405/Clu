@@ -99,9 +99,6 @@ function getConnectionNote(
 
 export default function ClassmateMatchesScreen() {
   const { user } = useAuth();
-  const { profile } = useProfile();
-  const { isVerified, status } = useSfuVerification();
-  const showProfiles = isVerified && !!user && profile?.id === user.id && profile.isDiscoverable === true;
   const params = useLocalSearchParams<{
     courseId?: string | string[];
   }>();
@@ -112,12 +109,27 @@ export default function ClassmateMatchesScreen() {
     ? params.courseId[0] ?? ""
     : params.courseId ?? "";
 
-  return <ClassmateMatchesContent key={`${user?.id}:${routeCourseId}:${showProfiles}:${status}`} viewerId={user?.id} routeCourseId={routeCourseId} showProfiles={showProfiles} verificationStatus={status} />;
+  return <CourseRoster key={`${user?.id}:${routeCourseId}`} viewerId={user?.id} routeCourseId={routeCourseId} />;
 }
 
-function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verificationStatus }: {
-  viewerId?: string; routeCourseId: string; showProfiles: boolean;
+type RosterScope = { viewerId?: string; routeCourseId: string };
+type PendingIntroduction = { viewerId: string; body: string; clientMessageId: string };
+
+function CourseRoster({ viewerId, routeCourseId }: RosterScope) {
+  const { profile } = useProfile();
+  const { isVerified, status } = useSfuVerification();
+  const showProfiles = isVerified && !!viewerId && profile?.id === viewerId && profile.isDiscoverable === true;
+  // A verification refresh must reset the roster and drafts, but a dispatched
+  // send can still commit. Retain its ID only for this account and course.
+  const pendingIntroductions = useRef(new Map<string, PendingIntroduction>());
+  return <ClassmateMatchesContent key={`${showProfiles}:${status}`} viewerId={viewerId} routeCourseId={routeCourseId}
+    showProfiles={showProfiles} verificationStatus={status} pendingIntroductions={pendingIntroductions} />;
+}
+
+function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verificationStatus, pendingIntroductions }: RosterScope & {
+  showProfiles: boolean;
   verificationStatus: ReturnType<typeof useSfuVerification>["status"];
+  pendingIntroductions: React.RefObject<Map<string, PendingIntroduction>>;
 }) {
   const router = useRouter();
   const { profile } = useProfile();
@@ -127,9 +139,6 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
   const focusEpoch = useRef(0);
   const generation = useRef(0);
   const opening = useRef<object | null>(null);
-  // This component is keyed by account and course. Keep dispatched attempts
-  // across roster refreshes without restoring their text until the same card is tapped.
-  const pendingIntroductions = useRef(new Map<string, { viewerId: string; body: string; clientMessageId: string }>());
   const [openingProfileId, setOpeningProfileId] = useState<string | null>(null);
   const [introduction, setIntroduction] = useState<{
     profileId: string; body: string; epoch: number; clientMessageId?: string; error?: string;
