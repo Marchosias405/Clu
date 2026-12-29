@@ -23,7 +23,8 @@ The [security workflow](.github/workflows/clu-security.yml) runs on pushes to `c
 On `codex/android-web-release-checks`, each push also runs `npm run security:bundles`. Run it locally after installing the locked dependencies in a clean checkout. Keep real keys, Firebase files and signing material out of this checkout.
 
 - The test runs local Expo exports for Android (production settings, JavaScript before Hermes compilation) and the web pilot (Preview settings). Each gets a different test URL and a fresh, fake public key.
-- The check rejects mixed client settings, missing request team support, separate or inline source maps and any of five synthetic server credentials in downloadable files. It checks the web route manifest for account and message routes, framing, referrer, content and device permission policies.
+- Each entry must contain its own test URL and key. In scripts, styles, HTML and JSON, the check flags extra `sb_publishable_` keys, the other platform’s test URL, standard hosted Supabase project URLs and local development URLs. It allows one copy each of the Supabase Auth default URL, Clu’s local password reset page and, on Android, React Native’s Metro fallback. Review custom domains and dynamically assembled URLs separately.
+- The check also rejects missing request team support, separate or inline source maps and any of five synthetic server credentials in downloadable files. It checks the web route manifest for account and message routes, framing, referrer, content and device permission policies.
 - Temporary exports are removed after the tests. The job has read-only access, uses no API credits and publishes nothing. It does not verify the signed Android package, hosted environment settings or live HTTP responses. Those checks remain part of release testing.
 
 ### Configure a disposable local Supabase stack

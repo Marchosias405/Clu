@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
+const { isLocalHost } = require('../public-client-config.cjs');
 const { assertPilotPermissions } = require('./preview.cjs');
 const { checkTeamClient } = require('./request-team-client.cjs');
 
@@ -32,7 +33,23 @@ function fixture(platform, scratch) {
   return env;
 }
 
+function checkOrigins(text, env, allowedLocalUrls) {
+  const urls = /https?:\/\/(?:\[::1\]|[\w.-]+)(?::\d+)?(?:\/[\w./-]*)?/gi;
+  for (const [literal] of text.matchAll(urls)) {
+    const url = URL.parse(literal);
+    if (!url) continue;
+    if (isLocalHost(url.hostname)) {
+      assert.ok(allowedLocalUrls.delete(literal), 'Unexpected local origin in test export');
+    } else if (/^clu-(android|web)\.invalid$/.test(url.hostname)) {
+      assert.ok(url.origin === env.EXPO_PUBLIC_SUPABASE_URL, 'Unexpected platform origin in test export');
+    }
+  }
+}
+
 function checkFiles(folder, env) {
+  // One literal per export for Supabase Auth, local password recovery and Android's Metro fallback.
+  const allowedLocalUrls = new Set(['http://localhost:9999', 'http://127.0.0.1:54731/reset-password.html']);
+  if (env.EAS_BUILD_PLATFORM === 'android') allowedLocalUrls.add('http://localhost:8081/');
   const files = fs.readdirSync(folder, { recursive: true, withFileTypes: true });
   for (const file of files) {
     assert.ok(!file.isSymbolicLink(), 'Unexpected link in client export');
@@ -45,7 +62,8 @@ function checkFiles(folder, env) {
       const inlineMap = /\/[/*]\s*[#@]\s*sourceMappingURL\s*=\s*data:/i;
       assert.ok(!inlineMap.test(text), 'Client export contains an inline source map');
       assert.ok(!/https:\/\/[a-z0-9]{20}\.supabase\.co\b/i.test(text), 'Unexpected live Supabase origin in test export');
-      for (const [key] of text.matchAll(/sb_publishable_[A-Za-z0-9_-]{12,}/g)) {
+      checkOrigins(text, env, allowedLocalUrls);
+      for (const [key] of text.matchAll(/sb_publishable_[A-Za-z0-9_-]+/g)) {
         assert.ok(key === env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'Unexpected extra publishable key');
       }
     }
@@ -99,8 +117,10 @@ test('reject leaks outside the entry file without printing the private value', t
   }
   fs.writeFileSync(chunk, 'https://abcdefghijklmnopqrst.supabase.co');
   assert.throws(() => checkFiles(folder, env), /live Supabase/);
-  fs.writeFileSync(chunk, env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY + ' sb_publishable_stale_test_key');
-  assert.throws(() => checkFiles(folder, env), /extra publishable key/);
+  for (const extra of ['sb_publishable_stale_test_key', 'sb_publishable_short1', 'sb_publishable_x']) {
+    fs.writeFileSync(chunk, JSON.stringify([env.EXPO_PUBLIC_SUPABASE_URL, env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, extra]));
+    assert.throws(() => checkFiles(folder, env), /extra publishable key/);
+  }
   fs.renameSync(chunk, chunk + '.map');
   assert.throws(() => checkFiles(folder, env), /source map/);
 });
@@ -120,6 +140,32 @@ test('reject inline source maps in scripts and styles without logging their cont
       error.message.includes('inline source map') && !error.message.includes(map));
     fs.writeFileSync(asset, '/* unrelated data URI ' + map + ' */');
     checkFiles(folder, env);
+  }
+});
+
+test('reject extra settings even when the entry contains the correct URL and key', t => {
+  const folder = workspace(t);
+  for (const platform of ['android', 'web']) {
+    const env = fixture(platform, folder);
+    const other = fixture(platform === 'android' ? 'web' : 'android', folder);
+    const writeEntry = extra => {
+      const source = JSON.stringify([env.EXPO_PUBLIC_SUPABASE_URL, env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, extra]);
+      checkEntry(source, env);
+      fs.writeFileSync(path.join(folder, 'entry.js'), source);
+    };
+    const defaults = ['https://localhost.example.org', 'http://localhost:9999', 'http://127.0.0.1:54731/reset-password.html'];
+    const metro = 'http://localhost:8081/';
+    if (platform === 'android') defaults.push(metro);
+    writeEntry(defaults);
+    checkFiles(folder, env);
+    writeEntry([...defaults, metro]);
+    assert.throws(() => checkFiles(folder, env), /Unexpected local origin/);
+    for (const stale of ['http://127.0.0.1:54421', 'http://localhost:54321', 'http://[::1]:54321',
+      'http://10.0.2.2:54321', 'http://192.168.0.3:57641', 'http://172.16.0.1:54321',
+      'http://127.0.0.1:54731', other.EXPO_PUBLIC_SUPABASE_URL]) {
+      writeEntry(stale);
+      assert.throws(() => checkFiles(folder, env), /Unexpected .*origin/);
+    }
   }
 });
 
