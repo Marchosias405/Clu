@@ -33,35 +33,42 @@ function Preferences({ userId }: { userId: string }) {
   const active = useRef(false);
   const locked = useRef(false);
   const recheck = useRef(false);
-  const run = useCallback(async function perform(action: () => Promise<PushSettings>) {
+  const run = useCallback(async function perform(edit?: () => Promise<PushSettings>) {
     if (locked.current) return;
     locked.current = true;
-    setBusy(true); setSettingsError(''); setWarning('');
+    setBusy(true); setSettingsError('');
     try {
-      const result = await action();
-      if (!active.current || recheck.current) return;
+      const result = await (edit ? edit() : loadPushSettings(userId));
+      // A queued refresh supersedes an older read. A completed edit is still
+      // the last confirmed state if that refresh fails.
+      if (!active.current || (!edit && recheck.current)) return;
       setSettings(result);
       // A successful refresh can still report a phone the user tried to disconnect.
       if (!result.registered) setDisconnectFailed(false);
-      if (!result.push_enabled) setConnectionError('');
-      if (android && result.registered && result.push_enabled) {
+      if (!result.push_enabled) {
+        setConnectionError('');
+        setWarning('');
+      } else if (android && !recheck.current) {
+        // Denying permission can leave the phone unregistered. Keep guidance
+        // visible until Android responds, even when returning from Settings.
         const message = await androidAlertWarning(result).catch(() => 'Could not check Android notification permissions.');
         if (active.current && !recheck.current) setWarning(message);
       }
     } catch (cause) {
       if (active.current) setSettingsError(cause instanceof PushUnavailable
         ? 'This build needs Android push setup. You can still check your bell inbox.'
-        : 'Could not confirm your push settings. Check your connection and retry.');
+        : edit ? 'Could not confirm your push settings. Check your connection and retry.'
+        : 'Could not refresh your push settings. Check your connection and retry.');
     } finally {
       locked.current = false;
       if (active.current && recheck.current) {
         // Recheck once after the current read or edit (including a disconnect) finishes.
         recheck.current = false;
-        void perform(() => loadPushSettings(userId));
+        void perform();
       } else if (active.current) setBusy(false);
     }
   }, [android, userId]);
-  const reload = useCallback(() => run(() => loadPushSettings(userId)), [run, userId]);
+  const reload = useCallback(() => run(), [run]);
   useEffect(() => {
     active.current = true;
     const requestRefresh = () => {
@@ -86,10 +93,7 @@ function Preferences({ userId }: { userId: string }) {
       if (!active.current) return saved;
       if (!token) { setWarning('Allow notifications in Android settings, then connect again.'); return saved; }
       const { consentStorageFailed, ...confirmed } = await connectAndroidPush(userId, token, () => active.current);
-      if (active.current) {
-        setSettings(confirmed);
-        if (consentStorageFailed) setConnectionError('Clu couldn’t remember this phone for your next sign-in.');
-      }
+      if (active.current && consentStorageFailed) setConnectionError('Clu couldn’t remember this phone for your next sign-in.');
       return confirmed;
     } catch (cause) {
       if (active.current) setConnectionError(cause instanceof PushUnavailable

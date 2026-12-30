@@ -207,14 +207,9 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     assert.equal(h.calls.length,count);
   });
 
-  async function preferencesRace(event, outcome = 'success') {
-    const initial = deferred(), disconnect = deferred(), late = deferred();
+  function mountPreferences(notifications, androidPush = {}) {
     const effects = [], values = [], refs = [];
-    let reconnect, onState, reads = 0, stateIndex = 0, refIndex = 0;
-    const connected = {push_enabled:true, registered:true};
-    const disconnected = {push_enabled:true, registered:false};
-    const afterDisconnect = outcome === 'still registered' ? connected : disconnected;
-    let disconnects = 0;
+    let reconnect, onState, stateIndex = 0, refIndex = 0;
     const screen = production('src/app/notification-preferences.tsx', {
       react: { createElement, useCallback: fn => fn, useEffect: fn => effects.push(fn),
         useRef(value) { const i = refIndex++; return refs[i] ??= {current:value}; },
@@ -228,20 +223,39 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       '../context/AuthContext': {useAuth: () => ({user:{id:A}})},
       '../lib/androidPush': { androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
         onAndroidPushReconnect: (id,reload) => {assert.equal(id,A); reconnect=reload; return () => { reconnect=null; };},
-        connectAndroidPush: async (id, token) => {
-          assert.equal(id,A); assert.equal(token,null);
-          return ++disconnects === 1 ? disconnect.promise : disconnected;
-        },
+        ...androidPush,
       },
-      '../lib/notifications': {loadPushSettings: async id => {
-        assert.equal(id,A);
-        return [initial.promise,connected,afterDisconnect,late.promise][reads++];
-      }},
+      '../lib/notifications': notifications,
     }).default();
     function render() { stateIndex = refIndex = 0; return screen.type(screen.props); }
     render();
-    const unmount = effects[0]();
-    const refresh = event === 'reconnect' ? reconnect : () => onState('active');
+    const cleanup = effects[0]();
+    function unmount() {
+      cleanup();
+      assert.equal(reconnect, null);
+      assert.equal(onState, null);
+    }
+    return { render, values, unmount, reconnect, foreground: () => onState('active') };
+  }
+
+  async function preferencesRace(event, outcome = 'success') {
+    const initial = deferred(), disconnect = deferred(), late = deferred();
+    const connected = {push_enabled:true, registered:true};
+    const disconnected = {push_enabled:true, registered:false};
+    const afterDisconnect = outcome === 'still registered' ? connected : disconnected;
+    let reads = 0, disconnects = 0;
+    const { render, values, unmount, reconnect, foreground } = mountPreferences({
+      loadPushSettings: async id => {
+        assert.equal(id,A);
+        return [initial.promise,connected,afterDisconnect,late.promise][reads++];
+      },
+    }, {
+      connectAndroidPush: async (id, token) => {
+        assert.equal(id,A); assert.equal(token,null);
+        return ++disconnects === 1 ? disconnect.promise : disconnected;
+      },
+    });
+    const refresh = event === 'reconnect' ? reconnect : foreground;
     refresh();
     refresh();
     assert.equal(reads, 1, 'refreshes wait for the initial read');
@@ -283,8 +297,6 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     refresh();
     refresh();
     unmount();
-    assert.equal(reconnect,null);
-    assert.equal(onState,null);
     late.resolve(connected);
     await flush();
     assert.match(textOf(render()), /Connect this device/);
@@ -299,6 +311,80 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     await test('foreground during rejected disconnect handles ' + outcome,
       () => preferencesRace('foreground', outcome));
   }
+
+  await test('a failed foreground reload preserves the confirmed Direct messages edit', async () => {
+    const save = deferred(), reload = deferred(), writes = [];
+    const initial = { push_enabled: true, registered: true, messages: true };
+    let reads = 0;
+    const { render, foreground, unmount } = mountPreferences({
+      loadPushSettings: async () => ++reads === 1 ? initial : reload.promise,
+      savePushPreference: (...args) => { writes.push(args); return save.promise; },
+    });
+    await flush();
+    const messages = () => nodes(render()).find(n => n.props.accessibilityLabel === 'Direct messages').props;
+    assert.equal(messages().value, true);
+    messages().onValueChange(false);
+    foreground();
+    assert.equal(reads, 1);
+    save.resolve({ ...initial, messages: false });
+    await flush();
+    assert.equal(reads, 2);
+    assert.equal(messages().value, false, 'confirmed edit is visible while the reload is pending');
+    reload.reject(new Error('private reload error'));
+    await flush();
+    assert.equal(messages().value, false);
+    assert.equal(messages().disabled, false);
+    assert.deepEqual(writes, [[A, 'messages', false]]);
+    assert.match(textOf(render()), /Could not refresh your push settings/);
+    assert.doesNotMatch(textOf(render()), /Could not confirm your push settings|private reload error/);
+    unmount();
+  });
+
+  await test('foreground during Android opt-in keeps permission guidance until permission is confirmed', async () => {
+    const prompt = deferred(), reload = deferred(), granted = deferred();
+    const saved = { push_enabled: true, registered: false, messages: true };
+    let reads = 0, prompts = 0, checkingGrant = false, grantChecks = 0;
+    const { render, foreground, unmount } = mountPreferences({
+      loadPushSettings: async () => [{ ...saved, push_enabled: false }, reload.promise, saved][reads++],
+      savePushPreference: async () => saved,
+    }, {
+      androidPushToken: async () => { ++prompts; return prompt.promise; },
+      androidAlertWarning: async () => {
+        if (!checkingGrant) return 'Allow notifications in Android settings.';
+        ++grantChecks;
+        return granted.promise;
+      },
+    });
+    const checkGuidance = () => {
+      const view = render();
+      assert.match(textOf(view), /Allow notifications in Android settings/);
+      assert.ok(nodes(view).some(n => n.props.onPress && textOf(n) === 'Open Android settings'));
+    };
+    await flush();
+    nodes(render()).find(n => n.props.accessibilityLabel === 'Allow push notifications').props.onValueChange(true);
+    await flush();
+    assert.equal(prompts, 1);
+    foreground();
+    assert.equal(reads, 1);
+    prompt.resolve(null);
+    await flush();
+    assert.equal(reads, 2);
+    checkGuidance();
+    reload.resolve(saved);
+    await flush();
+    checkGuidance();
+    checkingGrant = true;
+    foreground();
+    await flush();
+    assert.equal(grantChecks, 1);
+    checkGuidance();
+    granted.resolve('');
+    await flush();
+    assert.doesNotMatch(textOf(render()), /Allow notifications in Android settings|Open Android settings|Connected for push/);
+    assert.match(textOf(render()), /Connect this device/);
+    assert.equal(prompts, 1, 'foreground checks must not request permission again');
+    unmount();
+  });
 
   await test('Android reconnects only a previously connected account on this phone and backend', async () => {
     const storage = new Map(), calls = [];
@@ -406,7 +492,8 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
           AppState:{addEventListener:()=>({remove(){}})}, Switch: 'Switch', StyleSheet: { create: value => value } },
         '../components/ScreenHeader': {}, '../components/NotificationLayout': {}, '../constants/actionStyles': {},
         '../context/AuthContext': { useAuth: () => ({user: {id: A}, isDemo}) },
-        '../lib/androidPush': { onAndroidPushReconnect: () => () => {}, androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
+        '../lib/androidPush': { onAndroidPushReconnect: () => () => {}, PushUnavailable: class extends Error {},
+          androidAlertWarning: async () => permission ? '' : 'Allow notifications in Android settings.',
           connectAndroidPush: device.connectAndroidPush,
           androidPushToken: async prompt => {
             calls.push(['permission', prompt]);
