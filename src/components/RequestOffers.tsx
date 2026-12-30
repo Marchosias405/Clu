@@ -11,12 +11,12 @@ import type { CampusRequest } from '../types';
 import RequestLayout from "@/components/RequestLayout";
 import RequestOfferPanel from './RequestOfferPanel';
 
-type Props = { request?: CampusRequest; requestId?: string; ratingsRevision?: number; onChanged?: () => Promise<void> };
+type Props = { request?: CampusRequest; requestId?: string; manualRefresh?: number; ratingsRevision?: number; onChanged?: () => Promise<void> };
 type OfferTerms = { round: number; points: number };
 const offerDisclosure = 'The poster will see your name, major, year, reliability rating and whether you’ve verified your SFU email, even if your profile is hidden.';
 const labels = { pending: 'Pending', accepted: 'Accepted', rejected: 'Not selected', withdrawn: 'Withdrawn' };
 
-export default function RequestOffers({ request, requestId, ratingsRevision = 0, onChanged }: Props) {
+export default function RequestOffers({ request, requestId, manualRefresh = 0, ratingsRevision = 0, onChanged }: Props) {
   const confirmAction = useConfirmation();
   const { user } = useAuth();
   const router = useRouter();
@@ -71,6 +71,18 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
     const timer = setInterval(() => { void fetchPage(); }, 60000);
     return () => { active.current = false; ++focusEpoch.current; ++generation.current; busy.current = false; clearInterval(timer); };
   }, [fetchPage]));
+
+  // Reload the list and contact cards without discarding the helper's draft.
+  const lastRefresh = useRef(manualRefresh);
+  useFocusEffect(useCallback(() => {
+    if (lastRefresh.current === manualRefresh) return;
+    lastRefresh.current = manualRefresh;
+    if (mutation.current?.scope === scope) return;
+    // A new generation supersedes any read still in flight.
+    busy.current = false;
+    setItems([]); setLoadedScope(''); setHasMore(false);
+    void fetchPage();
+  }, [fetchPage, manualRefresh, scope]));
 
   const visible = loadedScope === scope ? items : [];
   const saving = savingOperation?.scope === scope;
@@ -147,7 +159,7 @@ export default function RequestOffers({ request, requestId, ratingsRevision = 0,
         <Pressable accessibilityRole="button" disabled={loading || saving} style={styles.secondary} onPress={retry}><Text style={styles.secondaryText}>Refresh offers</Text></Pressable>
       </View>}
       {(loading && !visible.length || saving) && <ActivityIndicator accessibilityLabel={saving ? 'Saving' : 'Loading offers'} color="#9B1C31" />}
-      <RequestOfferPanel request={request} userId={userId} owner={owner} rows={visible} ready={ready} hasMore={hasMore}
+      <RequestOfferPanel key={manualRefresh} request={request} userId={userId} owner={owner} rows={visible} ready={ready} hasMore={hasMore}
         revision={ratingsRevision} decide={confirm}
         disclosure={offerDisclosure} draft={offerDraft} setDraft={setOfferDraft}
         team={(action, offer, outgoing) => { void perform(action, terms, epoch, offer, '', outgoing?.id); }}

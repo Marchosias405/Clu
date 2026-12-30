@@ -13,7 +13,7 @@ const REQUEST = 'd0000000-0000-4000-8000-000000000004';
 const CHAT = 'e0000000-0000-4000-8000-000000000005';
 const SAM_OFFER = 'f0000000-0000-4000-8000-000000000006';
 const KAI_OFFER = 'f0000000-0000-4000-8000-000000000007';
-const files = { contact: 'src/components/RequestContact.tsx', offers: 'src/components/RequestOffers.tsx', rating: 'src/components/RatingSummary.tsx',
+const files = { details: 'src/app/requests/[id].tsx', contact: 'src/components/RequestContact.tsx', offers: 'src/components/RequestOffers.tsx', rating: 'src/components/RatingSummary.tsx',
   panel: 'src/components/RequestOfferPanel.tsx', requests: 'src/lib/requests.ts',
   report: 'src/app/safety/report.tsx', profile: 'src/app/messages/profile/[id].tsx', ui: 'src/lib/groupMessagingUi.ts' };
 const compiled = Object.fromEntries(Object.entries(files).map(([kind, file]) => [kind, ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {
@@ -123,7 +123,7 @@ function harness(kind = 'contact', options = {}) {
     '../context/RequestsContext': { useRequests: () => ({ invalidate() {} }) },
     '../lib/requestContacts': { loadRequestContact: (...args) => pending(reads, args), startRequestContactConversation: (...args) => pending(opens, args) },
     '../lib/offers': {
-      loadOfferPage: async () => ({ items: [...rows], hasMore: false, nextOffset: rows.length }),
+      loadOfferPage: options.loadOffers ?? (async () => ({ items: [...rows], hasMore: false, nextOffset: rows.length })),
       offerError: () => 'Unable to load offers',
       changeRequestTeam: (...args) => pending(writes, ['team', ...args]),
       submitOffer: (...args) => pending(writes, ['submit', ...args]),
@@ -136,6 +136,17 @@ function harness(kind = 'contact', options = {}) {
     '@/components/LoadingState': { LoadingSkeleton: 'LoadingSkeleton', LoadingNotice: 'LoadingNotice' },
     '../lib/ratings': { loadProfileRatingSummary: (...args) => pending(reads, args) },
   };
+  if (kind === 'details') {
+    for (const name of ['ScreenHeader', 'RequestOffers', 'ReopenRequest', 'RequestCompletion', 'RequestRating', 'RequestConversation', 'RequestMascot', 'RequestLandscape']) {
+      modules['../../components/' + name] = name;
+    }
+    modules['../../context/AuthContext'] = modules['../context/AuthContext'];
+    modules['../../context/RequestsContext'] = modules['../context/RequestsContext'];
+    modules['../../lib/useDirectAdmin'] = { useDirectAdmin: () => ({ allowed: false }) };
+    modules['../../lib/serverClock'] = clock;
+    modules['../../lib/offers'] = modules['../lib/offers'];
+    modules['../../lib/requests'] = { loadRequest: (...args) => pending(reads, args), requestError: error => error.message };
+  }
   if (kind === 'report') {
     for (const name of ['components/ScreenHeader', 'constants/actionStyles', 'context/AuthContext', 'lib/groupMessagingUi', 'lib/messages']) {
       modules['../../' + name] = modules['../../../' + name];
@@ -431,6 +442,57 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
       }
     }
     pass('new and repeat offers keep the focused field visible on keyboard resize and submit the draft once');
+  }
+  {
+    for (const platform of ['android', 'web']) {
+      const page = harness('details', { platform, params: { id: REQUEST } });
+      const request = { ...team, category: 'DELIVERY', title: 'Parcel' };
+      page.reads[0].resolve(request); await page.settle();
+      const props = () => page.nodes().find(node => node.type === 'RequestOffers').props;
+      const original = props();
+      let loads = 0;
+      const app = harness('offers', { platform, props: original, loadOffers: async () => {
+        loads++;
+        return { items: [], hasMore: false, nextOffset: 0 };
+      } });
+      await app.settle();
+      app.press('Offer help');
+      const note = () => app.nodes().find(node => node.type === 'TextInput').props;
+      note().onChangeText('After my lab'); await app.settle();
+      app.press('Confirm offer');
+      app.writes[0].reject(new Error('offline')); await app.settle();
+      const refresh = () => platform === 'android'
+        ? page.nodes().find(node => node.type === 'ScrollView').props.refreshControl.props.onRefresh()
+        : page.nodes().find(node => node.props.accessibilityLabel === 'Refresh request and offers').props.onPress();
+      refresh();
+      if (platform === 'android') page.reads[1].reject(new Error('offline'));
+      else page.reads[1].resolve({ ...request });
+      await page.settle();
+      assert.equal(props().key, original.key, 'refresh must not remount the offer composer');
+      app.updateProps(props()); await app.settle();
+      assert.equal(loads, 2);
+      app.press('Offer help');
+      assert.equal(note().value, 'After my lab');
+      assert.equal(app.writes.length, 1);
+      refresh(); page.reads[2].resolve({ ...request, teamRevision: 2 }); await page.settle();
+      assert.notEqual(props().key, original.key, 'a changed team must reset the offer composer');
+    }
+    pass('pull-to-refresh and web request refresh reload offers without erasing a failed note');
+  }
+  {
+    const reads = [];
+    const app = harness('offers', { userId: B, props: { request: team },
+      loadOffers: () => new Promise((resolve, reject) => reads.push({ resolve, reject })) });
+    app.updateProps({ manualRefresh: 1 });
+    assert.equal(reads.length, 2, 'manual refresh must supersede an older offer lookup');
+    reads[1].resolve({ items: [kai], hasMore: false, nextOffset: 1 }); await app.settle();
+    reads[0].resolve({ items: [sam], hasMore: false, nextOffset: 1 }); await app.settle();
+    assert.match(app.content(), /Kai Wu/);
+    assert.doesNotMatch(app.content(), /Sam Lee/);
+    app.updateProps({ manualRefresh: 2 });
+    reads[2].reject(new Error('offline')); await app.settle();
+    assert.doesNotMatch(app.content(), /Kai Wu/);
+    pass('an outer refresh supersedes stale offer reads and hides old cards on failure');
   }
   {
     const app = harness('offers', { props: { request: team }, rows: [] });

@@ -336,8 +336,19 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
     const operation = {};
     opening.current = operation;
     setOpeningProfileId(profileId);
+    const openDelivered = (conversationId: string) => {
+      pendingIntroductions.delete(profileId);
+      setIntroduction(null);
+      router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
+    };
     let clientMessageId = introduction.clientMessageId;
     try {
+      if (clientMessageId) {
+        // The original send may have succeeded before the classmate left.
+        const delivered = await findSentClassmateConversation(viewerId, profileId, clientMessageId);
+        if (!current()) return;
+        if (delivered) return openDelivered(delivered);
+      }
       // A previously opened request thread can outlive a class enrollment.
       // Recheck this card before creating or reusing the pair.
       const roster = await getCourseClassmates(course.id, true);
@@ -353,9 +364,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
       pendingIntroductions.set(profileId, { clientMessageId, body });
       await sendMessage(viewerId, { conversationId, clientMessageId, body });
       if (!current()) return;
-      pendingIntroductions.delete(profileId);
-      setIntroduction(null);
-      router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
+      openDelivered(conversationId);
     } catch {
       // A dropped response may already have committed. Retry only the same
       // text and client ID so that confirmation never creates a second send.

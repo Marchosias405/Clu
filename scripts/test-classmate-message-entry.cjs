@@ -310,6 +310,48 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(app.sends.length, 1);
     return draft;
   }
+  for (const delivered of [true, false]) {
+    const { app } = await dispatchedIntroduction();
+    const { clientMessageId } = app.sends[0].args[1];
+    app.sends[0].reject(Error('lost acknowledgement')); await app.settle();
+    app.state.rows = [];
+    app.state.sentChat = CHAT;
+    app.state.sentClientMessageId = delivered ? clientMessageId : 'different-message';
+    const prior = app.calls.length;
+    app.press('Retry'); await app.settle();
+    assert.deepEqual(app.calls[prior], ['sent', A, B, clientMessageId]);
+    assert.equal(app.opens.length, 1);
+    assert.equal(app.sends.length, 1);
+    if (delivered) {
+      assert.equal(app.calls.length, prior + 1);
+      assert.equal(app.navigation[0].params.id, CHAT);
+      app.state.rows = [classmate(B)];
+      app.reopenCourse(); await app.settle();
+      app.press('Message'); await app.settle();
+      assert.deepEqual(app.calls.at(-1), ['sent', A, B]);
+    } else {
+      assert.deepEqual(app.calls[prior + 1], ['classmates', COURSE, A]);
+      assert.equal(app.navigation.length, 0);
+      assert.match(app.content(), /no longer available/);
+    }
+    pass(delivered
+      ? 'Retry confirms the exact delivery and clears the attempt after the recipient leaves'
+      : 'An unrelated receipt cannot resend or open a chat after the recipient leaves');
+  }
+  {
+    const { app } = await dispatchedIntroduction();
+    app.sends[0].reject(Error('lost acknowledgement')); await app.settle();
+    const lookup = deferred();
+    app.state.sentClientMessageId = app.sends[0].args[1].clientMessageId;
+    app.state.sentChat = lookup.promise;
+    app.press('Retry'); await app.settle();
+    app.switchAccount(C); await app.settle();
+    lookup.resolve(CHAT); await app.settle();
+    assert.equal(app.navigation.length, 0);
+    assert.equal(app.opens.length, 1);
+    assert.equal(app.sends.length, 1);
+    pass('A late Retry receipt never opens a chat in another account');
+  }
   async function backgroundSend() {
     const draft = await dispatchedIntroduction();
     const { app, input } = draft;
