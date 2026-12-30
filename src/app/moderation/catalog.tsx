@@ -163,7 +163,8 @@ function Catalog({ userId, invalidate }: Access) {
             <Button title={busy ? 'Updating…' : 'Refresh status'} disabled={busy} onPress={reload} />
           </>}
         </ModerationRegion>
-        {adding ? <SemesterForm key={school.code + page} original={editing} serverNow={data.server_now} school={school} terms={terms} run={run} busy={busy} close={reload} error={formError} />
+        {adding ? <SemesterForm key={school.code + page} original={editing} school={school} terms={terms}
+          serverNow={data.server_now} receivedAt={data.receivedAt} run={run} busy={busy} close={reload} error={formError} />
           : <ModerationRegion area="records">
             <Text accessibilityRole="header" style={styles.heading}>Semesters</Text>
             {!active.length && <Text style={styles.body}>Add a current or upcoming semester to fetch courses.</Text>}
@@ -242,15 +243,31 @@ function SemesterCard({ term, busy, run, open }: Actions & { term: CatalogTerm; 
 
 const months = { spring: 'January – April', summer: 'May – August', fall: 'September – December' };
 
-function SemesterForm({ school, terms, busy, run, close, error, original, serverNow }: Actions & {
-  school: University; terms: CatalogTerm[]; close(): void; error: string; original?: CatalogTerm; serverNow?: string;
+function SemesterForm({ school, terms, busy, run, close, error, original, serverNow, receivedAt }: Actions & {
+  school: University; terms: CatalogTerm[]; close(): void; error: string; original?: CatalogTerm;
+  serverNow?: string; receivedAt: number;
 }) {
-  const thisYear = campusYear(school, serverNow);
+  // Polling pauses while editing. Advance the dashboard sample without using the phone's wall clock.
+  const currentTime = () => serverNow
+    ? new Date(Date.parse(serverNow) + Math.max(0, performance.now() - receivedAt))
+    : undefined;
+  const now = currentTime();
+  const thisYear = campusYear(school, now?.toISOString());
+  const [, recheck] = useState(0);
   const [year, setYear] = useState(original?.year ?? thisYear);
   const [season, setSeason] = useState<Semester['season']>(original?.season ?? 'spring');
   const [weekly, setWeekly] = useState(original?.refresh_enabled ?? false);
   const semester = { university: school.code, year, season, ...semesterDates(school.code, year, season), refresh_enabled: weekly };
-  const issue = semesterIssue(semester, school, terms.filter(t => t !== original), serverNow ? new Date(serverNow) : undefined);
+  const otherTerms = terms.filter(t => t !== original);
+  const issue = semesterIssue(semester, school, otherTerms, now);
+  function save() {
+    // A tap can be the first event after campus midnight.
+    if (semesterIssue(semester, school, otherTerms, currentTime())) {
+      recheck(value => value + 1);
+      return;
+    }
+    run(original ? { type: 'edit_term', semester, original } : { type: 'add_term', semester });
+  }
   const unchanged = original && original.season === season && original.year === year &&
     original.starts_on === semester.starts_on && original.ends_on === semester.ends_on && original.refresh_enabled === weekly;
   return <ModerationRegion area="panel">
@@ -266,8 +283,7 @@ function SemesterForm({ school, terms, busy, run, close, error, original, server
     <Weekly label="Weekly refresh for new semester" value={weekly} disabled={busy} change={setWeekly} />
     {!!(issue || error) && <Text style={styles.error} accessibilityLiveRegion="polite">{issue || error}</Text>}
     <View style={styles.row}>
-      <Button title="Save semester" primary disabled={busy || !!issue || !!unchanged}
-        onPress={() => run(original ? { type: 'edit_term', semester, original } : { type: 'add_term', semester })} />
+      <Button title="Save semester" primary disabled={busy || !!issue || !!unchanged} onPress={save} />
       <Button title="Cancel" disabled={busy} onPress={close} />
     </View>
   </ModerationRegion>;

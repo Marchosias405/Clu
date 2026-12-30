@@ -172,6 +172,28 @@ async function main() {
   h.close();
   console.log('PASS university selection, month selection and editing, schedule preference and read-only history');
 
+  for (const firstAction of ['toggle', 'save']) {
+    h = harness(); await h.settle();
+    h.state.reply = { ...dashboard, terms: [], server_now: '2027-04-27T06:59:00Z' }; // 23:59 in Vancouver.
+    h.state.elapsed = 5000;
+    h.press('Refresh status'); h.state.elapsed = 7000; await h.settle();
+    h.press('Add semester');
+    h.state.elapsed = 66999; // Just under a minute since the response arrived.
+    h.toggle('Weekly refresh for new semester', true);
+    assert.match(h.content(), /Spring 2027/);
+    assert.ok(!h.button('Save semester').disabled);
+    h.state.elapsed = 67000;
+    if (firstAction === 'toggle') h.toggle('Weekly refresh for new semester', false);
+    else h.press('Save semester');
+    assert.match(h.content(), /Choose a semester that has not ended/);
+    assert.equal(h.button('Save semester').disabled, true);
+    assert.ok(!h.calls.some(c => c.p_action === 'add_term'));
+    h.press('Summer   May – August');
+    assert.ok(!h.button('Save semester').disabled);
+    h.close();
+  }
+  console.log('PASS the open semester form rechecks Vancouver midnight on render and on Save');
+
   h = harness(); await h.settle();
   h.state.reply = page({ job: null, refresh_enabled: true, next_refresh_at: job.finished_at });
   h.toggle('Weekly refresh for Spring 2027', true); await h.settle();
@@ -378,6 +400,6 @@ async function main() {
   h = harness(); await h.settle(); h.state.reply = failed('CC_MOD_SESSION');
   h.press('Refresh status'); await h.settle(); assert.equal(h.state.invalidations, 1); h.close();
   console.log('PASS preview retry, out-of-order pages and lost access clear protected content');
-  console.log('Catalog administration screen: 11 groups passed.');
+  console.log('Catalog administration screen: 12 groups passed.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
