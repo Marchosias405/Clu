@@ -9,6 +9,10 @@ import React, {
 import {
   AppState,
   Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  TextInput,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,19 +27,21 @@ import ScreenHeader from "../../components/ScreenHeader";
 import { useAuth } from "@/context/AuthContext";
 import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { useProfile } from "@/context/ProfileContext";
-import { startDirectConversation } from "@/lib/messages";
+import { findSentClassmateConversation, sendMessage, startDirectConversation } from "@/lib/messages";
 import { getProfileAvatarSignedUrl } from "@/lib/avatars";
-import { getCourseClassmates } from "@/lib/courses";
+import { privateDrafts } from "@/lib/privateDrafts";
+import { getCourseClassmates, type ClassmateCard } from "@/lib/courses";
 import { getCourseList, watchCourseDay } from "@/lib/courseList";
 import type {
-  CourseClassmate,
   MyCourse,
 } from "@/types";
 
 
-type DisplayClassmate = CourseClassmate & {
+type DisplayClassmate = ClassmateCard & {
   avatarSignedUrl: string | null;
 };
+
+const UNCONFIRMED_INTRODUCTION = "Couldn’t confirm delivery. Retry this message to check.";
 
 const COLORS = {
   primary: "#9B1C31",
@@ -93,10 +99,9 @@ function getConnectionNote(
 }
 
 export default function ClassmateMatchesScreen() {
-  const { user } = useAuth();
+  const { user, draftSessionId } = useAuth();
   const { profile } = useProfile();
   const { isVerified, status } = useSfuVerification();
-  const showProfiles = isVerified && !!user && profile?.id === user.id && profile.isDiscoverable === true;
   const params = useLocalSearchParams<{
     courseId?: string | string[];
   }>();
@@ -107,13 +112,19 @@ export default function ClassmateMatchesScreen() {
     ? params.courseId[0] ?? ""
     : params.courseId ?? "";
 
-  return <ClassmateMatchesContent key={`${user?.id}:${routeCourseId}:${showProfiles}`} viewerId={user?.id} routeCourseId={routeCourseId} showProfiles={showProfiles} verificationStatus={status} />;
+  const viewerId = user?.id;
+  const showProfiles = isVerified && !!viewerId && profile?.id === viewerId && profile.isDiscoverable === true;
+  return <ClassmateMatchesContent key={`${viewerId}:${draftSessionId}:${routeCourseId}:${showProfiles}:${status}`}
+    viewerId={viewerId} routeCourseId={routeCourseId} showProfiles={showProfiles} verificationStatus={status} />;
 }
 
 function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verificationStatus }: {
-  viewerId?: string; routeCourseId: string; showProfiles: boolean;
+  viewerId?: string;
+  routeCourseId: string;
+  showProfiles: boolean;
   verificationStatus: ReturnType<typeof useSfuVerification>["status"];
 }) {
+  const pendingIntroductions = viewerId ? privateDrafts.introductionsFor(viewerId, routeCourseId) : null;
   const router = useRouter();
   const { profile } = useProfile();
   const canMessage = verificationStatus === "verified" && !!viewerId && profile?.id === viewerId && !!profile?.onboardingCompletedAt;
@@ -123,6 +134,9 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
   const generation = useRef(0);
   const opening = useRef<object | null>(null);
   const [openingProfileId, setOpeningProfileId] = useState<string | null>(null);
+  const [introduction, setIntroduction] = useState<{
+    profileId: string; body: string; epoch: number; clientMessageId?: string; error?: string;
+  } | null>(null);
   const [messageError, setMessageError] = useState<{ profileId: string; text: string } | null>(null);
 
 
@@ -177,13 +191,11 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
         setCourse(selectedCourse);
 
         const result =
-          await getCourseClassmates(
-            selectedCourse.id
-          );
+          await getCourseClassmates(selectedCourse.id, true);
         if (!isCurrent()) return;
 
         const displayClassmates = await Promise.all(result.map(async classmate => {
-          const avatarSignedUrl = showProfiles && classmate.canViewProfile && classmate.avatarPath
+          const avatarSignedUrl = classmate.profileId && showProfiles && classmate.canViewProfile && classmate.avatarPath
             ? await getProfileAvatarSignedUrl(classmate.avatarPath).catch(() => null)
             : null;
           return { ...classmate, avatarSignedUrl };
@@ -219,6 +231,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
       setClassmates([]);
       setCourse(null);
       setMessageError(null);
+      setIntroduction(null);
       opening.current = null; setOpeningProfileId(null);
     };
     const refresh = () => {
@@ -261,11 +274,12 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
 
   const duringBreak = course?.term.status === "past";
   const canContact = (item: DisplayClassmate) =>
-    !duringBreak || (showProfiles && item.canViewProfile);
+    !!item.profileId && (!duringBreak || (showProfiles && item.canViewProfile));
 
   const handleMessage = async (profileId: string) => {
+    const peer = classmates.find(item => item.profileId === profileId);
     if (!canMessage || !viewerId || profileId.toLowerCase() === viewerId.toLowerCase()
-      || !course || !classmates.some(item => item.profileId === profileId && canContact(item))
+      || !course || !peer || !canContact(peer) || introduction
       || !focused.current || !foreground.current || opening.current || isLoading) return;
     const operation = {};
     const epoch = focusEpoch.current;
@@ -273,10 +287,27 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
     setOpeningProfileId(profileId);
     setMessageError(null);
     try {
-      const conversationId = await startDirectConversation(viewerId, profileId);
-      if (focused.current && foreground.current && focusEpoch.current === epoch) {
-        router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
+      const pending = pendingIntroductions?.get(profileId);
+      let conversationId: string | null;
+      if (pending) {
+        // Sharing may have changed. An existing chat alone can't confirm this send.
+        conversationId = await findSentClassmateConversation(viewerId, profileId, pending.clientMessageId);
+      } else {
+        conversationId = showProfiles && peer.canViewProfile
+          ? await startDirectConversation(viewerId, profileId)
+          : await findSentClassmateConversation(viewerId, profileId);
       }
+      if (!focused.current || !foreground.current || focusEpoch.current !== epoch) return;
+      if (pendingIntroductions?.get(profileId) !== pending) return;
+      if (!conversationId) {
+        if (!pendingIntroductions) throw new Error("Your draft session has ended.");
+        setIntroduction(pending
+          ? { profileId, epoch, body: pending.body, clientMessageId: pending.clientMessageId, error: UNCONFIRMED_INTRODUCTION }
+          : { profileId, body: "", epoch });
+        return;
+      }
+      if (pending) pendingIntroductions?.delete(profileId);
+      router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
     } catch {
       if (focused.current && foreground.current && focusEpoch.current === epoch) {
         setMessageError({ profileId, text: "Unable to open this chat. Check your connection and try again." });
@@ -286,7 +317,56 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
     }
   };
 
-  const emptyMessage = "No discoverable classmates are enrolled in this course yet.";
+  const closeIntroduction = () => {
+    if (opening.current || !introduction || introduction.epoch !== focusEpoch.current) return;
+    // Closing clears unsent text, but a dispatched send can still commit. Keep its retry ID.
+    ++focusEpoch.current;
+    setIntroduction(null);
+  };
+
+  const body = introduction?.body.trim() ?? "";
+  const tooLong = Array.from(body).length > 4000;
+  const validBody = !tooLong && /[^\s\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f]/.test(body);
+  const sendIntroduction = async () => {
+    if (!canMessage || !viewerId || !course || !introduction || !validBody || !pendingIntroductions || opening.current) return;
+    const { profileId, epoch } = introduction;
+    const current = () => focused.current && foreground.current && focusEpoch.current === epoch;
+    if (!current()) return;
+    const operation = {};
+    opening.current = operation;
+    setOpeningProfileId(profileId);
+    let clientMessageId = introduction.clientMessageId;
+    try {
+      // A previously opened request thread can outlive a class enrollment.
+      // Recheck this card before creating or reusing the pair.
+      const roster = await getCourseClassmates(course.id, true);
+      if (!current()) return;
+      if (!roster.some(row => row.profileId === profileId)) {
+        setIntroduction(null);
+        setMessageError({ profileId, text: "This classmate is no longer available." });
+        return;
+      }
+      const conversationId = await startDirectConversation(viewerId, profileId);
+      if (!current()) return;
+      clientMessageId ??= globalThis.crypto.randomUUID();
+      pendingIntroductions.set(profileId, { clientMessageId, body });
+      await sendMessage(viewerId, { conversationId, clientMessageId, body });
+      if (!current()) return;
+      pendingIntroductions.delete(profileId);
+      setIntroduction(null);
+      router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
+    } catch {
+      // A dropped response may already have committed. Retry only the same
+      // text and client ID so that confirmation never creates a second send.
+      if (current()) setIntroduction({ ...introduction, clientMessageId, error: clientMessageId
+        ? UNCONFIRMED_INTRODUCTION
+        : "Couldn’t start the chat. Check your connection and try again." });
+    } finally {
+      if (opening.current === operation) { opening.current = null; setOpeningProfileId(null); }
+    }
+  };
+
+  const emptyMessage = "No other classmates are available in this course yet.";
 
   return (
     <View style={styles.safeArea}>
@@ -363,18 +443,20 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
 
             <Text style={styles.subtitle}>
               {course
-                ? `Find discoverable students enrolled with you in ${course.title}.`
-                : "Find discoverable students enrolled with you."}
+                ? `Find students enrolled with you in ${course.title}.`
+                : "Find students enrolled with you."}
             </Text>
 
             <Text style={[styles.subtitle, { marginBottom: 16 }]}>Sorted by shared interests</Text>
             {verificationStatus !== "loading" && (!showProfiles || classmates.some(item => !item.canViewProfile)) && (
               <View style={styles.privacyNote}>
-                <Text style={styles.privacyText}>{duringBreak
+                <Text style={styles.privacyText}>{showProfiles
+                  ? "Classmates with hidden profiles show only their major and year."
+                  : duringBreak
                   ? "During the break, you can message classmates here only if you’re SFU verified and you both share your profiles."
                   : verificationStatus === "verified"
-                  ? "Your profile is hidden. You can see classmates’ interests, majors and years. Sending a direct message shares your names with each other."
-                  : "You can see classmates’ interests, majors and years. Verify your SFU email to message classmates. Sharing your profile after verification also lets you see full profiles of classmates who share theirs."}</Text>
+                  ? "Your card shows only your major and year. Sending a direct message shares your names with each other."
+                  : "Verify your SFU email to message classmates. You can see full profiles when you both share yours."}</Text>
                 <Pressable accessibilityRole="button" onPress={() => router.push(verificationStatus === "verified" ? "/profile/settings" : "/profile/verify-sfu")} style={styles.visibilityLink}>
                   <Text style={styles.visibilityLinkText}>{verificationStatus === "verified" ? "Edit profile visibility" : "Check SFU verification"}</Text>
                 </Pressable>
@@ -401,9 +483,11 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
             ) : (
               <View nativeID="clu-classmate-cards" style={styles.studentsList}>
                 {classmates.map(
-                  (item) => {
-                    const identified = showProfiles && item.canViewProfile;
-                    const showMessage = verificationStatus === "verified" && canContact(item) && item.profileId.toLowerCase() !== viewerId?.toLowerCase();
+                  (item, index) => {
+                    const { profileId } = item;
+                    const identified = !!profileId && showProfiles && item.canViewProfile;
+                    const showMessage = !!profileId && verificationStatus === "verified" && canContact(item) &&
+                      profileId.toLowerCase() !== viewerId?.toLowerCase();
                     const displayName = identified ? item.displayName : "Classmate";
                     const interests = identified ? item.sharedInterests : item.interests;
 
@@ -421,7 +505,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
 
                     return (
                       <View
-                        key={item.profileId}
+                        key={profileId ?? `anonymous-${index}`}
                         style={
                           styles.studentCard
                         }
@@ -511,7 +595,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                           )}
                         </View>
 
-                        {interests.length > 0 ? (
+                        {!profileId ? null : interests.length > 0 ? (
                           <View
                             style={
                               styles.interestsRow
@@ -551,7 +635,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                         )}
 
                         <View
-                          style={styles.noteBox}
+                          style={[styles.noteBox, !identified && !showMessage && styles.noteWithoutActions]}
                         >
                           <FontAwesome5
                             name="graduation-cap"
@@ -580,7 +664,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                                 style={styles.actionButton}
                                 disabled={isLoading || !!openingProfileId}
                                 accessibilityState={{ disabled: isLoading || !!openingProfileId }}
-                                onPress={() => openStudent(item.profileId)}
+                                onPress={() => openStudent(profileId)}
                               >
                                 <Text style={styles.viewProfileText}>View Profile</Text>
                               </Pressable>
@@ -592,7 +676,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                                 accessibilityLabel={identified ? `Message ${displayName}` : "Message classmate"}
                                 disabled={isLoading || !canMessage || !!openingProfileId}
                                 accessibilityState={{ disabled: isLoading || !canMessage || !!openingProfileId, busy: openingProfileId === item.profileId }}
-                                onPress={() => { void handleMessage(item.profileId); }}
+                                onPress={() => { void handleMessage(profileId); }}
                                 style={styles.actionButton}
                               >
                                 <Text style={[
@@ -616,11 +700,52 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
           </ScrollView>
         )}
       </CoursePage>
+      {introduction && canMessage && (
+        <Modal visible transparent animationType="slide" onRequestClose={closeIntroduction}
+          accessibilityLabel="Message classmate">
+          <KeyboardAvoidingView style={styles.overlay}
+            behavior={Platform.OS === "ios" ? "padding" : Platform.OS === "android" ? "height" : undefined}>
+            <View accessibilityViewIsModal style={styles.sheet}>
+              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.compose}>
+                <Text accessibilityRole="header" style={styles.composeTitle}>Message classmate</Text>
+                <Text style={styles.privacyText}>Once you send a message, you’ll both see each other’s names. Your profile stays hidden.</Text>
+                <TextInput multiline autoFocus accessibilityLabel="First message" placeholder="Write a message"
+                  placeholderTextColor={COLORS.mutedText} style={styles.input}
+                  value={introduction.body} editable={!openingProfileId && !introduction.clientMessageId}
+                  onChangeText={text => setIntroduction(previous => previous && !previous.clientMessageId
+                    ? { ...previous, body: text, error: undefined } : previous)} />
+                {tooLong && <Text accessibilityRole="alert" style={styles.messageError}>Keep your message within 4,000 characters.</Text>}
+                {introduction.error && <Text accessibilityRole="alert" style={styles.messageError}>{introduction.error}</Text>}
+                <View style={styles.composeActions}>
+                  <Pressable accessibilityRole="button" disabled={!!openingProfileId} style={styles.cancel}
+                    onPress={closeIntroduction}><Text style={styles.messageText}>Cancel</Text></Pressable>
+                  <Pressable accessibilityRole="button" disabled={!validBody || !!openingProfileId}
+                    style={[styles.send, (!validBody || !!openingProfileId) && styles.inactive]}
+                    onPress={() => { void sendIntroduction(); }}>
+                    <Text style={styles.sendLabel}>{openingProfileId ? "Sending…" : introduction.clientMessageId ? "Retry" : "Send"}</Text>
+                  </Pressable>
+                </View>
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  overlay: { flex: 1, justifyContent: "flex-end", alignItems: "center", backgroundColor: "rgba(43,37,37,0.42)" },
+  sheet: { backgroundColor: COLORS.cardWhite, borderTopLeftRadius: 22, borderTopRightRadius: 22, width: "100%", maxWidth: 520, maxHeight: "95%" },
+  compose: { padding: 22, paddingBottom: 36, gap: 14 },
+  composeTitle: { color: COLORS.textDark, fontSize: 20, fontWeight: "800" },
+  input: { color: COLORS.textDark, backgroundColor: COLORS.inactiveGray, borderColor: COLORS.border, borderWidth: 1,
+    borderRadius: 14, fontSize: 16, lineHeight: 22, padding: 14, minHeight: 84, maxHeight: 150, textAlignVertical: "top" },
+  composeActions: { flexDirection: "row", alignItems: "center", gap: 12 },
+  cancel: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16 },
+  send: { backgroundColor: COLORS.primary, flex: 1, minHeight: 48, borderRadius: 14, justifyContent: "center", alignItems: "center" },
+  sendLabel: { color: COLORS.background, fontWeight: "800", fontSize: 16 },
+  inactive: { opacity: 0.45 },
   privacyNote: { paddingHorizontal: 16, paddingTop: 12, marginBottom: 16, borderRadius: 12, backgroundColor: COLORS.softPink },
   privacyText: { fontSize: 14, lineHeight: 21, color: COLORS.textDark },
   visibilityLink: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
@@ -821,6 +946,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
+
+  noteWithoutActions: { marginBottom: 18 },
 
   noteText: {
     flex: 1,

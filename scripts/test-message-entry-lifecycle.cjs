@@ -15,7 +15,7 @@ const files = { request: 'src/components/RequestConversation.tsx', student: 'src
 const compiled = Object.fromEntries(Object.entries(files).map(([key, file]) => [key, ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true },
 }).outputText]));
-const assignment = (overrides = {}) => ({ request_id: REQUEST, offer_round: 2, poster_id: A, helper_id: B, status: 'reserved', ...overrides });
+const assignment = (overrides = {}) => ({ request_id: REQUEST, offer_round: 2, poster_id: A, helper_id: B, status: 'settled', ...overrides });
 const profile = id => ({ id, displayName: 'Student ' + id[0], isDiscoverable: true, onboardingCompletedAt: '2026-01-01T00:00:00Z', yearOfStudy: 2 });
 const textOf = node => node == null || typeof node === 'boolean' ? ''
   : typeof node === 'string' || typeof node === 'number' ? String(node)
@@ -134,7 +134,7 @@ function harness(kind, { initialUser = A, initialRoute = B, dependencies = {} } 
   function focus() { if (focused) return; focused = true; for (const effect of focusEffects) effect.cleanup = effect.callback(); render(); }
   function appState(value) { AppState.currentState = value; for (const listener of events) listener(value); render(); }
   function button(label) {
-    const found = nodes(tree).find(node => node.type === 'Pressable' && textOf(node) === label);
+    const found = nodes(tree).find(node => node.type === 'Pressable' && (textOf(node) === label || node.props.accessibilityLabel === label));
     assert.ok(found, 'Missing button ' + label); return found;
   }
   function press(label) { const found = button(label); assert.ok(!found.props.disabled); found.props.onPress(); render(); }
@@ -151,7 +151,7 @@ let checks = 0;
 const pass = name => { checks++; console.log('PASS ' + name); };
 if (require.main === module) (async () => {
   for (const kind of ['request', 'student']) {
-    const label = kind === 'request' ? 'Message helper' : 'Message';
+    const label = kind === 'request' ? 'Message helper for round 2' : 'Message';
     {
       const app = harness(kind); await app.settle();
       const handler = app.button(label).props.onPress;
@@ -197,17 +197,28 @@ if (require.main === module) (async () => {
   {
     const app = harness('request'); app.state.rows = []; await app.settle();
     app.blur(); app.focus(); await app.settle(); assert.equal(app.content(), '');
-    app.state.rows = [assignment()]; app.state.hasMore = true; app.state.nextRound = 2;
+    app.state.rows = [assignment({ status: 'reserved' })];
+    app.blur(); app.focus(); await app.settle();
+    assert.equal(app.content(), '', 'active helpers already have a message button');
+    app.state.hasMore = true; app.state.nextRound = 2;
     app.blur(); app.focus(); await app.settle();
     app.state.rows = [assignment({ offer_round: 1, status: 'released' })]; app.state.hasMore = false; app.state.nextRound = null;
-    app.press('Load older assignments'); await app.settle();
+    app.press('Older chats'); await app.settle();
     assert.equal(app.calls.at(-1)[2], 2);
-    assert.ok(app.content().includes('Accepted assignmentRound 2'));
-    assert.ok(app.content().includes('Ended assignmentRound 1'));
-    pass('request entry hides unaccepted histories and appends older accepted rounds without replacing the current round');
+    assert.doesNotMatch(app.content(), /assignment chats|Round 2/i);
+    app.press('Message helper for round 1'); await app.settle();
+    assert.deepEqual(app.opens[0].args, [A, REQUEST, 1]);
+    pass('a page of active assignments does not hide an older released job or duplicate chat controls');
   }
   {
-    const app = harness('request'); await app.settle(); app.press('Message helper');
+    const app = harness('request');
+    app.switchAccount(B); await app.settle();
+    app.press('Message poster for round 2'); await app.settle();
+    assert.deepEqual(app.opens[0].args, [B, REQUEST, 2]);
+    pass('a helper can start a conversation with the poster after settlement');
+  }
+  {
+    const app = harness('request'); await app.settle(); app.press('Message helper for round 2');
     app.setRevision('3:open'); await app.settle(); app.opens[0].resolve(CHAT); await app.settle();
     assert.equal(app.navigation.length, 0);
     pass('request status or round changes invalidate an older chat-opening operation');

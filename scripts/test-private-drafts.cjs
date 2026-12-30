@@ -63,6 +63,34 @@ function device(web = false, isDemo = () => false) {
   return { disk, keychain, local, open };
 }
 
+test('classmate retries survive token refresh only within the original login, course and recipient', async () => {
+  const { disk, keychain, open } = device();
+  const manager = open();
+  const login = crypto.randomUUID();
+  await manager.setSession(session(alice, login));
+  const stored = [...disk, ...keychain];
+  const first = manager.introductionsFor(alice, 'cmpt');
+  const attempt = { body: 'An introduction', clientMessageId: crypto.randomUUID() };
+  first.set(bob, attempt);
+  assert.equal(first.get('other'), undefined);
+  assert.equal(manager.introductionsFor(alice, 'math').get(bob), undefined);
+  assert.equal(manager.introductionsFor(bob, 'cmpt'), null);
+  await manager.setSession(session(alice, login, 2));
+  assert.deepEqual(manager.introductionsFor(alice, 'cmpt').get(bob), attempt);
+  assert.deepEqual([...disk, ...keychain], stored, 'introductions stay in memory');
+  await manager.setSession(session(alice));
+  const next = manager.introductionsFor(alice, 'cmpt');
+  assert.equal(next.get(bob), undefined);
+  assert.equal(first.get(bob), undefined);
+  assert.throws(() => first.set(bob, attempt), /session has ended/);
+  next.set(bob, attempt);
+  first.delete(bob);
+  assert.deepEqual(next.get(bob), attempt);
+  await manager.setSession(null);
+  assert.equal(next.get(bob), undefined);
+  assert.equal(manager.introductionsFor(alice, 'cmpt'), null);
+});
+
 test('demo drafts and retry records never touch the signed-out storage', async () => {
   let demo = false;
   const { local, disk, keychain, open } = device(false, () => demo);

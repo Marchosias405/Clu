@@ -1,4 +1,5 @@
-import { MessagingError } from './messages';
+import { MessagingError, openRequestConversation } from './messages';
+import { loadReservedRound } from './requestConversations';
 import { supabase } from './supabase';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -130,6 +131,10 @@ export async function loadRequestChatContact(userId: string, otherProfileId: str
 }
 
 export async function startRequestContactConversation(userId: string, requestId: string, otherProfileId: string): Promise<string> {
+  // Only a successful empty lookup allows the pre-offer route. Never bypass a
+  // failed assignment link by silently opening an unassociated direct message.
+  const round = await loadReservedRound(userId, requestId, otherProfileId);
+  if (round !== null) return openRequestConversation(userId, requestId, round);
   const data = await call(userId, requestId, otherProfileId, 'start_request_contact_conversation');
   try { return id(data); } catch { throw new MessagingError('INVALID_RESPONSE', UNAVAILABLE); }
 }

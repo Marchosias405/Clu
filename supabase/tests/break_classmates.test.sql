@@ -67,10 +67,18 @@ select results_eq(
   $$select profile_id, display_name, can_view_profile, is_sfu_verified
     from public.get_course_classmates(pg_temp.uid(201))$$,
   $$select pg_temp.uid(2), 'Roster Student'::text, true, true$$,
-  'The last day counts in Vancouver for viewer and peer. Hidden and midnight joiners stay off the roster');
+  'The legacy roster only shows eligible discoverable students');
+select results_eq(
+  $$select profile_id, display_name, can_view_profile, is_sfu_verified
+    from public.get_course_classmates_v2(pg_temp.uid(201)) order by profile_id nulls last$$,
+  $$select pg_temp.uid(2), 'Roster Student'::text, true, true
+    union all select null::uuid, 'Classmate'::text, false, null::boolean$$,
+  'On break, hidden peers are anonymous and midnight joiners are excluded');
 select pg_temp.login(4);
 select throws_ok($$select * from public.get_course_classmates(pg_temp.uid(201))$$, 'P0001',
   'Classmate discovery is unavailable for this course.', 'Joining at the cutoff cannot unlock the roster');
+select throws_ok($$select * from public.get_course_classmates_v2(pg_temp.uid(201))$$, 'P0001',
+  'Classmate discovery is unavailable for this course.', 'Late joiners cannot access anonymous cards');
 select pg_temp.login(3);
 select results_eq(
   $$select profile_id, display_name, can_view_profile, is_sfu_verified

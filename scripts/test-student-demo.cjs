@@ -145,6 +145,74 @@ test('profile and leaderboard changes are independent and disappear in a fresh d
   assert.notEqual((await data(other.client.from('profiles').select().eq('id', other.me).single())).bio, edited.bio);
 });
 
+test('hidden classmates have academic cards but no profile identifier, interests or group invite', async () => {
+  const { client } = demo();
+  const rows = await data(client.from('course_memberships').select());
+  const course = rows.find(r => r.courses.academic_terms.status === 'current').courses;
+  const { getCourseClassmates } = load(path.resolve(__dirname, '../src/lib/courses'), { '@/lib/supabase': { supabase: client } });
+  const cards = await getCourseClassmates(course.id, true);
+  assert.equal(cards.length, 3);
+  const hidden = cards.find(row => row.profileId === null);
+  assert.deepEqual(JSON.parse(JSON.stringify(hidden)), {
+    profileId: null, displayName: 'Classmate', major: 'Economics', yearOfStudy: 1,
+    avatarPath: null, canViewProfile: false, isSfuVerified: null,
+    campusId: null, campusDisplayName: null, sameCampus: false,
+    interests: [], sharedInterests: [], sharedInterestCount: 0,
+  });
+  const invitees = await getCourseClassmates(course.id);
+  assert.equal(invitees.length, 2);
+  assert.ok(invitees.every(row => row.profileId));
+});
+
+test('roster uses the old version only if v2 is missing, never after an authorization error', async () => {
+  const calls = [];
+  let error = { code: 'PGRST202' };
+  const supabase = {
+    async rpc(name) {
+      calls.push(name);
+      return name === 'get_course_classmates_v2' ? { error } : { data: [] };
+    },
+  };
+  const { getCourseClassmates } = load(path.resolve(__dirname, '../src/lib/courses'), { '@/lib/supabase': { supabase } });
+  assert.equal((await getCourseClassmates('course', true)).length, 0);
+  assert.deepEqual(calls, ['get_course_classmates_v2', 'get_course_classmates']);
+  error = { code: '42501' };
+  calls.length = 0;
+  await assert.rejects(getCourseClassmates('course', true), error);
+  assert.deepEqual(calls, ['get_course_classmates_v2']);
+});
+
+test('the pilot and summer use Vancouver rollover dates for all three lists', async () => {
+  // Vancouver's winter offset differs across installed time-zone databases.
+  // Check both sides of local midnight, down to the last millisecond.
+  const { campusEndOfDay } = load(path.resolve(__dirname, '../src/lib/campusTime'));
+  const beforePilot = campusEndOfDay(new Date(2026, 11, 27, 12)).getTime();
+  const beforeSummer = campusEndOfDay(new Date(2027, 4, 9, 12)).getTime();
+  for (const [at, codes] of [
+    [beforePilot, ['2026-summer', '2026-fall', '2027-spring']],
+    [beforePilot + 1, ['2026-fall', '2027-spring', '2027-summer']],
+    [beforeSummer, ['2026-fall', '2027-spring', '2027-summer']],
+    [beforeSummer + 1, ['2027-spring', '2027-summer', '2027-fall']],
+  ]) {
+    const { client } = createStudentDemo(() => at);
+    const rows = await data(client.from('course_memberships').select());
+    assert.deepEqual(['past','current','upcoming'].map(s => rows.find(r => r.courses.academic_terms.status === s).courses.academic_terms.code), codes);
+  }
+});
+
+test('the demo catalog lists courses in each term without granting past or future roster access', async () => {
+  const { client, rpc } = demo();
+  const terms = await data(client.from('academic_terms').select());
+  for (const term of terms) {
+    const matches = await rpc('search_course_catalog', { p_term_id: term.id, p_query: 'CMPT', p_limit: 30 });
+    assert.ok(matches.length > 0);
+    assert.ok(matches.every(c => c.academic_terms.id === term.id));
+    if (term.status !== 'current') {
+      await assert.rejects(rpc('get_course_classmates_v2', { p_course_id: matches[0].id }), /current course/);
+    }
+  }
+});
+
 test('current classmates, anonymous course reviews and enrollment changes work offline', async () => {
   const { client, rpc } = demo();
   const rows = await data(client.from('course_memberships').select());
@@ -238,6 +306,33 @@ test('team completion transfers points once and unlocks an individual rating', a
   await rpc('submit_individual_request_rating', { ...target, p_expected_round: rating.offer_round, p_score: 5 });
   assert.equal((await rpc('get_my_request_rating_contexts_v2', target))[0].published, true);
   assert.equal((await demo().rpc('get_my_points')).balance, before.balance);
+});
+
+test('classmate lookup distinguishes a sent message from an incoming-only request without creating any chats', async () => {
+  const { client, me, rpc } = demo();
+  const { findSentClassmateConversation, sendMessage } = load(path.resolve(__dirname, '../src/lib/messages'), {
+    './supabase': { supabase: client },
+  });
+  const chats = await rpc('get_my_conversation_summaries');
+  const incoming = chats.find(chat => chat.is_request_chat);
+  const study = chats.find(chat => !chat.is_request_chat);
+  assert.equal(await findSentClassmateConversation(me, 'aaaaaaaa-aaaa-4000-8000-aaaaaaaaaaaa'), null);
+  assert.equal(await findSentClassmateConversation(me, incoming.other_profile_id), null);
+  assert.equal(await findSentClassmateConversation(me, study.other_profile_id), study.id);
+  assert.deepEqual(await rpc('get_my_conversation_summaries'), chats);
+  await sendMessage(me, {
+    conversationId: incoming.id, clientMessageId: 'bbbbbbbb-bbbb-4000-8000-bbbbbbbbbbbb', body: 'I can help.',
+  });
+  assert.equal(await findSentClassmateConversation(me, incoming.other_profile_id), incoming.id);
+  assert.equal(await findSentClassmateConversation(me, study.other_profile_id), study.id);
+
+  const introId = 'cccccccc-cccc-4000-8000-cccccccccccc';
+  const [reply] = await rpc('get_conversation_messages', { p_conversation_id: study.id });
+  assert.equal(await findSentClassmateConversation(me, study.other_profile_id, introId), null);
+  assert.equal(await findSentClassmateConversation(me, study.other_profile_id, reply.client_message_id), null);
+  await sendMessage(me, { conversationId: study.id, clientMessageId: introId, body: 'See you there!' });
+  assert.equal(await findSentClassmateConversation(me, study.other_profile_id, introId), study.id);
+  assert.equal(await findSentClassmateConversation(me, incoming.other_profile_id, introId), null);
 });
 
 test('messages and report retries are idempotent, and blocking stops sends and profile reads', async () => {

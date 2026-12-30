@@ -30,8 +30,19 @@ async function sessionFor(userId: string) {
 }
 
 /** RLS returns only the poster's rounds or the caller's own accepted assignments. */
-export async function loadRequestConversationAssignments(userId: string, requestId: string, beforeRound: number | null = null) {
+export function loadRequestConversationAssignments(userId: string, requestId: string, beforeRound: number | null = null) {
+  return readAssignments(userId, requestId, beforeRound, null);
+}
+
+/** An assignment's round can differ from the post's round for team requests. */
+export async function loadReservedRound(userId: string, requestId: string, otherProfileId: string) {
+  const { items } = await readAssignments(userId, requestId, null, id(otherProfileId));
+  return items[0]?.offer_round ?? null;
+}
+
+async function readAssignments(userId: string, requestId: string, beforeRound: number | null, peer: string | null) {
   const actor = id(userId), request = id(requestId);
+  if (actor === peer) throw new MessagingError('INVALID_INPUT', 'Choose someone else to message.');
   if (beforeRound !== null && (!Number.isInteger(beforeRound) || beforeRound < 1 || beforeRound > 2147483647)) {
     throw new MessagingError('INVALID_INPUT', 'Refresh the assignment history before continuing.');
   }
@@ -39,7 +50,14 @@ export async function loadRequestConversationAssignments(userId: string, request
   const accessToken = session.access_token;
   let query = supabase.from('request_point_reservations')
     .select('request_id,offer_round,poster_id,helper_id,status')
-    .eq('request_id', request).order('offer_round', { ascending: false }).limit(PAGE_SIZE);
+    .eq('request_id', request).order('offer_round', { ascending: false });
+  // Filter before limiting so an older team member is never lost to pagination.
+  // Two rows would be ambiguous, so fetch up to two and reject duplicates.
+  if (peer) {
+    const pair = [actor, peer];
+    query = query.eq('status', 'reserved').in('poster_id', pair).in('helper_id', pair);
+  }
+  query = query.limit(peer ? 2 : PAGE_SIZE);
   if (beforeRound !== null) query = query.lt('offer_round', beforeRound);
   let response: { data: unknown; error: unknown } | undefined;
   try {
@@ -50,7 +68,7 @@ export async function loadRequestConversationAssignments(userId: string, request
   await sessionFor(actor);
   if (!response || response.error) throw new MessagingError('ASSIGNMENTS_UNAVAILABLE', LOAD_ERROR);
   try {
-    if (!Array.isArray(response.data) || response.data.length > PAGE_SIZE) throw new Error();
+    if (!Array.isArray(response.data) || response.data.length > (peer ? 1 : PAGE_SIZE)) throw new Error();
     let previous = beforeRound;
     const items: RequestConversationAssignment[] = response.data.map((value: unknown) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
@@ -60,7 +78,8 @@ export async function loadRequestConversationAssignments(userId: string, request
       if (id(row.request_id) !== request || (poster !== actor && helper !== actor) || poster === helper
         || typeof round !== 'number' || !Number.isInteger(round) || round < 1 || round > 2147483647
         || (previous !== null && round >= previous)
-        || !['reserved', 'released', 'settled'].includes(String(row.status))) throw new Error();
+        || (peer && (row.status !== 'reserved' || (poster !== peer && helper !== peer)))
+        || (row.status !== 'reserved' && row.status !== 'released' && row.status !== 'settled')) throw new Error();
       previous = round;
       return { request_id: request, offer_round: round, poster_id: poster, helper_id: helper,
         status: row.status as RequestConversationAssignment['status'] };

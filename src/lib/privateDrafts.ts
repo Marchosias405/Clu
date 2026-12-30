@@ -8,6 +8,7 @@ import { sessionIdFor } from './sessionIdentity';
 
 type Session = { user: { id: string }; access_token: string };
 type Lease = { owner: string; sessionId: string };
+type PendingIntroduction = { clientMessageId: string; body: string };
 type LocalStore = CredentialStore & { getAllKeys(): Promise<readonly string[]> };
 const sealed = 'campusclutch:sealed:v1:';
 
@@ -32,6 +33,9 @@ export function createPrivateDrafts(namespace: string, local: LocalStore, protec
   const isOperation = (name: string) => operationPrefixes.some(prefix => name.startsWith(prefix));
   const storeFor = (name: string) => protectedStore ?? (isOperation(name) ? browserOperations : null);
   const memory = new Map<string, string>();
+  // Only dispatched classmate introductions need to survive route changes.
+  // Keep the retry ID and original text in memory for this login only.
+  const introductions = new Map<string, PendingIntroduction>();
   let current: Lease | null | undefined;
   let tail: Promise<unknown> = Promise.resolve();
   let prepare: (() => Promise<void>) | undefined;
@@ -113,6 +117,7 @@ export function createPrivateDrafts(namespace: string, local: LocalStore, protec
       const adoptLegacy = current === undefined && restored;
       current = next;
       memory.clear();
+      introductions.clear();
       // Capture this transition's cleanup even if another login arrives before
       // it runs. A failed scan is retried before subsequent draft operations.
       // A demo still invalidates the old lease and drains queued work. It
@@ -125,6 +130,19 @@ export function createPrivateDrafts(namespace: string, local: LocalStore, protec
       });
     }
     return ordered(ready);
+  }
+  function introductionsFor(userId: string, courseId: string) {
+    const lease = current;
+    if (!lease || lease.owner !== userId.toLowerCase()) return null;
+    const key = (peerId: string) => courseId + ':' + peerId;
+    return {
+      get: (peerId: string) => current === lease ? introductions.get(key(peerId)) : undefined,
+      set(peerId: string, attempt: PendingIntroduction) {
+        if (current !== lease) throw new Error('Your draft session has ended.');
+        introductions.set(key(peerId), attempt);
+      },
+      delete: (peerId: string) => current === lease && introductions.delete(key(peerId)),
+    };
   }
   function forAccount(userId: string): CredentialStore {
     const lease = current;
@@ -170,7 +188,7 @@ export function createPrivateDrafts(namespace: string, local: LocalStore, protec
     if (isDemo()) return ordered(ready);
     return ordered(() => sweep(null, false, user));
   }
-  return { setSession, forAccount, clearAccount, get sessionId() { return current?.sessionId; } };
+  return { setSession, forAccount, introductionsFor, clearAccount, get sessionId() { return current?.sessionId; } };
 }
 
 export const privateDrafts = createPrivateDrafts(env.supabaseUrl, AsyncStorage, Platform.OS === 'web' ? null : credentialStorage, webOperationStorage);

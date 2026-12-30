@@ -78,6 +78,17 @@ test("worker calendars require an exact identity and real ordered dates in the s
   ]) assert.throws(() => catalogTerm({ ...term, ...fields }), /Invalid SFU term/);
 });
 
+test("only the SFU Spring 2027 worker lease accepts the December 28 pilot start", () => {
+  const official = catalogTerm("2027-spring");
+  const early = { ...official, starts: "2026-12-28" };
+  assert.deepEqual(catalogTerm(early), early);
+  assert.equal(catalogTerm("2027-spring").starts, "2027-01-05");
+  for (const fields of [
+    { starts: "2026-12-27" }, { starts: "2026-12-29" }, { ends: "2027-04-25" },
+    { code: "2027-summer", season: "summer", display_name: "Summer 2027", ends: "2027-08-31" },
+  ]) assert.throws(() => catalogTerm({ ...early, ...fields }), /Invalid SFU term dates/);
+});
+
 test("credentials require an HTTPS project or HTTPS loopback origin, redirects disabled", async () => {
   for (const origin of ["https://127.0.0.1:54321", "https://localhost:54321", "https://[::1]:54321", env.SUPABASE_URL]) {
     const calls = [];
@@ -196,6 +207,54 @@ test("a group with 101 sections is quarantined whole while a 100-section offerin
   assert.equal(staged.rows[0].campus_slug, "surrey");
   assert.equal(staged.rows[0].source_sections.length, 100);
   assert.equal(staged.rows[0].units, 4);
+});
+
+test("preliminary summer sections report missing details without staging or logging source data", async (t) => {
+  for (const fields of [{ degreeLevel: "", units: null }, { units: null }, {}]) {
+    const { run, calls } = await fixture(t, {
+      source(index) {
+        if (index === 3) return Response.json({ info: { ...inventory[3].info, ...fields }, courseSchedule: [] });
+      },
+    });
+    await assert.rejects(run(), {
+      message: "SFU listed sections without the required degree, units or location details. No courses staged.",
+    });
+    assert.deepEqual(calls, [{ action: "claim", payload: {} }, { action: "fail", payload: lease }]);
+  }
+});
+
+test("missing units cannot mask a failed department or course lookup", async (t) => {
+  for (const [parent, value, missing] of [[0, "MATH", "math"], [1, "125", "cmpt/125"]]) {
+    const { run, api, calls } = await fixture(t, {
+      source(index) {
+        if (index === parent) return Response.json([...inventory[parent], { value }]);
+        if (index === 3) return Response.json({ ...inventory[3], info: { ...inventory[3].info, units: null } });
+      },
+    });
+    await assert.rejects(run(), { message: "Catalog check failed." });
+    assert.ok(api.some(({ url }) => url === base + queries[0] + "/" + missing));
+    assert.deepEqual(calls, [{ action: "claim", payload: {} }, { action: "fail", payload: lease }]);
+  }
+});
+
+test("missing units cannot mask a quarantined department identifier", async (t) => {
+  const { run, api, calls } = await fixture(t, {
+    source(index) {
+      if (index === 0) return Response.json([...inventory[0], { value: "bad@department" }]);
+      if (index === 3) return Response.json({ ...inventory[3], info: { ...inventory[3].info, units: null } });
+    },
+  });
+  await assert.rejects(run(), { message: "Catalog check failed." });
+  assert.deepEqual(api.map(({ url }) => url), queries.map((query) => base + query));
+  assert.deepEqual(calls, [{ action: "claim", payload: {} }, { action: "fail", payload: lease }]);
+});
+
+test("unavailable section details are not mistaken for a preliminary semester", async (t) => {
+  const { run, calls } = await fixture(t, {
+    source(index) { if (index === 3) return new Response(null, { status: 404 }); },
+  });
+  await assert.rejects(run(), { message: "Catalog check failed." });
+  assert.deepEqual(calls.map(({ action }) => action), ["claim", "fail"]);
 });
 
 test("a job deadline reached during staging is unconfirmed even if a late success arrives", async (t) => {

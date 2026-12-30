@@ -285,10 +285,8 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
             </View>}
             {legacy && (request.status === 'accepted' || request.status === 'completed') && (!owner || offers || closed) &&
               <RequestCompletion key={revision} request={request} disabled={disabled} onChanged={refresh} />}
-            {showHistory && <>
-              <RequestRating requestId={request.id} requestRevision={revision} disabled={disabled} onChanged={async () => { setRatingsRevision(value => value + 1); }} />
-              <RequestConversation requestId={request.id} requestRevision={revision} disabled={disabled} collapsible={!legacy} />
-            </>}
+            {showHistory && <RequestConversation requestId={request.id} requestRevision={revision} disabled={disabled} />}
+            {showHistory && <RequestRating requestId={request.id} requestRevision={revision} disabled={disabled} onChanged={async () => { setRatingsRevision(value => value + 1); }} />}
             {!owner && <View style={styles.links}>
               {admin.allowed && <Pressable accessibilityRole="button" style={styles.reportButton} disabled={disabled}
                 onPress={() => { if (focused.current && !loading && !lock.current) admin.open('request', request.id); }}><Text style={styles.reportText}>Admin actions</Text></Pressable>}

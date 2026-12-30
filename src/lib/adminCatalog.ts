@@ -2,7 +2,13 @@ import { serverNow } from './serverClock';
 import { moderationRpc } from './moderation';
 import { isReportId } from './safetyReports';
 
-export const SEASONS = ['spring', 'summer', 'fall'] as const;
+import { SEASONS, semesterDates } from './semesterDates';
+export { SEASONS, semesterDates };
+
+export function campusYear(school: University, timestamp?: string) {
+  const now = timestamp ? new Date(timestamp) : new Date(serverNow());
+  return Number(new Intl.DateTimeFormat('en-CA', { timeZone: school.timezone, year: 'numeric' }).format(now));
+}
 export const PREVIEW_KINDS = ['added', 'changed', 'missing'] as const;
 export const PAGE_SIZE = 30;
 export type PreviewKind = typeof PREVIEW_KINDS[number];
@@ -20,7 +26,7 @@ export type CatalogJob = {
 export type CatalogTerm = Semester & {
   code: string; display_name: string; status: 'current' | 'upcoming' | 'past';
   offering_count: number; next_refresh_at: string | null; job: CatalogJob | null;
-  term_ends_at?: string;
+  term_ends_at?: string; editable_id?: string | null;
 };
 export type CatalogDashboard = {
   universities: University[]; terms: CatalogTerm[]; last_worker_at: string | null; server_now?: string;
@@ -34,6 +40,7 @@ export type PreviewRow = {
 export type CatalogAction =
   | { type: 'dashboard' }
   | { type: 'add_term'; semester: Semester }
+  | { type: 'edit_term'; semester: Semester; original: CatalogTerm }
   | { type: 'set_refresh'; term: CatalogTerm; enabled: boolean }
   | { type: 'fetch' | 'discard'; term: CatalogTerm }
   | { type: 'approve'; term: CatalogTerm; acknowledgeGaps: boolean };
@@ -60,7 +67,8 @@ export function semesterIssue(input: Semester, school: University, terms: Catalo
   if (ends_on < today) return 'Choose a semester that has not ended.';
   const existing = terms.filter(t => t.university === input.university);
   if (existing.some(t => t.year === year && t.season === season)) return 'That semester already exists.';
-  if (existing.some(t => t.starts_on <= ends_on && t.ends_on >= starts_on)) return 'These dates overlap an existing semester.';
+  const conflict = existing.find(t => t.starts_on <= ends_on && t.ends_on >= starts_on);
+  if (conflict) return 'These months overlap ' + conflict.display_name + '. Check that semester first.';
   return '';
 }
 
@@ -98,7 +106,7 @@ function readDashboard(data: unknown): CatalogDashboard {
   const seen = new Set<string>();
   if (codes.size !== universities.length) invalid();
   for (const t of terms) {
-    if (!t || !codes.has(t.university) || !label(t.code) || !label(t.display_name)
+    if (!t || (t.editable_id != null && !isReportId(t.editable_id)) || !codes.has(t.university) || !label(t.code) || !label(t.display_name)
       || !validYear(t.year) || !SEASONS.includes(t.season) || !date(t.starts_on) || !date(t.ends_on)
       || t.ends_on <= t.starts_on || !['current', 'upcoming', 'past'].includes(t.status)
       || typeof t.refresh_enabled !== 'boolean' || !count(t.offering_count)
@@ -114,12 +122,18 @@ function readDashboard(data: unknown): CatalogDashboard {
 
 function payload(action: CatalogAction) {
   if (action.type === 'dashboard') return {};
-  if (action.type === 'add_term') {
+  if (action.type === 'add_term' || action.type === 'edit_term') {
     const { university, year, season, starts_on, ends_on, refresh_enabled } = action.semester;
     if (!label(university) || !validYear(year) || !SEASONS.includes(season) || !date(starts_on) || !date(ends_on)
       || !starts_on.startsWith(String(year)) || !ends_on.startsWith(String(year))
       || ends_on <= starts_on || typeof refresh_enabled !== 'boolean') invalid();
-    return { university, year, season, starts_on, ends_on, refresh_enabled };
+    const semester = { university, year, season, starts_on, ends_on, refresh_enabled };
+    if (action.type === 'add_term') return semester;
+    const original = action.original;
+    if (!isReportId(original.editable_id) || original.university !== university || original.offering_count
+        || fetching(original.job) || original.job?.status === 'ready') invalid();
+    return { ...semester, id: original.editable_id, term_code: original.code,
+      expected_start: original.starts_on, expected_end: original.ends_on, expected_refresh: original.refresh_enabled };
   }
   const { university, code: term_code, status, job } = action.term;
   if (!label(university) || !label(term_code) || (status !== 'current' && status !== 'upcoming')) invalid();

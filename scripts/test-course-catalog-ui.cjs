@@ -73,7 +73,7 @@ function harness(screen = 'add', initial = {}) {
     if (slot.callback !== callback) effectQueue.push(() => { slot.cleanup?.(); slot.callback = callback; slot.cleanup = focused ? callback() : null; });
   }
   const api = {
-    getAcademicTerms: async () => { calls.push(['terms']); return initial.terms ?? [fall, spring]; },
+    getAcademicTerms: async () => { calls.push(['terms']); return initial.terms ?? [spring, fall]; },
     getMyCourses: async id => {
       calls.push(['memberships', id]);
       return membershipQueue.length ? membershipQueue.shift().promise : memberships.get(id) ?? [];
@@ -99,7 +99,7 @@ function harness(screen = 'add', initial = {}) {
     'react-native': { Platform: { OS: 'android' }, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', FlatList: 'FlatList',
       TextInput: 'TextInput', ScrollView: 'ScrollView', StyleSheet: { create: value => value } },
     '@react-navigation/native': { useFocusEffect },
-    'expo-router': { useRouter: () => ({ push: value => navigation.push(value), back: () => blur() }) },
+    'expo-router': { useLocalSearchParams: () => initial.params ?? {}, useRouter: () => ({ push: value => navigation.push(value), back: () => blur() }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
@@ -335,10 +335,46 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     app.query('Math'); oldRow.props.onPress(); oldAdd(); await app.settle();
     assert.equal(app.joins.length, 0); assert.equal(app.navigation.length, 0); assert.equal(app.allNodes().filter(node => node.props.accessibilityLabel?.startsWith('Add CMPT')).length, 0);
   });
+  await test('Add opens the closest term from the selected tab and explains unpublished offerings', async () => {
+    const summer = { id: 'summer', displayName: 'Summer 2027', year: 2027, season: 'summer', status: 'upcoming', startsOn: '2027-05-10' };
+    const terms = [{ ...summer, id: 'later', startsOn: '2027-09-01' }, summer, { ...spring, status: 'current' },
+      { ...fall, status: 'past' }, { ...fall, id: 'older', startsOn: '2026-05-11', status: 'past' }];
+    for (const [label, expected] of [['Upcoming', 'summer'], ['Previous Terms', 'fall'], ['Current Term', 'spring']]) {
+      const mine = harness('mine');
+      await mine.settle();
+      mine.press(label);
+      mine.press('Add a course');
+      const route = mine.navigation[0];
+      assert.equal(route.pathname, '/courses/add');
+      const app = await ready({ terms, params: route.params, now: '2027-02-01T12:00:00Z' });
+      assert.equal(app.searches[0].args[0].id, expected);
+      app.searches[0].resolve(page([]));
+      await app.settle();
+      assert.equal(app.content().includes('Summer 2027 courses haven’t been published'), expected === 'summer');
+    }
+    const stale = await ready({ terms: [fall], params: { period: 'upcoming' } });
+    assert.equal(stale.searches[0].args[0].id, fall.id);
+  });
+  await test('Add from Previous follows My Courses through the Spring break and Vancouver midnight', async () => {
+    const summer = { id: 'summer', displayName: 'Summer 2027', startsOn: '2027-05-10', status: 'upcoming' };
+    const start = courseListFixture.vancouverMidnight(summer.startsOn);
+    for (const [now, status, previous, current] of [
+      ['2027-04-26T12:00:00Z', 'current', 'fall', 'spring'],
+      ['2027-04-27T12:00:00Z', 'past', 'fall', 'spring'],
+      [start - 1, 'past', 'fall', 'spring'],
+      [start, 'past', 'spring', 'summer'], // The worker has not rolled statuses forward yet.
+    ]) {
+      const terms = [summer, { ...spring, startsOn: '2026-12-28', status }, { ...fall, status: 'past' }];
+      for (const [period, expected] of [['previous', previous], ['current', current]]) {
+        const app = await ready({ terms, params: { period }, now });
+        assert.equal(app.searches[0].args[0].id, expected, String(now) + ' ' + period);
+      }
+    }
+  });
   await test('a term break selects the nearest upcoming semester and labels new offerings dynamically', async () => {
-    const summer = { id: 'summer', displayName: 'Summer 2028', year: 2028, season: 'summer', status: 'upcoming' };
-    const later = { ...fall, id: 'later', displayName: 'Fall 2028', year: 2028, status: 'upcoming' };
-    const app = await ready({ terms: [later, summer, { ...spring, status: 'past' }] });
+    const summer = { id: 'summer', displayName: 'Summer 2028', year: 2028, season: 'summer', status: 'upcoming', startsOn: '2028-05-08' };
+    const later = { ...fall, id: 'later', displayName: 'Fall 2028', year: 2028, startsOn: '2028-09-06', status: 'upcoming' };
+    const app = await ready({ terms: [later, summer, { ...spring, status: 'past', startsOn: '2028-01-05' }], now: '2028-05-01T12:00:00Z' });
     assert.equal(app.searches[0].args[0].id, summer.id);
     assert.match(app.content(), /Summer 2028 undergraduate courses with 3\+ units/);
     app.press('Fall 2028'); app.advance();
