@@ -22,7 +22,14 @@ function fixture(platform, scenario = 'success') {
   const env = { supabaseUrl: 'https://fixture.invalid', supabasePublishableKey: 'public-test' };
   const window = { opener: {}, location: { origin: 'https://clu.invalid', pathname: '/auth/social-callback' } };
   const modules = {
-    './serverClock': { serverNow: () => state.now },
+    './serverClock': {
+      serverNow: () => state.now,
+      async syncServerClock() {
+        await Promise.resolve();
+        if (scenario === 'clock-failed') throw new Error('private-clock-error');
+        state.now = state.calibratedNow ?? state.now;
+      },
+    },
     '@/lib/crypto': {}, './env': { env }, './mfa': mfa, 'react-native': { Platform: { OS: platform } },
     '@supabase/supabase-js': {
       createClient(url, key, options) {
@@ -108,7 +115,10 @@ function fixture(platform, scenario = 'success') {
       assert.deepEqual([...api.deletionProviders({ identities: [{ provider }] })], [provider]);
       assert.deepEqual([...api.deletionProviders({ app_metadata: { provider } })], [provider]);
       await assert.rejects(api.verifyDeletionProvider({ id:'email-only' }, provider), /linked/);
+      // A cold start can provisionally put serverNow an hour ahead or behind.
+      state.calibratedNow = state.now + (platform === 'web' ? 1 : -1) * 3_600_000;
       const proof = await api.verifyDeletionProvider(account, provider);
+      assert.equal(proof.expiresAt, state.calibratedNow + 300_000);
       assert.equal(state.redirect, platform === 'web' ? 'https://clu.invalid/auth/social-callback' : 'clu://auth/social-callback');
       assert.equal(state.options.persistSession, false);
       assert.equal(state.options.detectSessionInUrl, false);
@@ -136,6 +146,14 @@ function fixture(platform, scenario = 'success') {
     if (scenario === 'other') assert.equal(state.scope, 'local');
     if (scenario !== 'other' && scenario !== 'failed') assert.equal(state.request, null);
     if (scenario === 'plain') assert.equal(state.url, null);
+  }
+  {
+    const { api, state } = fixture('android', 'clock-failed');
+    await assert.rejects(api.verifyDeletionProvider(account, 'google'),
+      { message: 'Couldn\u2019t verify with Google. Try again on this device.' });
+    await new Promise(setImmediate);
+    assert.equal(state.logout, 1);
+    assert.equal(state.scope, 'local');
   }
   for (const expired of [true, false]) {
     const { api, state } = fixture('android');

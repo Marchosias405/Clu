@@ -95,7 +95,7 @@ function StudentDirectory({ userId, invalidate, query, setQuery, page, setPage }
               <Text style={styles.small}>#{shortId}</Text>
             </View>
             <Text style={styles.body}>{student.major || 'Major not listed'} · {student.isDiscoverable ? 'Visible' : 'Hidden'}</Text>
-            {until && Date.parse(until) > serverNow() && <Text style={styles.error}>Suspended until {new Date(until).toLocaleString(undefined, { timeZone: 'America/Vancouver' })}</Text>}
+            {until && Date.parse(until) > serverNow() && <Text style={styles.error}>Suspended until {new Date(until).toLocaleString(undefined, { timeZone: 'America/Vancouver', timeZoneName: 'short' })}</Text>}
             <View style={local.title}>
               <Text style={styles.small}>{student.warningCount} {student.warningCount === 1 ? 'warning' : 'warnings'}</Text>
               <Text style={styles.buttonText}>Review profile ›</Text>

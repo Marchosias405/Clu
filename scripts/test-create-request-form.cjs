@@ -283,6 +283,51 @@ test('an old Android pickup draft becomes Delivery without dropping its route', 
   assert.equal(form.field('To').props.value, 'Mall');
 });
 
+for (const [type, details, expected] of [
+  ['Event Help', { eventName: 'Open house', eventTask: 'Set up chairs', studyTopic: 'Unused' }, 'Open house\n\nSet up chairs'],
+  ['Study Help', { courseOrSubject: 'CMPT 120', studyTopic: 'Recursion', eventTask: 'Unused' }, 'CMPT 120\n\nRecursion'],
+]) {
+  test('Android restores ' + type + ' details once into the editable new request description', async () => {
+    const storage = memoryStorage();
+    const store = loadDraftStore(storage);
+    const old = { ...store.emptyRequestForm };
+    delete old.peopleNeeded;
+    const key = store.requestDraftKey('poster');
+    await store.saveRequestDraft(key, JSON.stringify(old), {
+      ...old, ...details, selectedRequestType: type, requestTitle: 'Help needed', roomLocation: 'AQ',
+      description: 'Meet by the doors', pointsOffered: '15',
+    });
+    const form = await openForm(undefined, { storage });
+    const description = expected + '\n\nMeet by the doors';
+    assert.equal(form.field('Description').props.value, description);
+    form.fill('Description', description + ' at noon');
+    await form.settle();
+    form.unmount();
+    const reopened = await openForm(undefined, { storage });
+    assert.equal(reopened.field('Description').props.value, description + ' at noon');
+    reopened.press('Next');
+    await reopened.submit();
+    assert.equal(reopened.calls[0][0].description, description + ' at noon');
+    assert.equal(await storage.getItem(key), null);
+  });
+}
+
+test('a previously upgraded draft keeps all text for editing when combined details exceed the limit', async () => {
+  const storage = memoryStorage();
+  const store = loadDraftStore(storage);
+  const initial = store.emptyRequestForm;
+  const description = 'x'.repeat(4000);
+  await store.saveRequestDraft(store.requestDraftKey('poster'), JSON.stringify(initial), {
+    ...initial, selectedRequestType: 'Study Help', courseOrSubject: '  ', studyTopic: 'Recursion',
+    requestTitle: 'Tutor needed', roomLocation: 'AQ', description,
+  });
+  const form = await openForm(undefined, { storage });
+  assert.equal(form.field('Description').props.value, 'Recursion\n\n' + description);
+  form.press('Next');
+  assert.match(form.text(), /Description must/);
+  assert.equal(form.calls.length, 0);
+});
+
 test('Android keeps exact deadlines and asks before replacing an ambiguous legacy picker day', async t => {
   const previousZone = process.env.TZ;
   process.env.TZ = 'Asia/Tokyo';

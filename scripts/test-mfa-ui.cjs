@@ -79,10 +79,19 @@ function fixture(verified = false, platform = 'android') {
       },
     },
   };
+  const listeners = new Set();
+  state.appState = status => {
+    mocks['react-native'].AppState.currentState = status;
+    for (const listener of [...listeners]) listener(status);
+  };
   const mocks = {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     'react-native': { KeyboardAvoidingView: 'Keyboard', Platform: { OS: platform }, TextInput: 'Code', Text: 'Text', View: 'View', ScrollView: 'Scroll',
-      AppState: { addEventListener: () => ({ remove() {} }) } },
+      AppState: { currentState: 'active', addEventListener(event, listener) {
+        assert.equal(event, 'change');
+        listeners.add(listener);
+        return { remove: () => listeners.delete(listener) };
+      } } },
     'expo-image': { Image: 'Image' }, 'base64-js': require('base64-js'),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     '@expo/vector-icons': { Ionicons: 'Icon' },
@@ -90,7 +99,9 @@ function fixture(verified = false, platform = 'android') {
     LoadingState: { LoadingState: 'Loading' },
     AuthContext: { useAuth: () => state }, supabase: { supabase: { auth,
       rpc: name => name === 'my_sfu_recovery_remaining' ? {
-        setHeader: (key, bearer) => ({ data: key === 'Authorization' && bearer === 'Bearer sfu' ? state.remaining : 0 }),
+        setHeader: async (key, bearer) => ({
+          data: key === 'Authorization' && bearer === 'Bearer sfu' ? await state.remaining : 0,
+        }),
       } : Promise.resolve({ data: true }),
       functions: { invoke: async (name, options) => {
         assert.equal(name, 'mfa-recovery');
@@ -203,6 +214,58 @@ function loginFixture(platform) {
   };
   return { ...screen, attempts, checks, confirm };
 }
+
+test('resuming during a recovery check rejects a stale grant and checks again', async () => {
+  for (const platform of ['android', 'web']) {
+    const { state, settle, checks, find, shows } = loginFixture(platform);
+    state.session = { ...state.session, access_token: 'sfu' };
+    let finishOld, finishNew;
+    state.remaining = new Promise(resolve => { finishOld = resolve; });
+    await settle();
+    assert.ok(!find('Frame'));
+    state.appState('background');
+    state.remaining = new Promise(resolve => { finishNew = resolve; });
+    state.appState('active');
+    // A suspended request can finish before React has run effect cleanup.
+    finishOld(7200);
+    await new Promise(setImmediate);
+    await settle();
+    assert.deepEqual(checks, ['sfu', 'sfu']);
+    assert.ok(!find('Frame') && !shows('Temporary email sign-in'));
+    finishNew(0);
+    await settle();
+    assert.ok(find('Code', 'Authenticator code') && !find('Frame'));
+
+    // Switching to an authenticator app must not erase an ordinary challenge.
+    find('Code', 'Authenticator code').onChangeText('123');
+    state.appState('background');
+    state.appState('active');
+    await settle();
+    assert.equal(find('Code', 'Authenticator code').value, '123');
+    assert.equal(checks.length, 2);
+  }
+});
+
+test('a background recovery reply cannot unlock a suspended session', async () => {
+  const { state, settle, find, shows } = loginFixture();
+  state.session = { ...state.session, access_token: 'sfu' };
+  let finish;
+  state.remaining = new Promise(resolve => { finish = resolve; });
+  await settle();
+  state.appState('background');
+  finish(600);
+  await settle();
+  assert.ok(!find('Frame'));
+  state.remaining = 300;
+  state.appState('active');
+  await settle();
+  assert.ok(shows('Temporary email sign-in'));
+  state.remaining = 0;
+  state.appState('background');
+  state.appState('active');
+  await settle();
+  assert.ok(!find('Frame') && find('Code', 'Authenticator code'));
+});
 
 test('SFU recovery needs a refreshed, server-approved session and relocks on expiry', async () => {
   const { auth, state, settle, press, find, shows, contains, confirm } = loginFixture();

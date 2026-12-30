@@ -1,4 +1,4 @@
-import { serverNow } from './serverClock';
+import { serverNow, syncServerClock } from './serverClock';
 import '@/lib/crypto';
 import { createClient, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
@@ -112,6 +112,7 @@ export async function verifyDeletionProvider(user: User, provider: SocialProvide
     }
 
     const session = login.data.session;
+    await syncServerClock();
     const expiresAt = serverNow() + 5 * 60_000;
     let used = false;
     function checkActive(account: string) {
