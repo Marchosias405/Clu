@@ -237,6 +237,18 @@ test("missing units cannot mask a failed department or course lookup", async (t)
   }
 });
 
+test("missing units cannot mask a quarantined department identifier", async (t) => {
+  const { run, api, calls } = await fixture(t, {
+    source(index) {
+      if (index === 0) return Response.json([...inventory[0], { value: "bad@department" }]);
+      if (index === 3) return Response.json({ ...inventory[3], info: { ...inventory[3].info, units: null } });
+    },
+  });
+  await assert.rejects(run(), { message: "Catalog check failed." });
+  assert.deepEqual(api.map(({ url }) => url), queries.map((query) => base + query));
+  assert.deepEqual(calls, [{ action: "claim", payload: {} }, { action: "fail", payload: lease }]);
+});
+
 test("unavailable section details are not mistaken for a preliminary semester", async (t) => {
   const { run, calls } = await fixture(t, {
     source(index) { if (index === 3) return new Response(null, { status: 404 }); },

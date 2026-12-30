@@ -207,13 +207,20 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     assert.equal(h.calls.length,count);
   });
 
+  function preferenceState(values, index, initial) {
+    if (!(index in values)) values[index] = typeof initial === 'function' ? initial() : initial;
+    return [values[index], next => {
+      values[index] = typeof next === 'function' ? next(values[index]) : next;
+    }];
+  }
+
   function mountPreferences(notifications, androidPush = {}) {
     const effects = [], values = [], refs = [];
     let reconnect, onState, stateIndex = 0, refIndex = 0;
     const screen = production('src/app/notification-preferences.tsx', {
       react: { createElement, useCallback: fn => fn, useEffect: fn => effects.push(fn),
         useRef(value) { const i = refIndex++; return refs[i] ??= {current:value}; },
-        useState(value) { const i = stateIndex++; return [values[i] ?? value, next => {values[i] = next;}]; } },
+        useState: initial => preferenceState(values, stateIndex++, initial) },
       'expo-router': {useRouter: () => ({})},
       'react-native': {Platform:{OS:'android',select:() => undefined}, StyleSheet:{create:value=>value},
         AppState:{addEventListener:(name, handler) => {
@@ -310,6 +317,56 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
   for (const outcome of ['still registered', 'confirmed disconnected', 'logout']) {
     await test('foreground during rejected disconnect handles ' + outcome,
       () => preferencesRace('foreground', outcome));
+  }
+
+  for (const confirmation of ['foreground read', 'explicit retry']) {
+    await test('an unconfirmed message preference survives refresh and unrelated edits until ' + confirmation, async () => {
+      const save = deferred(), reload = deferred(), writes = [];
+      const initial = { push_enabled: true, registered: true, messages: true, offers: true };
+      const other = { ...initial, offers: false };
+      const confirmed = { ...other, messages: false };
+      let reads = 0;
+      const { render, foreground, unmount } = mountPreferences({
+        loadPushSettings: async () => [initial, reload.promise, confirmed][reads++],
+        savePushPreference: async (...args) => {
+          writes.push(args);
+          return writes.length === 1 ? save.promise : args[1] === 'offers' ? other : confirmed;
+        },
+      });
+      const toggle = label => nodes(render()).find(n => n.props.accessibilityLabel === label).props;
+      const error = /Could not confirm your push settings/;
+      const unconfirmed = () => {
+        const alert = nodes(render()).find(n => n.props.accessibilityRole === 'alert' && error.test(textOf(n)));
+        assert.match(textOf(alert), /Direct messages/);
+        assert.doesNotMatch(textOf(render()), /private save error/);
+        assert.equal(toggle('Direct messages').value, true);
+      };
+      await flush();
+      toggle('Direct messages').onValueChange(false);
+      foreground();
+      assert.equal(reads, 1);
+      save.reject(new Error('private save error')); await flush();
+      assert.equal(reads, 2);
+      unconfirmed();
+      reload.resolve(initial); await flush();
+      unconfirmed();
+      toggle('Offers and decisions').onValueChange(false); await flush();
+      assert.equal(toggle('Offers and decisions').value, false);
+      unconfirmed();
+      const expected = [[A, 'messages', false], [A, 'offers', false]];
+      assert.deepEqual(writes, expected);
+      if (confirmation === 'foreground read') foreground();
+      else {
+        toggle('Direct messages').onValueChange(false);
+        expected.push([A, 'messages', false]);
+      }
+      await flush();
+      assert.equal(toggle('Direct messages').value, false);
+      assert.doesNotMatch(textOf(render()), error);
+      assert.doesNotMatch(textOf(render()), /private save error/);
+      assert.deepEqual(writes, expected);
+      unmount();
+    });
   }
 
   await test('a failed foreground reload preserves the confirmed Direct messages edit', async () => {
@@ -486,7 +543,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       const screen = production('src/app/notification-preferences.tsx', {
         react: { createElement, useCallback: fn => fn, useEffect: fn => effects.push(fn),
           useRef(value) { const i = refIndex++; return refs[i] ??= { current: value }; },
-          useState(value) { const i = stateIndex++; return [values[i] ?? value, next => { values[i] = next; }]; } },
+          useState: initial => preferenceState(values, stateIndex++, initial) },
         'expo-router': { useRouter: () => ({}) },
         'react-native': { Platform: { OS: os, select: choices => choices[os] ?? choices.default },
           AppState:{addEventListener:()=>({remove(){}})}, Switch: 'Switch', StyleSheet: { create: value => value } },
@@ -514,7 +571,8 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       toggle.props.onValueChange(true); await finishRegistration();
       if (failure === 'preference') {
         assert.deepEqual(calls, [['push_enabled', true]]);
-        assert.match(textOf(render()), /Could not confirm your push settings/);
+        const alert = nodes(render()).find(n => n.props.accessibilityRole === 'alert' && /Could not confirm your push settings/.test(textOf(n)));
+        assert.match(textOf(alert), /Allow push notifications/);
         assert.doesNotMatch(textOf(render()), /saved|Retry connection|private save error/);
         return;
       }

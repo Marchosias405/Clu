@@ -37,7 +37,7 @@ async function collectSfu({ term, output, signal, fetchImpl }) {
   const { enrollment_sections_discovered: sections, section_details_read: read, quarantine_by_reason: gaps } = snapshot.coverage;
   const incomplete = (gaps.unknown_degree_level ?? 0) + (gaps.unknown_or_variable_units ?? 0)
     + (gaps.missing_campus_or_delivery ?? 0);
-  if (snapshot.coverage.errors_count === 0 && !snapshot.rows.length
+  if (snapshot.coverage.inventory_complete === true && snapshot.coverage.errors_count === 0 && !snapshot.rows.length
     && sections > 0 && read === sections && incomplete === sections) {
     signal.throwIfAborted();
     throw new MissingSectionDetails();

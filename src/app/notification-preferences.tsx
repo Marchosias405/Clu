@@ -9,6 +9,7 @@ import { androidAlertWarning, androidPushToken, connectAndroidPush, onAndroidPus
 import { loadPushSettings, savePushPreference } from '../lib/notifications';
 import type { PushPreference, PushSettings } from '../lib/notifications';
 
+type PreferenceChange = { key: PushPreference; enabled: boolean };
 const labels: [PushPreference, string][] = [
   ['push_enabled', 'Allow push notifications'], ['messages', 'Direct messages'],
   ['offers', 'Offers and decisions'], ['request_updates', 'Request updates'],
@@ -24,25 +25,34 @@ function Preferences({ userId }: { userId: string }) {
   const [settings, setSettings] = useState<PushSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [settingsError, setSettingsError] = useState('');
+  const [unconfirmed, setUnconfirmed] = useState<PreferenceChange[]>([]);
   const [disconnectFailed, setDisconnectFailed] = useState(false);
-  const error = [settingsError, disconnectFailed && 'Could not confirm disconnection. Try disconnecting this device again.']
-    .filter(Boolean).join(' ');
+  const failedLabels = labels.filter(([key]) => unconfirmed.some(change => change.key === key)).map(([, label]) => label);
+  const error = [
+    settingsError,
+    failedLabels.length > 0 && 'Could not confirm your push settings. Check ' + failedLabels.join(', ') + ' and try again.',
+    disconnectFailed && 'Could not confirm disconnection. Try disconnecting this device again.',
+  ].filter(Boolean).join(' ');
   const [warning, setWarning] = useState('');
   const [connectionError, setConnectionError] = useState('');
   const android = !isDemo && Platform.OS === 'android';
   const active = useRef(false);
   const locked = useRef(false);
   const recheck = useRef(false);
-  const run = useCallback(async function perform(edit?: () => Promise<PushSettings>) {
+  const run = useCallback(async function perform(edit?: () => Promise<PushSettings>, change?: PreferenceChange) {
     if (locked.current) return;
     locked.current = true;
     setBusy(true); setSettingsError('');
+    if (change) setUnconfirmed(previous => previous.filter(item => item.key !== change.key));
     try {
       const result = await (edit ? edit() : loadPushSettings(userId));
       // A queued refresh supersedes an older read. A completed edit is still
       // the last confirmed state if that refresh fails.
       if (!active.current || (!edit && recheck.current)) return;
       setSettings(result);
+      // A refresh or an unrelated edit only resolves a failed save if the server
+      // now reports the requested value for that specific switch.
+      setUnconfirmed(previous => previous.filter(item => result[item.key] !== item.enabled));
       // A successful refresh can still report a phone the user tried to disconnect.
       if (!result.registered) setDisconnectFailed(false);
       if (!result.push_enabled) {
@@ -55,7 +65,9 @@ function Preferences({ userId }: { userId: string }) {
         if (active.current && !recheck.current) setWarning(message);
       }
     } catch (cause) {
-      if (active.current) setSettingsError(cause instanceof PushUnavailable
+      if (!active.current) return;
+      if (change) setUnconfirmed(previous => [...previous, change]);
+      else setSettingsError(cause instanceof PushUnavailable
         ? 'This build needs Android push setup. You can still check your bell inbox.'
         : edit ? 'Could not confirm your push settings. Check your connection and retry.'
         : 'Could not refresh your push settings. Check your connection and retry.');
@@ -119,7 +131,7 @@ function Preferences({ userId }: { userId: string }) {
       return registerDevice(saved);
     }
     return saved;
-  });
+  }, { key, enabled });
   return <NotificationPage nativeID="clu-notification-preferences" style={styles.page}>
     <ScreenHeader rowID="clu-push-header">
       <Pressable accessibilityRole="button" onPress={() => router.canGoBack() ? router.back() : router.replace('/notifications')} style={styles.back} accessibilityLabel="Back">
