@@ -325,6 +325,14 @@ test('classmate lookup distinguishes a sent message from an incoming-only reques
   });
   assert.equal(await findSentClassmateConversation(me, incoming.other_profile_id), incoming.id);
   assert.equal(await findSentClassmateConversation(me, study.other_profile_id), study.id);
+
+  const introId = 'cccccccc-cccc-4000-8000-cccccccccccc';
+  const [reply] = await rpc('get_conversation_messages', { p_conversation_id: study.id });
+  assert.equal(await findSentClassmateConversation(me, study.other_profile_id, introId), null);
+  assert.equal(await findSentClassmateConversation(me, study.other_profile_id, reply.client_message_id), null);
+  await sendMessage(me, { conversationId: study.id, clientMessageId: introId, body: 'See you there!' });
+  assert.equal(await findSentClassmateConversation(me, study.other_profile_id, introId), study.id);
+  assert.equal(await findSentClassmateConversation(me, incoming.other_profile_id, introId), null);
 });
 
 test('messages and report retries are idempotent, and blocking stops sends and profile reads', async () => {

@@ -287,21 +287,26 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
     setOpeningProfileId(profileId);
     setMessageError(null);
     try {
-      // Requests, the leaderboard and classmates reuse the same DM. An
-      // incoming message or request introduction isn't a send by this viewer.
-      const conversationId = showProfiles && peer.canViewProfile
-        ? await startDirectConversation(viewerId, profileId)
-        : await findSentClassmateConversation(viewerId, profileId);
+      const pending = pendingIntroductions?.get(profileId);
+      let conversationId: string | null;
+      if (pending) {
+        // Sharing may have changed. An existing chat alone can't confirm this send.
+        conversationId = await findSentClassmateConversation(viewerId, profileId, pending.clientMessageId);
+      } else {
+        conversationId = showProfiles && peer.canViewProfile
+          ? await startDirectConversation(viewerId, profileId)
+          : await findSentClassmateConversation(viewerId, profileId);
+      }
       if (!focused.current || !foreground.current || focusEpoch.current !== epoch) return;
+      if (pendingIntroductions?.get(profileId) !== pending) return;
       if (!conversationId) {
         if (!pendingIntroductions) throw new Error("Your draft session has ended.");
-        const pending = pendingIntroductions.get(profileId);
         setIntroduction(pending
           ? { profileId, epoch, body: pending.body, clientMessageId: pending.clientMessageId, error: UNCONFIRMED_INTRODUCTION }
           : { profileId, body: "", epoch });
         return;
       }
-      pendingIntroductions?.delete(profileId);
+      if (pending) pendingIntroductions?.delete(profileId);
       router.push({ pathname: "/messages/[id]", params: { id: conversationId } });
     } catch {
       if (focused.current && foreground.current && focusEpoch.current === epoch) {

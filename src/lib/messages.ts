@@ -235,9 +235,12 @@ function conversationPeer(userId: string, otherProfileId: string) {
   return otherId;
 }
 
-/** A request can create a pair before either student sends anything. Never open one for this lookup. */
-export async function findSentClassmateConversation(userId: string, otherProfileId: string): Promise<string | null> {
+/** Require an outbound message, or the exact send when reconciling a pending introduction. */
+export async function findSentClassmateConversation(
+  userId: string, otherProfileId: string, clientMessageId?: string,
+): Promise<string | null> {
   const actor = uuid(userId, 'account'), peer = conversationPeer(actor, otherProfileId);
+  const clientId = clientMessageId === undefined ? undefined : uuid(clientMessageId, 'message');
   const [low, high] = actor < peer ? [actor, peer] : [peer, actor];
   const { access_token } = await messagingSession(actor);
   const authorization = `Bearer ${access_token}`;
@@ -257,8 +260,10 @@ export async function findSentClassmateConversation(userId: string, otherProfile
     if (!id) return null;
 
     await messagingSession(actor);
-    const sent = await supabase.from('messages').select('conversation_id,sender_id')
-      .eq('conversation_id', id).eq('sender_id', actor).limit(1)
+    const query = supabase.from('messages')
+      .select(clientId ? 'conversation_id,sender_id,client_message_id' : 'conversation_id,sender_id')
+      .eq('conversation_id', id).eq('sender_id', actor);
+    const sent = await (clientId ? query.eq('client_message_id', clientId) : query).limit(1)
       .setHeader('Authorization', authorization);
     if (sent.error) throw sent.error;
     return parse(() => {
@@ -266,6 +271,7 @@ export async function findSentClassmateConversation(userId: string, otherProfile
       if (!matches.length) return null;
       const row = record(matches[0]);
       if (row.conversation_id !== id || row.sender_id !== actor) throw new Error();
+      if (clientId && row.client_message_id !== clientId) throw new Error();
       return id;
     });
   } catch (error) {

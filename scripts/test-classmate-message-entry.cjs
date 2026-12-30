@@ -108,6 +108,7 @@ function harness(initial = {}) {
       findSentClassmateConversation: async (...args) => {
         calls.push(['sent', ...args]);
         if (state.lookupError) throw Error('unavailable');
+        if (args.length === 3 && args[2] !== state.sentClientMessageId) return null;
         return state.sentChat ?? null;
       },
       startDirectConversation: (...args) => { const operation = deferred(); opens.push({ args, ...operation }); return operation.promise; },
@@ -297,6 +298,47 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(input(), undefined);
     return draft;
   }
+  for (const receipt of ['unrelated', 'matching']) {
+    const { app, input } = await dispatchedIntroduction();
+    const { clientMessageId } = app.sends[0].args[1];
+    assert.ok(clientMessageId);
+    app.blur();
+    if (receipt === 'matching') {
+      app.sends[0].reject(Error('lost acknowledgement')); await app.settle();
+    }
+    app.state.isDiscoverable = true;
+    app.state.sentChat = CHAT;
+    app.state.sentClientMessageId = receipt === 'matching' ? clientMessageId : 'another-outbound-id';
+    app.reopenCourse(); await app.settle();
+    assert.match(app.content(), /Student b/);
+    app.press('Message'); await app.settle();
+    assert.deepEqual(app.calls.at(-1), ['sent', A, B, clientMessageId]);
+    assert.equal(app.opens.length, 1);
+    assert.equal(app.sends.length, 1);
+    if (receipt === 'unrelated') {
+      app.sends[0].reject(Error('late failure')); await app.settle();
+      assert.equal(app.navigation.length, 0);
+      assert.equal(input().props.value, 'Hello');
+      assert.equal(input().props.editable, false);
+      app.press('Retry'); await app.settle();
+      app.opens[1].resolve(CHAT); await app.settle();
+      assert.deepEqual(app.sends[1].args, app.sends[0].args);
+      assert.equal(app.navigation.length, 0);
+      app.sends[1].resolve({}); await app.settle();
+    }
+    assert.equal(app.navigation.length, 1);
+    assert.equal(app.navigation[0].params.id, CHAT);
+    const previousOpens = app.opens.length;
+    app.reopenCourse(); await app.settle();
+    app.press('Message'); await app.settle();
+    assert.equal(app.opens.length, previousOpens + 1);
+    app.opens[previousOpens].resolve(CHAT); await app.settle();
+    assert.equal(app.navigation.length, 2);
+    assert.equal(app.sends.length, receipt === 'matching' ? 1 : 2);
+    pass(receipt === 'matching'
+      ? 'Enabling sharing confirms the exact introduction after a lost acknowledgement without resending'
+      : 'Enabling sharing keeps the original introduction retry despite a different outgoing message');
+  }
   for (const transition of ['verification recovery', 'course re-entry']) {
     const { app, input } = await dispatchedIntroduction();
     if (transition === 'verification recovery') {
@@ -363,9 +405,11 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     const { app, input } = await backgroundSend();
     app.sends[0].reject(Error('lost acknowledgement')); await app.settle();
     app.state.sentChat = CHAT;
+    app.state.sentClientMessageId = app.sends[0].args[1].clientMessageId;
     app.appState('active'); await app.settle();
     assert.equal(app.navigation.length, 0);
     app.press('Message'); await app.settle();
+    assert.deepEqual(app.calls.at(-1), ['sent', A, B, app.state.sentClientMessageId]);
     assert.equal(app.navigation[0].params.id, CHAT);
     assert.equal(app.sends.length, 1);
     assert.equal(input(), undefined);

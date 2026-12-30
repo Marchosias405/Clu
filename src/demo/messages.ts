@@ -101,8 +101,12 @@ export function createMessages(state: DemoState): DemoHandler {
       }
       if (name === 'messages' && query.get('sender_id') === 'eq.' + me) {
         const chat = chats.get(query.get('conversation_id')?.replace(/^eq\./, '') ?? '');
-        return chat?.messages.some(message => message.sender_id === me)
-          ? [{ conversation_id: chat.id, sender_id: me }] : [];
+        const clientId = query.get('client_message_id');
+        const sent = chat?.messages.find(message => message.sender_id === me
+          && (clientId === null || clientId === 'eq.' + message.client_message_id));
+        if (!sent) return [];
+        const { conversation_id, sender_id, client_message_id } = sent;
+        return [clientId === null ? { conversation_id, sender_id } : { conversation_id, sender_id, client_message_id }];
       }
       return undefined;
     }

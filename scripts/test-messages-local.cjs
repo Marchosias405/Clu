@@ -100,6 +100,10 @@ async function rpc(user, name, args) {
     assert.equal(await a.api.findSentClassmateConversation(a.id, b.id), id);
     assert.equal(await b.api.findSentClassmateConversation(b.id, a.id), null);
     pass('classmate lookup requires a saved outbound message, not an empty pair or an incoming message');
+    assert.equal(await a.api.findSentClassmateConversation(a.id, b.id, crypto.randomUUID()), null);
+    assert.equal(await b.api.findSentClassmateConversation(b.id, a.id, retryId), null);
+    assert.equal(await a.api.findSentClassmateConversation(a.id, b.id, retryId), id);
+    pass('only the original sender can confirm a classmate introduction using its retry ID');
     assert.equal((await a.api.sendMessage(a.id, { conversationId: id, clientMessageId: retryId, body: 'First persisted message' })).id, first.id);
     pass('retrying a send returns the original row without duplication');
     await assert.rejects(a.api.sendMessage(a.id, { conversationId: id, clientMessageId: retryId, body: 'Changed content' }));

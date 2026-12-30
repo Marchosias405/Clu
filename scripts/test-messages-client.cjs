@@ -124,6 +124,29 @@ const codeIs = code => error => error.code === code;
     assert.deepEqual(state.calls.at(-2).args.filters, { user_low_id: A, user_high_id: B });
     assert.deepEqual(state.calls.at(-1).args.filters, messages[0]);
   });
+  await test('a pending introduction requires its exact outbound message ID in the same conversation', async () => {
+    const { api, state } = client();
+    const find = () => api.findSentClassmateConversation(A, B, CLIENT);
+    for (const bad of ['', null, 'bad']) {
+      await assert.rejects(api.findSentClassmateConversation(A, B, bad), codeIs('INVALID_INPUT'));
+    }
+    assert.equal(state.calls.length, 0);
+    const receipt = { ...sent, client_message_id: CLIENT };
+    const messages = [];
+    state.onExecute = ({ name }) => ({ data: name === 'messages' ? messages : [pair], error: null });
+    assert.equal(await find(), null);
+    assert.deepEqual(state.calls.at(-1), {
+      name: 'messages', header: 'Authorization', value: 'Bearer initial-access-token',
+      args: { fields: 'conversation_id,sender_id,client_message_id', filters: receipt, limit: 1 },
+    });
+    for (const mismatch of [sent, { ...receipt, client_message_id: MESSAGE }, { ...receipt, sender_id: B },
+      { ...receipt, conversation_id: OTHER_CHAT }]) {
+      messages[0] = mismatch;
+      await assert.rejects(find(), codeIs('INVALID_RESPONSE'));
+    }
+    messages[0] = receipt;
+    assert.equal(await find(), CHAT);
+  });
   await test('classmate lookup rejects malformed or unrelated results and never treats errors as an empty chat', async () => {
     const { api, state } = client();
     const find = () => api.findSentClassmateConversation(A, B);
