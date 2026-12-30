@@ -325,8 +325,9 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
   };
 
   const body = introduction?.body.trim() ?? "";
-  const tooLong = Array.from(body).length > 4000;
-  const validBody = !tooLong && /[^\s\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f]/.test(body);
+  const bodyError = body.includes("\u0000") ? "Your message contains an unsupported character. Try retyping it."
+    : Array.from(body).length > 4000 ? "Keep your message within 4,000 characters." : "";
+  const validBody = !bodyError && /[^\s\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f]/.test(body);
   const sendIntroduction = async () => {
     if (!canMessage || !viewerId || !course || !introduction || !validBody || !pendingIntroductions || opening.current) return;
     const { profileId, epoch } = introduction;
@@ -714,7 +715,7 @@ function ClassmateMatchesContent({ viewerId, routeCourseId, showProfiles, verifi
                   value={introduction.body} editable={!openingProfileId && !introduction.clientMessageId}
                   onChangeText={text => setIntroduction(previous => previous && !previous.clientMessageId
                     ? { ...previous, body: text, error: undefined } : previous)} />
-                {tooLong && <Text accessibilityRole="alert" style={styles.messageError}>Keep your message within 4,000 characters.</Text>}
+                {!!bodyError && <Text accessibilityRole="alert" style={styles.messageError}>{bodyError}</Text>}
                 {introduction.error && <Text accessibilityRole="alert" style={styles.messageError}>{introduction.error}</Text>}
                 <View style={styles.composeActions}>
                   <Pressable accessibilityRole="button" disabled={!!openingProfileId} style={styles.cancel}

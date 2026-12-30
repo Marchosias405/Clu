@@ -200,6 +200,40 @@ test('the pilot and summer use Vancouver rollover dates for all three lists', as
   }
 });
 
+test('one demo switches rosters and review eligibility at Vancouver midnight without replacing enrollments', async () => {
+  const courseListFixture = require('./course-list-fixture.cjs');
+  const midnight = courseListFixture.vancouverMidnight('2027-05-10');
+  let now = midnight - 1;
+  const { client, session } = createStudentDemo(() => now);
+  const api = load(path.resolve(__dirname, '../src/lib/courses'), { '@/lib/supabase': { supabase: client } });
+  const clock = courseListFixture(api, now);
+  const list = () => clock.exports.getCourseList(session.user.id);
+  const summary = course => data(client.rpc('get_course_review_summary', { p_course_code: course.code }));
+  const before = await list();
+  const spring = before.find(c => c.list === 'current');
+  const summer = before.find(c => c.list === 'upcoming');
+  assert.equal(spring.term.code, '2027-spring');
+  assert.equal(summer.term.code, '2027-summer');
+  assert.ok((await api.getCourseClassmates(spring.id, true)).length);
+  await assert.rejects(api.getCourseClassmates(summer.id, true), { message: /current course/ });
+  assert.equal((await summary(summer)).eligible_terms.length, 0);
+
+  now = midnight;
+  clock.tick(now);
+  const after = await list();
+  const current = after.find(c => c.list === 'current');
+  assert.equal(current.id, summer.id);
+  assert.equal(current.term.id, summer.term.id);
+  assert.equal(current.joinedAt, summer.joinedAt);
+  assert.ok((await api.getCourseClassmates(current.id, true)).length);
+  assert.ok((await api.getCourseClassmates(current.id)).length);
+  await assert.rejects(api.getCourseClassmates(spring.id, true), { message: /current course/ });
+  assert.equal(current.term.status, 'current');
+  assert.equal(after.find(c => c.id === spring.id).term.status, 'past');
+  assert.equal((await summary(summer)).eligible_terms[0].id, summer.term.id);
+  assert.ok((await summary(spring)).past_terms.some(t => t.id === spring.term.id));
+});
+
 test('the demo catalog lists courses in each term without granting past or future roster access', async () => {
   const { client, rpc } = demo();
   const terms = await data(client.from('academic_terms').select());

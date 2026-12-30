@@ -252,6 +252,25 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     pass('Empty, invisible, oversized and cancelled introductions never open or create a thread');
   }
   {
+    const { app, type, input } = await introduction();
+    type('Hello\u0000');
+    const send = app.button('Send');
+    assert.equal(send.props.disabled, true);
+    send.props.onPress(); await app.settle();
+    assert.equal(app.opens.length + app.sends.length, 0);
+    assert.equal(input().props.editable, true);
+    assert.match(app.content(), /unsupported character/);
+    type('Hello');
+    assert.doesNotMatch(app.content(), /unsupported character/);
+    app.press('Send'); await app.settle();
+    app.opens[0].resolve(CHAT); await app.settle();
+    assert.equal(app.sends.length, 1);
+    assert.equal(app.sends[0].args[1].body, 'Hello');
+    app.sends[0].resolve({}); await app.settle();
+    assert.equal(app.navigation[0].params.id, CHAT);
+    pass('A NUL in a first message stays editable until corrected and sends only the corrected text');
+  }
+  {
     const { app, type } = await introduction();
     type('Hi');
     app.state.rows = [classmate(B, { profileId: null, displayName: 'Classmate', canViewProfile: false })];

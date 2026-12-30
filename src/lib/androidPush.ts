@@ -73,7 +73,8 @@ function inOrder<T>(task: () => Promise<T>) {
 
 export function connectAndroidPush(account: string, token: string | null, active: () => boolean) {
   return inOrder<PushSettings & { consentStorageFailed?: true }>(async () => {
-    if (!active()) throw new Error('Screen closed');
+    // Leaving settings cancels opt-in, but a queued disconnect must still revoke consent.
+    if (token !== null && !active()) throw new Error('Screen closed');
     const key = disconnectKey(account);
     let saved: PushSettings;
     if (token === null) {

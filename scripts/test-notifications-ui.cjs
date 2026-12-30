@@ -476,6 +476,48 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     unmount();
   });
 
+  await test('leaving settings preserves a queued disconnect and cancels a queued connection', async () => {
+    const pendingRefresh = deferred(), calls = [], secure = new Map();
+    let mounted = true;
+    const settings = { push_enabled: true, registered: true };
+    const api = production('src/lib/androidPush.ts', {
+      'expo-constants': { easConfig: { projectId: 'test' } }, 'react-native': { Platform: { OS: 'android' } },
+      './env': { env: { appEnvironment: 'preview', supabaseUrl: 'https://preview.invalid' } },
+      '@react-native-async-storage/async-storage': markerStorage(),
+      'expo-secure-store': {
+        getItemAsync: async key => secure.get(key) ?? null,
+        setItemAsync: async (key, value) => secure.set(key, value),
+        deleteItemAsync: async key => secure.delete(key),
+      },
+      'expo-notifications': {
+        AndroidImportance: { HIGH: 6 }, setNotificationChannelAsync: async () => {},
+        getPermissionsAsync: async () => ({ granted: true }), getExpoPushTokenAsync: async () => ({ data: 'rotated' }),
+      },
+      './notifications': {
+        loadPushSettings: async () => settings,
+        refreshPushDevice: async id => { calls.push([id, 'refresh']); return pendingRefresh.promise; },
+        savePushDevice: async (id, token) => {
+          calls.push([id, token]);
+          assert.equal(await api.isAndroidDisconnectPending(id), true);
+          return { ...settings, registered: !!token };
+        },
+      },
+    });
+    const refresh = api.refreshAndroidPush(A, () => true);
+    await flush();
+    assert.deepEqual(calls, [[A, 'refresh']]);
+    const disconnect = api.connectAndroidPush(A, null, () => mounted);
+    const staleConnect = assert.rejects(api.connectAndroidPush(A, 'stale', () => mounted), /Screen closed/);
+    mounted = false;
+    pendingRefresh.resolve(settings);
+    await refresh;
+    assert.equal((await disconnect).registered, false);
+    await staleConnect;
+    assert.deepEqual(calls, [[A, 'refresh'], [A, null]]);
+    assert.equal(secure.size, 0);
+    assert.equal(await api.isAndroidDisconnectPending(A), false);
+  });
+
   for (const failure of ['consent deletion', 'server disconnect', 'both local writes']) {
     await test('Android blocks stale push refresh when disconnect fails at ' + failure, async () => {
       const secure = new Map(), markers = markerStorage(), calls = [], late = deferred();

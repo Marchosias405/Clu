@@ -18,11 +18,13 @@ function matches(course: typeof catalog[number], args: DemoRow) {
       || course.title.toLowerCase().includes(query));
 }
 
+const dayStamp = (day: Date) => Date.UTC(day.getFullYear(), day.getMonth(), day.getDate());
+
 // Fictional four-month terms keep all three course lists usable in any review window.
 function calendar(state: DemoState) {
   const day = campusPickerDay(state.now());
   // Pick the latest semester already open in Vancouver, including the pilot.
-  const today = Date.UTC(day.getFullYear(), day.getMonth(), day.getDate());
+  const today = dayStamp(day);
   let index = day.getFullYear() * 3 + Math.floor(day.getMonth() / 4);
   const dates = (i: number) => i === 2027 * 3
     ? { starts_on: '2026-12-28', ends_on: '2027-04-26' }
@@ -77,7 +79,7 @@ function scores(rows: DemoRow[]) {
 
 export function createCourses(state: DemoState): DemoHandler {
   const terms = calendar(state);
-  const [next, current, previous] = terms;
+  const [next, initial, previous] = terms;
   const courses = terms.flatMap(term => catalog.map(course => ({
     ...course, id: state.id(), status: 'active',
     campus_id: state.campusId, campus_display_name: 'Burnaby',
@@ -88,7 +90,7 @@ export function createCourses(state: DemoState): DemoHandler {
   const timestamp = () => new Date(state.now()).toISOString();
   for (const course of courses) {
     const term = course.academic_terms;
-    if (course.code !== (term === current ? 'CMPT 120' : term === next ? 'CMPT 412' : 'MATH 151')) continue;
+    if (course.code !== (term === initial ? 'CMPT 120' : term === next ? 'CMPT 412' : 'MATH 151')) continue;
     memberships.set(course.id, {
       courses: course, status: term === previous ? 'completed' : 'enrolled',
       joined_at: term === previous ? previous.starts_on + 'T20:00:00Z' : timestamp(),
@@ -112,6 +114,15 @@ export function createCourses(state: DemoState): DemoHandler {
   seed('MATH 151', 1, 'Working through past midterms in a study group really helped.', ['Exam heavy']);
 
   return ({ rpc, name, method, args }) => {
+    if (name !== 'academic_terms' && !name.includes('course')) return;
+
+    // Match coursePeriods across Vancouver midnight. Courses and memberships
+    // reference these same terms, so advancing the calendar preserves their IDs.
+    const today = dayStamp(campusPickerDay(state.now()));
+    const current = terms.find(term => Date.parse(term.starts_on) <= today);
+    for (const term of terms) {
+      term.status = term === current ? 'current' : Date.parse(term.starts_on) > today ? 'upcoming' : 'past';
+    }
     const active = [...memberships.values()].filter(m => m.status !== 'left');
     if (!rpc) {
       if (method !== 'GET') return;
@@ -124,7 +135,7 @@ export function createCourses(state: DemoState): DemoHandler {
     const code = args.p_course_code;
     const entry = catalog.find(c => c.code === code);
     const rows = [...reviews.values()].filter(r => r.course_code === code);
-    const eligible = active.filter(m => m.courses.code === code && m.courses.academic_terms !== next)
+    const eligible = active.filter(m => m.courses.code === code && m.courses.academic_terms.status !== 'upcoming')
       .map(m => m.courses.academic_terms);
     switch (name) {
       case 'search_course_catalog':
@@ -141,7 +152,7 @@ export function createCourses(state: DemoState): DemoHandler {
         return 'left';
       case 'get_course_classmates':
       case 'get_course_classmates_v2':
-        if (course?.academic_terms !== current || membership?.status !== 'enrolled') {
+        if (!course || course.academic_terms !== current || membership?.status !== 'enrolled') {
           throw new Error('Join a current course to view classmates.');
         }
         return classmates(state, course.code, name === 'get_course_classmates_v2');
@@ -152,7 +163,7 @@ export function createCourses(state: DemoState): DemoHandler {
         if (!entry) return { is_unlisted: true };
         return {
           course_code: code, title: entry.title, ...scores(rows), eligible_terms: eligible,
-          past_terms: [previous], my_reviews: rows.filter(r => r.is_mine),
+          past_terms: terms.filter(t => t.status === 'past'), my_reviews: rows.filter(r => r.is_mine),
         };
       case 'list_course_reviews_with_major':
         return rows.filter(r => !args.p_before_created_at || r.created_at < args.p_before_created_at
@@ -165,7 +176,7 @@ export function createCourses(state: DemoState): DemoHandler {
         const term = terms.find(t => t.id === args.p_term_id);
         const own = rows.find(r => r.is_mine && r.term_id === args.p_term_id);
         const viewer = state.profiles[state.me];
-        if (!entry || !viewer.is_sfu_verified || !term || (!own && term !== previous && !eligible.includes(term))) {
+        if (!entry || !viewer.is_sfu_verified || !term || (!own && term.status !== 'past' && !eligible.includes(term))) {
           throw new Error('Choose a course you have taken.');
         }
         const id = own?.id ?? state.id();
