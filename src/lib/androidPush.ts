@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
@@ -44,6 +45,16 @@ export async function androidAlertWarning(settings: PushSettings) {
 // connection on this installation, never the Expo token or a different user's choice.
 const consentKey = (account: string) => 'clu.push.' + env.appEnvironment + '.' + account;
 const optedIn = async (account: string) => await SecureStore.getItemAsync(consentKey(account)) === env.supabaseUrl;
+
+// Keep a denial separately from SecureStore so a failed delete cannot revive consent
+// after a restart. Use the existing account-deletion namespace and store no token.
+const disconnectKey = (account: string) => `campusclutch:${env.supabaseUrl}:${account.toLowerCase()}:push-disconnect:${env.appEnvironment}`;
+const unrecordedDisconnects = new Set<string>();
+export async function isAndroidDisconnectPending(account: string) {
+  const key = disconnectKey(account);
+  return unrecordedDisconnects.has(key) || await AsyncStorage.getItem(key) !== null;
+}
+
 // A foreground reconnect can finish after a screen's first settings read.
 // Invalidate that account only. Never cache or replay a previous login's settings.
 const reconnectListeners = new Set<(account: string) => void>();
@@ -63,15 +74,35 @@ function inOrder<T>(task: () => Promise<T>) {
 export function connectAndroidPush(account: string, token: string | null, active: () => boolean) {
   return inOrder<PushSettings & { consentStorageFailed?: true }>(async () => {
     if (!active()) throw new Error('Screen closed');
-    if (!token) await SecureStore.deleteItemAsync(consentKey(account));
-    const saved = await savePushDevice(account, token);
-    if (token && saved.registered) {
+    const key = disconnectKey(account);
+    let saved: PushSettings;
+    if (token === null) {
+      // Deny automatic reconnect before either operation. If local storage is
+      // unavailable, still disconnect on the server and block this process.
       try {
-        await SecureStore.setItemAsync(consentKey(account), env.supabaseUrl);
+        await AsyncStorage.setItem(key, '1');
       } catch {
-        // The server already registered this login. Only future reconnects need local consent.
-        return { ...saved, consentStorageFailed: true };
+        unrecordedDisconnects.add(key);
       }
+      const [server, local] = await Promise.allSettled([
+        savePushDevice(account, null),
+        SecureStore.deleteItemAsync(consentKey(account)),
+      ]);
+      if (server.status === 'rejected') throw server.reason;
+      saved = server.value;
+      if (local.status === 'rejected') return { ...saved, consentStorageFailed: true };
+      if (saved.registered) return saved;
+    } else {
+      saved = await savePushDevice(account, token);
+      if (!saved.registered) return saved;
+    }
+    try {
+      // Only a completed disconnect or a new explicit opt-in clears the denial.
+      if (token !== null) await SecureStore.setItemAsync(consentKey(account), env.supabaseUrl);
+      await AsyncStorage.removeItem(key);
+      unrecordedDisconnects.delete(key);
+    } catch {
+      return { ...saved, consentStorageFailed: true };
     }
     return saved;
   });
@@ -79,11 +110,13 @@ export function connectAndroidPush(account: string, token: string | null, active
 
 export async function refreshAndroidPush(account: string, active: () => boolean, deviceToken?: import('expo-notifications').DevicePushToken) {
   const settings = await loadPushSettings(account);
-  if (!active() || !settings.push_enabled || (!settings.registered && !await optedIn(account))) return;
+  if (!active() || !settings.push_enabled || await isAndroidDisconnectPending(account)) return;
+  if (!settings.registered && !await optedIn(account)) return;
   const token = await androidPushToken(false, deviceToken);
   if (!token || !active()) return;
   return inOrder(async () => {
-    if (!active()) return;
+    // A disconnect can start while Android is fetching a replacement token.
+    if (await isAndroidDisconnectPending(account) || !active()) return;
     if (settings.registered) {
       // Refresh cannot re-create a registration that the user disconnected.
       const saved = await refreshPushDevice(account, token);

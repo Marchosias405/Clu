@@ -38,7 +38,7 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-const flush = async () => { for (let i = 0; i < 10; ++i) await Promise.resolve(); };
+const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function harness(options = {}) {
   let userId = options.userId === undefined ? A : options.userId;
@@ -214,6 +214,15 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     }];
   }
 
+  function markerStorage() {
+    const data = new Map();
+    return {
+      getItem: async key => data.get(key) ?? null,
+      setItem: async (key, value) => { data.set(key, value); },
+      removeItem: async key => { data.delete(key); },
+    };
+  }
+
   function mountPreferences(notifications, androidPush = {}) {
     const effects = [], values = [], refs = [];
     let reconnect, onState, stateIndex = 0, refIndex = 0;
@@ -230,7 +239,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       '../context/AuthContext': {useAuth: () => ({user:{id:A}})},
       '../lib/androidPush': { androidAlertWarning: async () => '', PushUnavailable: class extends Error {},
         onAndroidPushReconnect: (id,reload) => {assert.equal(id,A); reconnect=reload; return () => { reconnect=null; };},
-        ...androidPush,
+        isAndroidDisconnectPending: async () => false, ...androidPush,
       },
       '../lib/notifications': notifications,
     }).default();
@@ -318,6 +327,30 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     await test('foreground during rejected disconnect handles ' + outcome,
       () => preferencesRace('foreground', outcome));
   }
+
+  await test('failed consent cleanup survives a foreground read and can be retried without reconnecting', async () => {
+    const calls = [];
+    const settings = () => ({ registered: !calls.length, push_enabled: true });
+    const { render, foreground, unmount } = mountPreferences({ loadPushSettings: async () => settings() }, {
+      isAndroidDisconnectPending: async () => calls.length === 1,
+      connectAndroidPush: async (id, token) => {
+        calls.push([id, token]);
+        return calls.length === 1 ? { ...settings(), consentStorageFailed: true } : settings();
+      },
+    });
+    const button = label => nodes(render()).find(n => n.props.onPress && textOf(n) === label).props;
+    await flush();
+    await button('Disconnect this device').onPress();
+    assert.match(textOf(render()), /couldn’t clear/i);
+    foreground(); await flush();
+    assert.match(textOf(render()), /couldn’t clear/i);
+    assert.deepEqual(calls, [[A, null]]);
+    await button('Retry disconnect').onPress();
+    assert.deepEqual(calls, [[A, null], [A, null]]);
+    assert.doesNotMatch(textOf(render()), /couldn’t clear|Retry disconnect/i);
+    assert.equal(button('Connect this device').disabled, false);
+    unmount();
+  });
 
   for (const confirmation of ['foreground read', 'explicit retry']) {
     await test('an unconfirmed message preference survives refresh and unrelated edits until ' + confirmation, async () => {
@@ -443,6 +476,77 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     unmount();
   });
 
+  for (const failure of ['consent deletion', 'server disconnect', 'both local writes']) {
+    await test('Android blocks stale push refresh when disconnect fails at ' + failure, async () => {
+      const secure = new Map(), markers = markerStorage(), calls = [], late = deferred();
+      const active = () => true;
+      const serverFailure = failure === 'server disconnect';
+      const storageOutage = failure === 'both local writes';
+      let fail = true, registered = false, tokens = 0;
+      const writeMarker = markers.setItem;
+      markers.setItem = async (key, value) => {
+        if (fail && storageOutage) throw Error('private marker error');
+        await writeMarker(key, value);
+      };
+      const settings = () => ({ push_enabled: true, registered });
+      const boot = () => production('src/lib/androidPush.ts', {
+        'expo-constants': { easConfig: { projectId: 'test' } }, 'react-native': { Platform: { OS: 'android' } },
+        './env': { env: { appEnvironment: 'preview', supabaseUrl: 'https://preview.invalid' } },
+        '@react-native-async-storage/async-storage': markers,
+        'expo-secure-store': {
+          getItemAsync: async key => secure.get(key) ?? null,
+          setItemAsync: async (key, value) => { secure.set(key, value); },
+          deleteItemAsync: async key => {
+            if (fail && !serverFailure) throw Error('private storage error');
+            secure.delete(key);
+          },
+        },
+        'expo-notifications': {
+          AndroidImportance: { HIGH: 6 }, setNotificationChannelAsync: async () => {},
+          getPermissionsAsync: async () => ({ granted: true }),
+          getExpoPushTokenAsync: async () => ++tokens === 1 ? late.promise : { data: 'rotated' },
+        },
+        './notifications': {
+          loadPushSettings: async () => settings(),
+          refreshPushDevice: async id => { calls.push([id, 'refresh']); return settings(); },
+          savePushDevice: async (id, token) => {
+            calls.push([id, token]);
+            if (!token && fail && serverFailure) throw Error('private server error');
+            registered = !!token;
+            return settings();
+          },
+        },
+      });
+      const api = boot();
+      await api.connectAndroidPush(A, 'initial', active);
+      registered = serverFailure;
+      const stale = api.refreshAndroidPush(A, active);
+      await flush();
+      assert.equal(tokens, 1);
+      const disconnect = api.connectAndroidPush(A, null, active);
+      if (!serverFailure) {
+        const result = await disconnect;
+        assert.equal(result.registered, false);
+        assert.equal(result.consentStorageFailed, true);
+      } else await assert.rejects(disconnect);
+      late.resolve({ data: 'stale' }); await stale;
+      // Without either storage backend, the in-process block is the only one available.
+      const next = storageOutage ? api : boot();
+      assert.equal(await next.isAndroidDisconnectPending(A), true);
+      assert.equal(await next.isAndroidDisconnectPending(B), false);
+      for (registered of [false, true]) await next.refreshAndroidPush(A, active);
+      assert.equal(secure.size, serverFailure ? 0 : 1);
+      assert.deepEqual(calls, [[A, 'initial'], [A, null]]);
+      fail = false;
+      await next.connectAndroidPush(A, null, active);
+      assert.equal(await next.isAndroidDisconnectPending(A), false);
+      await next.connectAndroidPush(A, 'explicit', active);
+      registered = false;
+      await next.refreshAndroidPush(A, active);
+      assert.deepEqual(calls.slice(2), [[A, null], [A, 'explicit'], [A, 'rotated']]);
+    });
+  }
+
   await test('Android reconnects only a previously connected account on this phone and backend', async () => {
     const storage = new Map(), calls = [];
     const settings = { registered: false, push_enabled: true, messages: true };
@@ -451,6 +555,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     const active = () => true;
     const api = production('src/lib/androidPush.ts', {
       'expo-constants': { easConfig: {projectId:'test'} }, './env': {env},
+      '@react-native-async-storage/async-storage': markerStorage(),
       'react-native': { Platform: {OS:'android'} },
       'expo-secure-store': {
         setItemAsync: async (k,v) => storage.set(k,v), getItemAsync: async k => storage.get(k),
@@ -526,10 +631,10 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       let settings = { registered, push_enabled: false, messages: true };
       let rejectToken = failure === 'token';
       const calls = [], effects = [], values = [], refs = [];
-      const finishRegistration = () => new Promise(resolve => setImmediate(resolve));
       let writes = 0;
       const device = production('src/lib/androidPush.ts', {
         'expo-constants': {}, 'react-native': { Platform: { OS: os } },
+        '@react-native-async-storage/async-storage': markerStorage(),
         './env': { env: { appEnvironment: 'preview', supabaseUrl: 'https://preview.invalid' } },
         'expo-secure-store': { setItemAsync: async () => {
           if (++writes === 1 && failure === 'consent') throw new Error('private storage error');
@@ -551,7 +656,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
         '../context/AuthContext': { useAuth: () => ({user: {id: A}, isDemo}) },
         '../lib/androidPush': { onAndroidPushReconnect: () => () => {}, PushUnavailable: class extends Error {},
           androidAlertWarning: async () => permission ? '' : 'Allow notifications in Android settings.',
-          connectAndroidPush: device.connectAndroidPush,
+          isAndroidDisconnectPending: async () => false, connectAndroidPush: device.connectAndroidPush,
           androidPushToken: async prompt => {
             calls.push(['permission', prompt]);
             if (rejectToken) { rejectToken = false; throw new Error('private token error'); }
@@ -568,7 +673,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
       function render() { stateIndex = refIndex = 0; return screen.type(screen.props); }
       render(); effects[0](); await flush();
       const toggle = nodes(render()).find(n => n.props.accessibilityLabel === 'Allow push notifications');
-      toggle.props.onValueChange(true); await finishRegistration();
+      toggle.props.onValueChange(true); await flush();
       if (failure === 'preference') {
         assert.deepEqual(calls, [['push_enabled', true]]);
         const alert = nodes(render()).find(n => n.props.accessibilityRole === 'alert' && /Could not confirm your push settings/.test(textOf(n)));
@@ -585,7 +690,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
         assert.match(textOf(view), /remember this phone/);
         assert.doesNotMatch(textOf(view), /Connect this device|couldn’t connect|private storage error/);
         nodes(view).find(n => n.props.onPress && textOf(n) === 'Retry connection').props.onPress();
-        await finishRegistration();
+        await flush();
         assert.equal(writes, 2);
         assert.equal(calls.filter(([action]) => action === 'push_enabled').length, 1);
         assert.match(textOf(render()), /Connected for push notifications/);
@@ -600,7 +705,7 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
         assert.match(textOf(view), /saved.*reconnect/i);
         assert.doesNotMatch(textOf(view), /Could not confirm your push settings|private token error|Connected for push/);
         nodes(view).find(n => n.props.onPress && textOf(n) === 'Retry connection').props.onPress();
-        await finishRegistration();
+        await flush();
         assert.deepEqual(calls, [['push_enabled', true], ['permission', true], ['permission', true], ['register', 'fixture-token']]);
         assert.match(textOf(render()), /Connected for push notifications/);
         assert.doesNotMatch(textOf(render()), /Retry connection/);

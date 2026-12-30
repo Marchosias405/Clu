@@ -5,7 +5,7 @@ import ScreenHeader from '../components/ScreenHeader';
 import { NotificationPage, PreferencesSection } from '../components/NotificationLayout';
 import { actionButton, actionButtonText } from '../constants/actionStyles';
 import { useAuth } from '../context/AuthContext';
-import { androidAlertWarning, androidPushToken, connectAndroidPush, onAndroidPushReconnect, PushUnavailable } from '../lib/androidPush';
+import { androidAlertWarning, androidPushToken, connectAndroidPush, isAndroidDisconnectPending, onAndroidPushReconnect, PushUnavailable } from '../lib/androidPush';
 import { loadPushSettings, savePushPreference } from '../lib/notifications';
 import type { PushPreference, PushSettings } from '../lib/notifications';
 
@@ -31,7 +31,9 @@ function Preferences({ userId }: { userId: string }) {
   const error = [
     settingsError,
     failedLabels.length > 0 && 'Could not confirm your push settings. Check ' + failedLabels.join(', ') + ' and try again.',
-    disconnectFailed && 'Could not confirm disconnection. Try disconnecting this device again.',
+    disconnectFailed && (settings?.registered
+      ? 'Could not confirm disconnection. Try disconnecting this device again.'
+      : 'Clu couldn’t clear the saved notification setting on this phone. Retry to finish disconnecting.'),
   ].filter(Boolean).join(' ');
   const [warning, setWarning] = useState('');
   const [connectionError, setConnectionError] = useState('');
@@ -46,6 +48,7 @@ function Preferences({ userId }: { userId: string }) {
     if (change) setUnconfirmed(previous => previous.filter(item => item.key !== change.key));
     try {
       const result = await (edit ? edit() : loadPushSettings(userId));
+      const pendingDisconnect = android && !edit ? await isAndroidDisconnectPending(userId).catch(() => null) : null;
       // A queued refresh supersedes an older read. A completed edit is still
       // the last confirmed state if that refresh fails.
       if (!active.current || (!edit && recheck.current)) return;
@@ -53,8 +56,10 @@ function Preferences({ userId }: { userId: string }) {
       // A refresh or an unrelated edit only resolves a failed save if the server
       // now reports the requested value for that specific switch.
       setUnconfirmed(previous => previous.filter(item => result[item.key] !== item.enabled));
-      // A successful refresh can still report a phone the user tried to disconnect.
-      if (!result.registered) setDisconnectFailed(false);
+      // A server read alone cannot confirm that the phone forgot its consent.
+      if (pendingDisconnect !== null) {
+        setDisconnectFailed(previous => pendingDisconnect || (previous && result.registered));
+      }
       if (!result.push_enabled) {
         setConnectionError('');
         setWarning('');
@@ -116,17 +121,17 @@ function Preferences({ userId }: { userId: string }) {
     }
   };
   const connect = () => settings && run(async () => {
-    if (!settings.registered) return registerDevice(settings);
+    if (!settings.registered && !disconnectFailed) return registerDevice(settings);
     const result = await connectAndroidPush(userId, null, () => active.current).catch(() => null);
     if (active.current) {
       setConnectionError('');
-      setDisconnectFailed(!result || result.registered);
+      setDisconnectFailed(!result || result.registered || !!result.consentStorageFailed);
     }
     return result ?? settings;
   });
   const changePreference = (key: PushPreference, enabled: boolean) => run(async () => {
     const saved = await savePushPreference(userId, key, enabled);
-    if (android && active.current && key === 'push_enabled' && enabled) {
+    if (android && active.current && key === 'push_enabled' && enabled && !disconnectFailed) {
       setSettings(saved);
       return registerDevice(saved);
     }
@@ -157,7 +162,8 @@ function Preferences({ userId }: { userId: string }) {
           {isDemo && <Text style={styles.body}>Preferences reset when you exit. No alerts are sent to this device.</Text>}
           {android && <View style={styles.device}>
             <Text style={styles.heading}>This device</Text>
-            <Text style={styles.body}>{!settings.push_enabled ? 'Turn on push notifications to get alerts on this phone.' :
+            <Text style={styles.body}>{disconnectFailed && !settings.registered ? 'This phone is disconnected.' :
+              !settings.push_enabled ? 'Turn on push notifications to get alerts on this phone.' :
               !settings.registered ? 'Connect this phone to receive alerts when Clu is in the background.' :
               warning || error || connectionError || busy ? 'This phone is registered.' : 'Connected for push notifications.'}</Text>
             {settings.push_enabled && !!connectionError && <>
@@ -167,8 +173,8 @@ function Preferences({ userId }: { userId: string }) {
                 <Text style={styles.action}>Retry connection</Text>
               </Pressable>}
             </>}
-            {(settings.push_enabled || settings.registered) && <Pressable accessibilityRole="button" disabled={busy} onPress={connect} style={styles.actionButton} accessibilityState={{ disabled: busy, busy }}>
-              <Text style={styles.action}>{settings.registered ? 'Disconnect this device' : 'Connect this device'}</Text>
+            {(settings.push_enabled || settings.registered || disconnectFailed) && <Pressable accessibilityRole="button" disabled={busy} onPress={connect} style={styles.actionButton} accessibilityState={{ disabled: busy, busy }}>
+              <Text style={styles.action}>{settings.registered ? 'Disconnect this device' : disconnectFailed ? 'Retry disconnect' : 'Connect this device'}</Text>
             </Pressable>}
           </View>}
         </>}
