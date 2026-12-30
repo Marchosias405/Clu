@@ -351,6 +351,7 @@ test('the Preview bundle includes the pilot, backup email and request migrations
     '20261226071604', '20261227014659', '20261227014718',
     '20261227021000', '20261227021100', '20261227021200', '20261227041943',
     '20261227051922', '20261227061400', '20261227061405', '20261227064831', '20261227085244',
+    '20261230180500',
   ]) {
     assert.equal(versions.filter(v => v === version).length, 1, 'Missing or duplicate Preview migration ' + version);
   }
