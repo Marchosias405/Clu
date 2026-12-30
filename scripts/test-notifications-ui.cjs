@@ -352,6 +352,48 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     unmount();
   });
 
+  for (const outcome of ['storage failure', 'unregistered', 'connected']) {
+    await test('explicit reconnect after a recovered disconnect marker handles ' + outcome, async () => {
+      let attempts = 0, registered = false, pending = true;
+      const settings = () => ({ push_enabled: true, registered });
+      const { render, foreground, unmount } = mountPreferences({ loadPushSettings: async () => settings() }, {
+        androidPushToken: async () => 'fixture-token',
+        isAndroidDisconnectPending: async () => {
+          if (!attempts) throw Error('storage unavailable');
+          return pending;
+        },
+        connectAndroidPush: async (id, token) => {
+          assert.equal(id, A);
+          assert.equal(token, 'fixture-token');
+          registered = ++attempts === 1 || outcome !== 'unregistered';
+          if (!registered) return settings();
+          if (attempts === 1 || outcome === 'storage failure') return { ...settings(), consentStorageFailed: true };
+          pending = false;
+          return settings();
+        },
+      });
+      const press = label => nodes(render()).find(n => n.props.onPress && textOf(n) === label).props.onPress();
+      await flush();
+      await press('Connect this device'); await flush();
+      assert.match(textOf(render()), /couldn’t remember this phone/);
+      foreground(); await flush();
+      assert.match(textOf(render()), /Could not confirm disconnection/);
+      await press('Retry connection'); await flush();
+      assert.equal(attempts, 2);
+      if (outcome === 'connected') {
+        assert.match(textOf(render()), /Connected for push notifications/);
+        foreground(); await flush();
+        assert.doesNotMatch(textOf(render()), /Could not confirm disconnection|Retry connection/);
+      } else if (outcome === 'storage failure') {
+        assert.match(textOf(render()), /Could not confirm disconnection/);
+        assert.match(textOf(render()), /Retry connection/);
+      } else {
+        assert.match(textOf(render()), /Retry disconnect/);
+      }
+      unmount();
+    });
+  }
+
   for (const confirmation of ['foreground read', 'explicit retry']) {
     await test('an unconfirmed message preference survives refresh and unrelated edits until ' + confirmation, async () => {
       const save = deferred(), reload = deferred(), writes = [];

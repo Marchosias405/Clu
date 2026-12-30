@@ -110,7 +110,10 @@ function Preferences({ userId }: { userId: string }) {
       if (!active.current) return saved;
       if (!token) { setWarning('Allow notifications in Android settings, then connect again.'); return saved; }
       const { consentStorageFailed, ...confirmed } = await connectAndroidPush(userId, token, () => active.current);
-      if (active.current && consentStorageFailed) setConnectionError('Clu couldn’t remember this phone for your next sign-in.');
+      if (active.current) {
+        if (consentStorageFailed) setConnectionError('Clu couldn’t remember this phone for your next sign-in.');
+        else if (confirmed.registered) setDisconnectFailed(false);
+      }
       return confirmed;
     } catch (cause) {
       if (active.current) setConnectionError(cause instanceof PushUnavailable
