@@ -121,15 +121,17 @@ export async function refreshAndroidPush(account: string, active: () => boolean,
     if (settings.registered) {
       // Refresh cannot re-create a registration that the user disconnected.
       const saved = await refreshPushDevice(account, token);
-      if (saved.registered && !await optedIn(account)) {
-        await SecureStore.setItemAsync(consentKey(account), env.supabaseUrl);
-      }
-    } else if (await optedIn(account) && active()) {
+      if (!saved.registered || await optedIn(account)) return;
+      await SecureStore.setItemAsync(consentKey(account), env.supabaseUrl);
+    } else {
       // The user may have disconnected while Android retrieved the token.
+      if (!await optedIn(account) || !active()) return;
       const saved = await savePushDevice(account, token);
-      if (saved.registered && active()) {
-        for (const listener of reconnectListeners) listener(account);
-      }
+      if (!saved.registered) return;
+    }
+    // A repaired consent write and a restored registration both clear the retry prompt.
+    if (active()) {
+      for (const listener of reconnectListeners) listener(account);
     }
   });
 }

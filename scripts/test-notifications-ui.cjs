@@ -631,6 +631,66 @@ async function test(label, run) { await run(); ++checks; console.log('PASS ' + l
     });
   }
 
+  for (const logout of [false, true]) {
+    await test('foreground consent repair updates only the active Android account, logout=' + logout, async () => {
+      const settings = { registered: false, push_enabled: true };
+      const repair = deferred();
+      let active = true, writable = false, consent = null, updates = 0;
+      const notifications = {
+        loadPushSettings: async () => ({ ...settings }),
+        savePushDevice: async () => { settings.registered = true; return { ...settings }; },
+        refreshPushDevice: async () => ({ ...settings }),
+      };
+      const api = production('src/lib/androidPush.ts', {
+        'expo-constants': { easConfig: { projectId: 'test' } }, 'react-native': { Platform: { OS: 'android' } },
+        './env': { env: { appEnvironment: 'preview', supabaseUrl: 'https://preview.invalid' } },
+        '@react-native-async-storage/async-storage': markerStorage(),
+        'expo-secure-store': {
+          getItemAsync: async () => consent,
+          setItemAsync: async (_, value) => {
+            if (!writable) throw Error('storage unavailable');
+            await repair.promise;
+            consent = value;
+          },
+        },
+        'expo-notifications': {
+          AndroidImportance: { HIGH: 6 }, setNotificationChannelAsync: async () => {},
+          getPermissionsAsync: async () => ({ granted: true }), getExpoPushTokenAsync: async () => ({ data: 'token' }),
+        },
+        './notifications': notifications,
+      });
+      const screen = mountPreferences(notifications, { connectAndroidPush: api.connectAndroidPush, androidPushToken: api.androidPushToken });
+      const stop = api.onAndroidPushReconnect(A, () => { updates++; screen.reconnect(); });
+      api.onAndroidPushReconnect(B, () => assert.fail('another account was notified'));
+      const refresh = () => api.refreshAndroidPush(A, () => active);
+      await flush();
+      await nodes(screen.render()).find(n => n.props.onPress && textOf(n) === 'Connect this device').props.onPress();
+      await flush();
+      assert.match(textOf(screen.render()), /remember this phone/);
+      screen.foreground(); await flush();
+      await assert.rejects(refresh(), /storage unavailable/);
+      assert.equal(updates, 0);
+      assert.match(textOf(screen.render()), /Retry connection/);
+
+      writable = true;
+      const pending = refresh();
+      await flush();
+      assert.equal(updates, 0);
+      if (logout) active = false;
+      repair.resolve(); await pending; await flush();
+      assert.equal(consent, 'https://preview.invalid');
+      assert.equal(updates, logout ? 0 : 1);
+      if (!logout) {
+        assert.match(textOf(screen.render()), /Connected for push notifications/);
+        assert.doesNotMatch(textOf(screen.render()), /remember this phone|Retry connection/);
+        await refresh();
+        assert.equal(updates, 1, 'intact consent needs no further notification');
+      }
+      stop();
+      screen.unmount();
+    });
+  }
+
   await test('Android reconnects only a previously connected account on this phone and backend', async () => {
     const storage = new Map(), calls = [];
     const settings = { registered: false, push_enabled: true, messages: true };
