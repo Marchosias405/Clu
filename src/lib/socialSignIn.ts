@@ -1,4 +1,4 @@
-import { serverNow, syncServerClock } from './serverClock';
+import { syncServerClock, trustedServerNow } from './serverClock';
 import type { User } from '@supabase/supabase-js';
 import { Linking, Platform } from 'react-native';
 import { credentialStorage, webOperationStorage } from './credentialStorage';
@@ -17,10 +17,10 @@ const lifetime = 15 * 60_000;
 // Include the clock so other tabs can prune attempts without reading the verifier.
 const locatorPattern = /^(?:(server|local):)?(\d{13}):[A-Za-z0-9_-]{43}$/;
 
-async function trustedNow() {
+async function syncInviteClock() {
   try {
     await syncServerClock();
-    return serverNow();
+    return trustedServerNow();
   } catch { return undefined; }
 }
 
@@ -94,7 +94,7 @@ export async function startSocialSignIn(provider: SocialProvider, invite = '') {
   }
   // Only the optional invite needs a deadline. A clock outage must not prevent
   // the PKCE handoff or let a provisional timestamp prune other tabs' verifiers.
-  const now = await trustedNow();
+  const now = await syncInviteClock();
   const expires = Math.floor((now ?? Date.now()) + lifetime);
   const clock = now === undefined ? 'local' : 'server';
   const id = Platform.OS === 'web' ? `${clock}:${expires}:${challenge}` : 'native';
@@ -134,7 +134,7 @@ async function exchangeOnce(code: string) {
     if (draft.provider !== data.user.app_metadata.provider || !invitePattern.test(draft.code)
         || !Number.isFinite(draft.expires)) return;
 
-    const now = await trustedNow();
+    const now = await syncInviteClock();
     const remaining = remainingAttemptTime(draft.clock, draft.expires, now);
     if (remaining !== undefined && remaining <= 0) return;
 
@@ -168,8 +168,10 @@ export async function getSocialInvite(userId: string): Promise<string> {
     // Another tab may have cleared the invite while we waited.
     if (await credentialStorage.getItem(key) !== raw) return '';
   }
-  const now = draft.clock === 'server' ? serverNow() : Date.now();
-  return draft.expires > now && draft.expires <= now + lifetime ? draft.code : '';
+  // The device may have slept during the read. Leave the invite untouched
+  // until a fresh server sample is available if the clocks have drifted.
+  const now = draft.clock === 'server' ? trustedServerNow() : Date.now();
+  return now !== undefined && draft.expires > now && draft.expires <= now + lifetime ? draft.code : '';
 }
 
 export async function attachSocialInvite(invite: string) {

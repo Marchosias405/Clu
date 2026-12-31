@@ -56,7 +56,7 @@ function harness(os = 'web', records = new Map(), tab = new Map(), serverNow = D
   }
   const env = { supabaseUrl: endpoint, supabasePublishableKey: 'public-fixture' };
   const modules = {
-    './serverClock': { forAuthScheduler: raw => raw, serverNow, syncServerClock: async () => {} },
+    './serverClock': { forAuthScheduler: raw => raw, serverNow, trustedServerNow: serverNow, syncServerClock: async () => {} },
     'react-native': { Platform: { OS: os }, Linking: { openURL: url => native.push(url) } },
     './credentialStorage': { credentialStorage: storage, sessionStorageForProject: () => storage,
       webOperationStorage: os === 'web' ? storage : undefined },
@@ -222,6 +222,49 @@ test('a server invite can expire during the final storage read', async () => {
   };
   assert.equal(await app.api.getSocialInvite('alice'), '');
 });
+
+const serverClock = compile('serverClock.ts');
+for (const [os, sleepMs, afterSync] of [
+  ['web', 10_000, invite], ['web', 16 * 60_000, ''],
+  ['android', 10_000, invite], ['android', 16 * 60_000, ''],
+]) {
+  test(os + ' rechecks server time after sleeping ' + sleepMs + ' ms during the final invite read', async () => {
+    const key = 'clu:oauth-invite:' + endpoint + ':alice';
+    const epoch = Date.parse('2026-12-31T20:00:00Z');
+    const raw = JSON.stringify({ code: invite, expires: epoch + 60000, clock: 'server' });
+    const records = new Map([[key, raw]]);
+    const app = harness(os, records);
+    let wall = epoch, tick = 0, samples = 0, reads = 0;
+    // Use the real drift check with independent wall and elapsed clocks.
+    vm.runInNewContext(serverClock, {
+      exports: app.clock, AbortController, setTimeout, clearTimeout,
+      Date: class extends Date { static now() { return wall; } },
+      performance: { now: () => tick }, window: { location: { origin: webOrigin } },
+      require: name => ({
+        './env': { env: { supabaseUrl: endpoint, supabasePublishableKey: 'public-fixture' } },
+        'react-native': { Platform: { OS: os } }, 'base64-js': require('base64-js'),
+      })[name],
+      fetch: async () => {
+        samples++;
+        return new Response(null, { headers: { Date: new Date(wall).toUTCString() } });
+      },
+    });
+    const read = app.storage.getItem;
+    app.storage.getItem = async name => {
+      if (name === key && ++reads === 2) {
+        tick += 1000;
+        wall += sleepMs;
+      }
+      return read(name);
+    };
+    assert.equal(await app.api.getSocialInvite('alice'), '');
+    assert.equal(reads, 2);
+    assert.equal(samples, 1, 'do not start another clock request after the identity check');
+    assert.equal(records.get(key), raw);
+    assert.equal(await app.api.getSocialInvite('alice'), afterSync);
+    assert.equal(samples, 2, 'a later read can use a fresh sample and the original deadline');
+  });
+}
 
 test('clock recovery cannot revive cleared or expired device-time invites', async () => {
   const key = 'clu:oauth-invite:' + endpoint + ':alice';

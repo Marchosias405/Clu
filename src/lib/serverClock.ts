@@ -48,6 +48,12 @@ function trustedTime(tick = performance.now(), wall = Date.now()) {
   sample.drifted = true;
 }
 
+// Deadlines need a fresh drift check after awaiting work such as storage I/O.
+// Unlike serverNow(), this never returns a provisional or drifted estimate.
+export function trustedServerNow() {
+  return trustedTime();
+}
+
 function withinSampleWindow(elapsedMs: number) {
   return elapsedMs >= 0 && elapsedMs <= 5000;
 }
