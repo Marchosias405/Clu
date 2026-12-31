@@ -33,13 +33,18 @@ function offer(userId) {
   };
 }
 
-function harness() {
+function harness(detailProps = {}) {
   const slots = [], effectUpdates = [], effects = new Set();
   const rows = new Map([['helper-a', [offer('helper-a')]], ['helper-b', [offer('helper-b')]]]);
   const calls = [], mutations = [], alerts = [];
   let cursor = 0, dirty = true, focused = true, tree, userId = 'helper-a', readOffline = false;
   let invalidations = 0, changed = 0;
-  const props = { onChanged: async () => { changed += 1; } };
+  const props = { onChanged: async () => { changed += 1; }, ...detailProps };
+  if (props.request) {
+    userId = props.request.ownerId;
+    rows.set(userId, [{ ...offer('helper-a'), request_id: props.requestId, status: 'accepted',
+      request_status: 'accepted', offer_round: props.request.offerRound, request_offer_round: props.request.offerRound }]);
+  }
   const equalDeps = (left, right) => left?.length === right?.length && left.every((value, i) => Object.is(value, right[i]));
   const react = {
     createElement: (type, properties, ...children) => ({ type, props: { ...properties, children } }),
@@ -69,6 +74,11 @@ function harness() {
       if (readOffline) throw Error('Network request failed');
       const items = rows.get(expectedUser).slice(offset, offset + 20).map(row => ({ ...row }));
       return { items, hasMore: items.length === 20, nextOffset: offset + items.length };
+    },
+    changeRequestTeam(expectedUser, request, action) {
+      const pending = deferred();
+      mutations.push({ ...pending, userId: expectedUser, request, action });
+      return pending.promise;
     },
     decideOffer(expectedUser, offerId, action, round, points) {
       const pending = deferred();
@@ -173,6 +183,7 @@ function harness() {
   }
   render();
   return { settle, blur, focus, press, button, confirmWithdrawal, mutations, calls, rows, alerts,
+    panel: () => allNodes(tree).find(node => node.type === 'RequestOfferPanel')?.props,
     content: () => textOf(tree), invalidations: () => invalidations, changed: () => changed,
     setOffline: value => { readOffline = value; },
     switchAccount: value => { userId = value; dirty = true; render(); },
@@ -182,7 +193,8 @@ function harness() {
 let checks = 0;
 function pass(message) { checks++; console.log('PASS ' + message); }
 
-(async () => {
+module.exports = { harness };
+if (require.main === module) (async () => {
   {
     // Exercise the real transport separately from the hook fixtures below.
     const js = compile('src/lib/offers.ts');

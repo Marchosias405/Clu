@@ -65,6 +65,8 @@ export default function RequestOffers({ request, requestId, manualRefresh = 0, r
   useFocusEffect(useCallback(() => {
     active.current = true;
     ++focusEpoch.current;
+    // My offers can stay mounted behind a request while a save finishes.
+    setSavingOperation(mutation.current);
     setOfferDraft('');
     setRenewMessages({}); setNotice(''); setItems([]); setLoadedScope(''); setHasMore(false);
     void fetchPage();
@@ -113,15 +115,20 @@ export default function RequestOffers({ request, requestId, manualRefresh = 0, r
     } catch (failure) {
       if (active.current && currentScope.current === scope && focusEpoch.current === epoch) setError(offerError(failure, action));
     } finally {
-      if (mutation.current === operation) mutation.current = null;
-      // My offers stays mounted behind request details. Finishing while blurred must release its saving state.
-      setSavingOperation(value => value === operation ? null : value);
-      if (active.current && currentScope.current === scope) {
-        // Refocusing during the mutation skips the initial read. Reconcile even if that response failed.
-        if (committed || focusEpoch.current !== epoch) {
+      if (mutation.current === operation) {
+        mutation.current = null;
+        if (active.current) setSavingOperation(null);
+      }
+      if (currentScope.current === scope) {
+        if (committed) {
+          // Switching tabs unmounts Offers but leaves Details focused.
+          // Each refresh checks its own screen before starting a read.
+          await Promise.all([changed.current?.(), fetchPage()]);
+        } else if (active.current && focusEpoch.current !== epoch) {
+          // Refocusing during a failed mutation skipped the initial read.
           const refreshEpoch = focusEpoch.current;
           const refreshed = await fetchPage();
-          if ((committed || refreshed) && active.current && currentScope.current === scope && focusEpoch.current === refreshEpoch) await changed.current?.();
+          if (refreshed && active.current && currentScope.current === scope && focusEpoch.current === refreshEpoch) await changed.current?.();
         }
       }
     }

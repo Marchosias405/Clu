@@ -5,6 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { harness: mountOffers } = require('./test-request-offers-lifecycle.cjs');
 
 const filename = path.resolve(__dirname, '../src/app/requests/[id].tsx');
 const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
@@ -255,6 +256,39 @@ test('active owners start in Offers and return there using either back control',
     assert.equal(app.reads.length, 1, 'switching views should keep the same request');
     app.press('Back');
     assert.deepEqual(app.routes, ['back']);
+  }
+});
+
+test('a delayed completion refreshes Details after Offers unmounts without a poll', async () => {
+  for (const leaveScreen of [false, true]) {
+    const app = screen();
+    const accepted = row({ status: 'accepted', teamRevision: 4, peopleNeeded: 1, selectedHelperCount: 1 });
+    await show(app, accepted);
+    const offers = mountOffers(app.component('RequestOffers').props);
+    await offers.settle();
+    assert.ok(offers.panel().ready);
+    offers.panel().team('complete');
+    assert.equal(offers.mutations[0].action, 'complete');
+    assert.equal(offers.mutations[0].request, accepted);
+
+    app.press('Details');
+    assert.equal(app.component('RequestOffers'), undefined);
+    offers.blur(); // Run RequestOffers focus cleanup on unmount.
+    assert.match(app.text(), /Status1 of 1 selected/);
+    assert.equal(app.reads.length, 1);
+    if (leaveScreen) app.blur();
+    offers.mutations[0].resolve();
+    await app.settle();
+    assert.equal(offers.calls.length, 1, 'the unmounted list must not reload');
+    if (leaveScreen) {
+      assert.equal(app.reads.length, 1, 'an unfocused parent must not reload');
+      continue;
+    }
+    assert.equal(app.reads.length, 2, 'completion must immediately reload the focused request');
+    await show(app, { ...accepted, status: 'completed', teamRevision: 5 });
+    assert.match(app.text(), /StatusCompleted/);
+    assert.ok(app.button('Archive Request'));
+    assert.equal(app.button('Cancel Request'), undefined);
   }
 });
 

@@ -66,15 +66,20 @@ export function saveRequestDraft(key: string, baseline: string, values: RequestF
 
 // Two-step posts send a description only. Earlier upgrades may have added
 // peopleNeeded without migrating these fields. Ignore other categories' stale inputs.
-function restoreTaskDetails(draft: RequestFormValues) {
+function restoreTaskDetails(draft: RequestFormValues, initial: RequestFormValues) {
   const fields = draft.selectedRequestType === 'Event Help' ? ['eventName', 'eventTask'] as const
     : draft.selectedRequestType === 'Study Help' ? ['courseOrSubject', 'studyTopic'] as const : null;
-  if (!fields || !fields.some(field => draft[field].trim())) return false;
+  // Already posted details remain on the request. Only recover unsaved text.
+  const changed = fields?.filter(field => {
+    const value = draft[field].trim();
+    return value && value !== initial[field].trim();
+  });
+  if (!changed?.length) return false;
 
   // Let the student edit an overlong description instead of silently cutting it.
-  draft.description = [...fields.map(field => draft[field]), draft.description]
+  draft.description = [...changed.map(field => draft[field]), draft.description]
     .filter(value => value.trim()).join('\n\n');
-  for (const field of fields) draft[field] = '';
+  for (const field of changed) draft[field] = '';
   return true;
 }
 
@@ -100,7 +105,7 @@ export function readRequestDraft(key: string, baseline: string): Promise<Request
         (key.endsWith(':new') ? v.selectedRequestType !== 'Pickup' : v.selectedRequestType === original?.selectedRequestType) &&
         ['', 'Burnaby', 'Surrey', 'Vancouver'].includes(v.campus) &&
         (!v.deadlineAt || Number.isFinite(Date.parse(v.deadlineAt)))) {
-      const restoredDetails = key.endsWith(':new') && restoreTaskDetails(v);
+      const restoredDetails = restoreTaskDetails(v, original ?? emptyRequestForm);
       if (legacy || restoredDetails) {
         // Persist once in the same queue. A failed rewrite must not hide a readable draft.
         await storage.setItem(key, JSON.stringify({ baseline, values: v })).catch(() => undefined);

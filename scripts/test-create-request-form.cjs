@@ -312,6 +312,45 @@ for (const [type, details, expected] of [
   });
 }
 
+for (const [category, details, field, replacement] of [
+  ['EVENT HELP', { eventName: 'Open house', eventTask: 'Set up chairs' }, 'eventTask', 'Take photos instead'],
+  ['STUDY HELP', { courseOrSubject: 'CMPT 120', studyTopic: 'Recursion' }, 'courseOrSubject', 'CMPT 125'],
+]) {
+  test('Android restores only unsaved ' + category + ' details when editing an existing request', async () => {
+    const storage = memoryStorage();
+    const store = loadDraftStore(storage);
+    const row = {
+      id: 'job', ownerId: 'poster', status: 'open', category, ...details, title: 'Help needed',
+      description: 'Meet at the door', campus: 'Burnaby', roomLocation: 'AQ', points: 10,
+      deadlineAt: relativeDay(3).toISOString(),
+    };
+    const key = store.requestDraftKey('poster', row.id);
+    const initial = store.formFromRequest(row);
+    const legacy = { ...initial };
+    delete legacy.peopleNeeded;
+    await store.saveRequestDraft(key, JSON.stringify(legacy), {
+      ...legacy, [field]: replacement, description: 'Meet in the lobby',
+    });
+    const options = { storage, editId: row.id, loadRequest: async () => row };
+    const form = await openForm(undefined, options);
+    const description = replacement + '\n\nMeet in the lobby';
+    assert.equal(form.field('Description').props.value, description);
+    const migrated = JSON.parse(await storage.getItem(key));
+    assert.equal(migrated.baseline, JSON.stringify(initial));
+    assert.deepEqual(migrated.values, { ...initial, [field]: '', description });
+    form.unmount();
+    const reopened = await openForm(undefined, options);
+    assert.equal(reopened.field('Description').props.value, description);
+    reopened.fill('Description', description + ' at noon');
+    reopened.press('Next');
+    await reopened.submit();
+    const [[request, id]] = reopened.calls;
+    assert.equal(id, row.id);
+    assert.equal(request.description, description + ' at noon');
+    assert.equal(await storage.getItem(key), null);
+  });
+}
+
 test('a previously upgraded draft keeps all text for editing when combined details exceed the limit', async () => {
   const storage = memoryStorage();
   const store = loadDraftStore(storage);
