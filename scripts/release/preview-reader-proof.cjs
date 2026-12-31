@@ -7,15 +7,28 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 const { project, previewCliTarget, badgeFile, noticeFile } = require('./preview.cjs');
 
+function migration(file) {
+  return fs.readFileSync(path.join(__dirname, '../../supabase/migrations', file), 'utf8')
+    .replaceAll('\r\n', '\n');
+}
+
+// Reproduce the exact insertion made by the migration, without executing SQL.
+function withTeamGate(body) {
+  const marker = '  perform safety_private.check_account_access();';
+  const parts = migration('20261231031342_team_deletion_order.sql').split('$guard$');
+  assert.equal(parts.length, 3, 'Expected one team deletion gate');
+  assert.equal(body.split(marker).length, 2, 'Expected one team access check');
+  return body.replace(marker, () => parts[1] + marker);
+}
+
 // Compare the installed bodies, including their guards, against the reviewed
 // checkout. Never accept the original unfiltered readers or the null bridge.
-function bodyDigest(file, name, prefix = '') {
-  const sql = fs.readFileSync(path.join(__dirname, '../../supabase/migrations', file), 'utf8')
-    .replaceAll('\r\n', '\n');
+function bodyDigest(file, name, transform = body => body) {
+  const sql = migration(file);
   const matches = [...sql.matchAll(/^create (?:or replace )?function ([\w.]+)\s*\([^$]+?\bas\s+(\$(?:function)?\$)([\s\S]*?)\2;/gim)]
     .filter(match => match[1] === name);
   assert.equal(matches.length, 1, 'Expected one reviewed definition for ' + name);
-  return createHash('sha256').update(prefix + matches[0][3]).digest('hex');
+  return createHash('sha256').update(transform(matches[0][3])).digest('hex');
 }
 
 function recoveryQuery({ interruptedWeb = false } = {}) {
@@ -27,7 +40,7 @@ function recoveryQuery({ interruptedWeb = false } = {}) {
   )` : '';
   const teams = '20261227021000_request_teams.sql';
   // 20261112043542_moderation_enforcement prepended this to both original RPCs.
-  const guard = 'select safety_private.check_account_access(); ';
+  const guard = body => 'select safety_private.check_account_access(); ' + body;
   const contact = 'p_request_id uuid, p_other_profile_id uuid';
   const offers = 'p_request_id uuid, p_limit integer, p_offset integer';
   const change = 'p_request_id uuid, p_action text, p_expected_round integer, p_expected_points integer, p_expected_revision integer, p_offer_id uuid, p_replace_id uuid';
@@ -42,15 +55,16 @@ function recoveryQuery({ interruptedWeb = false } = {}) {
     ['messaging_private.request_contact', contact, teams],
     ['request_private.offer_page_v4', offers, teams],
     ['public.change_request_team', change, teams],
-    ['request_private.change_team', change, teams],
+    // An interrupted install before v3/v6 also predates the team lock migration.
+    ['request_private.change_team', change, teams, interruptedWeb ? undefined : withTeamGate],
     ['public.get_request_contact_v2', contact, badgeFile],
     ['public.get_request_offer_page_v5', offers, badgeFile],
     ['messaging_private.request_contact_v2', contact, noticeFile],
     ['request_private.offer_page_v5', offers, noticeFile],
     ['public.submit_my_request_offer_with_notice', submit, noticeFile],
     ['request_private.submit_offer_with_notice', submit, noticeFile],
-  ].map(([name, args, file, prefix]) =>
-    `('${name}', '${args}', '${bodyDigest(file, name, prefix)}')`).join(',\n    ');
+  ].map(([name, args, file, transform]) =>
+    `('${name}', '${args}', '${bodyDigest(file, name, transform)}')`).join(',\n    ');
 
   // One catalog snapshot, no RPC execution or student data. LEFT JOIN keeps
   // missing functions visible. IS TRUE rejects missing settings as well.

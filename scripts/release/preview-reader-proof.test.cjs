@@ -17,6 +17,19 @@ test('only reviewed notice bodies qualify, including an installation before v3/v
     const body = parts[1].split('$$')[1];
     return createHash('sha256').update(body).digest('hex');
   }
+  // Require the exact reviewed version for each recovery stage. Neither check
+  // may silently accept the other stage's function or a missing gate.
+  const teams = source('20261227021000_request_teams.sql');
+  const gate = source('20261231031342_team_deletion_order.sql').split('$guard$')[1];
+  assert.match(gate, /retention_write_gate where singleton for share/);
+  assert.match(gate, /lock table public.notifications in row exclusive mode/);
+  const original = digest(teams, 'request_private.change_team');
+  const guarded = digest(teams.replace(/  perform safety_private\.check_account_access\(\);/g,
+    line => gate + line), 'request_private.change_team');
+  const interrupted = recoveryQuery({ interruptedWeb: true });
+  assert.ok(query.includes(guarded) && !query.includes(original));
+  assert.ok(interrupted.includes(original) && !interrupted.includes(guarded));
+
   for (const name of ['messaging_private.request_contact_v2', 'request_private.offer_page_v5']) {
     assert.ok(query.includes(digest(source(noticeFile), name)));
     assert.ok(!query.includes(digest(source(badgeFile), name)));
