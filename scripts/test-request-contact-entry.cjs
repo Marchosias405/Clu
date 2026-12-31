@@ -848,6 +848,31 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     assert.equal(props('RequestOffers').ratingsRevision, revision + 1);
     pass('a lost rating response invalidates the current ' + tab + ' tab without resubmitting');
   }
+  for (const stage of ['confirming', 'saving']) {
+    const form = harness('ratingForm', { props: { historyRevision: 0 } });
+    const page = score => ({ items: [2, 1].map(round => ({
+      offer_round: round, counterparty_id: round === 1 ? B : C, counterparty_display_name: round === 1 ? 'Sam' : 'Kai',
+      outcome: 'cancelled', my_score: round === 1 ? score : null, received_score: null, published: round === 1 && score !== null,
+    })), hasMore: false, nextOffset: 2 });
+    form.reads[0].resolve(page(null)); await form.settle();
+    form.nodes().find(node => node.props.accessibilityLabel === 'Round 2: 5 out of 5 stars').props.onPress();
+    await form.settle();
+    form.press('Submit rating');
+    if (stage === 'saving') form.confirm('Submit rating');
+    // The previous Details form just finished saving round 1.
+    form.updateProps({ historyRevision: 1 }); await form.settle();
+    if (stage === 'confirming') {
+      form.reads[1].resolve(page(5)); await form.settle();
+      form.confirm('Submit rating');
+    }
+    assert.deepEqual(form.writes.map(write => write.args), [[A, REQUEST, 2, 5]]);
+    form.writes[0].reject(new Error('Second rating failed')); await form.settle();
+    form.reads.at(-1).resolve(page(5)); await form.settle();
+    assert.match(form.content(), /Second rating failed/);
+    assert.match(form.content(), /Your rating: 5/);
+    assert.match(form.content(), /Selected: 5/);
+    pass('an old history refresh preserves the current rating while ' + stage);
+  }
   {
     const summary = { profile_id: B, average_score: 4.87, rating_count: 30, rater_count: 24 };
     const full = harness('rating', { props: { profileId: B } });

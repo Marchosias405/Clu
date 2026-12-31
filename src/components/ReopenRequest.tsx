@@ -68,15 +68,18 @@ export default function ReopenRequest({ request, disabled = false, onChanged }: 
     try {
       await reopenRequest(userId, request.id, expectedRound, deadlineIso);
       invalidate();
-      if (current.current.scope === scope) {
-        if (active.current) setNotice('Your request is open for new offers. Helpers can offer again.');
-        await current.current.onChanged();
+      if (active.current && current.current.scope === scope) {
+        setNotice('Your request is open for new offers. Helpers can offer again.');
       }
     } catch (failure) {
       if (active.current && current.current.scope === scope) setError(offerError(failure));
     } finally {
       mutation.current = false;
-      if (active.current && current.current.scope === scope) setSaving(false);
+      if (current.current.scope === scope) {
+        if (active.current) setSaving(false);
+        // The server can reopen the request even when the reply never arrives.
+        await current.current.onChanged();
+      }
     }
   };
 

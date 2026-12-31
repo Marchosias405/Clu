@@ -376,7 +376,7 @@ test('a delayed or lost completion response refreshes only the current Details s
 });
 
 test('legacy completion refreshes the parent after switching to Details, but never a different screen', async () => {
-  for (const changeRequest of [false, true]) {
+  for (const outcome of ['confirmed', 'lost', 'blur', 'other user', 'other request']) {
     const app = screen();
     await show(app, row({ status: 'accepted' }));
     const action = screen({ control: app.component('RequestCompletion') });
@@ -387,44 +387,59 @@ test('legacy completion refreshes the parent after switching to Details, but nev
     app.press('Details');
     assert.equal(app.component('RequestCompletion'), undefined);
     action.blur();
-    if (changeRequest) app.switchTo('owner', 'r2');
-    action.writes[0].resolve();
+    if (outcome === 'blur') app.blur();
+    if (outcome === 'other user') app.switchTo('viewer', 'r1');
+    if (outcome === 'other request') app.switchTo('owner', 'r2');
+    const before = app.reads.length;
+    if (outcome === 'confirmed') action.writes[0].resolve();
+    else action.writes[0].reject(Error('Network request failed'));
     await app.settle();
+    assert.equal(action.writes.length, 1, 'never repeat the transfer');
+    assert.equal(action.invalidations(), outcome === 'confirmed' ? 1 : 0);
     assert.equal(action.reads.length, 1, 'no reservation refresh after unmount');
-    assert.deepEqual(app.reads.map(call => call.args[0]), ['r1', changeRequest ? 'r2' : 'r1']);
-    if (changeRequest) continue;
+    if (outcome !== 'confirmed' && outcome !== 'lost') {
+      assert.equal(app.reads.length, before, 'only the focused parent may refresh');
+      continue;
+    }
+    assert.deepEqual(app.reads.map(call => call.args[0]), ['r1', 'r1']);
+    assert.doesNotMatch(app.text(), /StatusCompleted/);
     await show(app, row({ status: 'completed' }));
     assert.match(app.text(), /StatusCompleted/);
     assert.equal(app.button('Cancel Request'), undefined);
   }
 });
 
-test('legacy reopening refreshes the replacement Offers list even before the new round loads', async () => {
-  const app = screen();
-  await show(app, row({ status: 'accepted' }));
-  app.press('Details');
-  const action = screen({ control: app.component('ReopenRequest') });
-  action.press('Reopen for new offers');
-  action.confirm('Reopen request');
-  assert.deepEqual(action.writes[0].args.slice(0, 3), ['owner', 'r1', 3]);
-  app.press('Offers');
-  assert.equal(app.component('ReopenRequest'), undefined);
-  action.blur();
-  const props = () => app.component('RequestOffers').props;
-  const list = mountOffers(props());
-  await list.settle();
-  assert.equal(list.panel().rows.length, 1);
-  list.rows.set('owner', []);
-  action.writes[0].resolve();
-  await app.settle();
-  assert.equal(app.reads.length, 2);
-  list.updateProps(props());
-  await list.settle();
-  assert.equal(list.panel().rows.length, 0, 'the previous round must not linger after reopening');
-  await show(app, row({ offerRound: 4 }));
-  assert.equal(props().request.offerRound, 4);
-  assert.equal(app.component('RequestCompletion'), undefined);
-});
+for (const outcome of ['confirmed', 'lost']) {
+  test('legacy reopening refreshes the replacement Offers list after a ' + outcome + ' response', async () => {
+    const app = screen();
+    await show(app, row({ status: 'accepted' }));
+    app.press('Details');
+    const action = screen({ control: app.component('ReopenRequest') });
+    action.press('Reopen for new offers');
+    action.confirm('Reopen request');
+    assert.deepEqual(action.writes[0].args.slice(0, 3), ['owner', 'r1', 3]);
+    app.press('Offers');
+    assert.equal(app.component('ReopenRequest'), undefined);
+    action.blur();
+    const props = () => app.component('RequestOffers').props;
+    const list = mountOffers(props());
+    await list.settle();
+    assert.equal(list.panel().rows.length, 1);
+    list.rows.set('owner', []);
+    if (outcome === 'confirmed') action.writes[0].resolve();
+    else action.writes[0].reject(Error('Network request failed'));
+    await app.settle();
+    assert.equal(action.writes.length, 1, 'never repeat the reopen');
+    assert.equal(action.invalidations(), outcome === 'confirmed' ? 1 : 0);
+    assert.equal(app.reads.length, 2);
+    list.updateProps(props());
+    await list.settle();
+    assert.equal(list.panel().rows.length, 0, 'the previous round must not linger after reopening');
+    await show(app, row({ offerRound: 4 }));
+    assert.equal(props().request.offerRound, 4);
+    assert.equal(app.component('RequestCompletion'), undefined);
+  });
+}
 
 test('returning to Offers before a decline commits reloads the replacement list', async () => {
   const app = screen();

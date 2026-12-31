@@ -21,7 +21,7 @@ export default function RequestRating({ requestId, requestRevision = '', history
   const { user } = useAuth();
   const userId = user?.id;
   const scope = `${userId}:${requestId}`;
-  const loadScope = `${scope}:${requestRevision}:${historyRevision}`;
+  const loadScope = `${scope}:${requestRevision}`;
   const [history, setHistory] = useState<RatingHistory | null>(null);
   const [selections, setSelections] = useState<Scoped<Record<number, number>> | null>(null);
   const [failure, setFailure] = useState<Scoped<string> | null>(null);
@@ -78,6 +78,17 @@ export default function RequestRating({ requestId, requestRevision = '', history
     void refresh();
     return () => { active.current = false; ++focusEpoch.current; ++generation.current; busy.current = null; };
   }, [refresh]));
+
+  // A previous tab's save retires stale reads without cancelling this
+  // form's confirmation or save. An in-flight save refreshes on settlement.
+  const lastHistoryRevision = useRef(historyRevision);
+  useFocusEffect(useCallback(() => {
+    if (lastHistoryRevision.current === historyRevision) return;
+    lastHistoryRevision.current = historyRevision;
+    if (mutation.current?.scope === scope) return;
+    busy.current = null;
+    void refresh();
+  }, [historyRevision, refresh, scope]));
 
   const visible = history?.scope === scope ? history : null;
   const error = failure?.scope === scope ? failure.value : '';

@@ -75,9 +75,9 @@ export default function RequestCompletion({ request, disabled = false, onChanged
       mutation.current = false;
       if (current.current.scope === scope) {
         if (active.current) setSaving(false);
-        // A switch to Details can unmount this tab while the write commits.
-        // The reservation and the parent request each guard their own focus.
-        if (committed || (active.current && focusEpoch.current !== epoch)) {
+        // Leaving Offers changes the focus epoch. Even a lost response can
+        // follow a transfer, so let each reader recheck its own focus.
+        if (committed || focusEpoch.current !== epoch) {
           await Promise.all([refresh(), current.current.onChanged()]);
         }
       }

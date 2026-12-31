@@ -14,9 +14,26 @@ const attemptPrefix = 'clu:oauth-attempt:' + env.supabaseUrl + ':';
 const challengePattern = /^[A-Za-z0-9_-]{43}$/;
 const lifetime = 15 * 60_000;
 
-// Older untagged attempts used the device clock. Keep the clock in the
-// locator so other tabs can clean up without reading the encrypted record.
+// Include the clock so other tabs can prune attempts without reading the verifier.
 const locatorPattern = /^(?:(server|local):)?(\d{13}):[A-Za-z0-9_-]{43}$/;
+
+async function trustedNow() {
+  try {
+    await syncServerClock();
+    return serverNow();
+  } catch { return undefined; }
+}
+
+function remainingAttemptTime(clock: string | undefined, expires: number, now: number | undefined) {
+  if (clock === 'server') return now === undefined ? undefined : expires - now;
+  const local = Date.now();
+  // Legacy deadlines use device time. Preview v49 also wrote untagged server
+  // times. Only recognize that case when the two 15-minute windows are disjoint.
+  if (!clock && now !== undefined && Math.abs(local - now) > lifetime && expires > now && expires <= now + lifetime) {
+    return expires - now;
+  }
+  return expires - local;
+}
 
 // Only the opaque locator goes in sessionStorage. It follows this tab through
 // the redirect, even on a reload. The verifier and invite stay encrypted in
@@ -27,15 +44,15 @@ function currentAttemptKey() {
   return id && locatorPattern.test(id) ? attemptPrefix + id : null;
 }
 
-async function pruneAbandonedAttempts() {
+async function pruneAbandonedAttempts(now: number) {
   if (!webOperationStorage) return;
   for (const key of await webOperationStorage.getAllKeys()) {
     if (!key.startsWith(attemptPrefix)) continue;
     const match = locatorPattern.exec(key.slice(attemptPrefix.length));
     if (!match) continue;
     const [, clock, expires] = match;
-    const now = clock === 'server' ? serverNow() : Date.now();
-    if (Number(expires) <= now) await webOperationStorage.removeItem(key);
+    const remaining = remainingAttemptTime(clock, Number(expires), now);
+    if (remaining !== undefined && remaining <= 0) await webOperationStorage.removeItem(key);
   }
 }
 
@@ -77,16 +94,16 @@ export async function startSocialSignIn(provider: SocialProvider, invite = '') {
   }
   // Only the optional invite needs a deadline. A clock outage must not prevent
   // the PKCE handoff or let a provisional timestamp prune other tabs' verifiers.
-  const synced = await syncServerClock().then(() => true, () => false);
-  const expires = Math.floor((synced ? serverNow() : Date.now()) + lifetime);
-  const clock = synced ? 'server' : 'local';
+  const now = await trustedNow();
+  const expires = Math.floor((now ?? Date.now()) + lifetime);
+  const clock = now === undefined ? 'local' : 'server';
   const id = Platform.OS === 'web' ? `${clock}:${expires}:${challenge}` : 'native';
   const attempt = JSON.stringify({ code, provider, expires, clock, verifier: verifier.value });
   await credentialStorage.setItem(attemptPrefix + id, attempt);
   try {
     if (Platform.OS === 'web') {
       window.sessionStorage.setItem(attemptPrefix, id);
-      if (synced) await pruneAbandonedAttempts().catch(() => {});
+      if (now !== undefined) await pruneAbandonedAttempts(now).catch(() => {});
       window.location.assign(data.url);
     } else await Linking.openURL(data.url);
   } catch {
@@ -114,16 +131,20 @@ async function exchangeOnce(code: string) {
     if (!key || !raw || !draft) return;
     await credentialStorage.compareExchange(key, raw, null);
     if (Platform.OS === 'web' && currentAttemptKey() === key) window.sessionStorage.removeItem(attemptPrefix);
-    await syncServerClock();
-    const now = serverNow();
-    // Translate the remaining lifetime once. Never give a returning invite
-    // another full 15 minutes just because server time became available.
-    const remaining = draft.expires - (draft.clock === 'server' ? now : Date.now());
-    if (remaining > 0 && draft.provider === data.user.app_metadata.provider && invitePattern.test(draft.code)) {
-      const expires = now + Math.min(remaining, lifetime);
-      const restored = JSON.stringify({ code: draft.code, expires, clock: 'server' });
-      await credentialStorage.setItem(draftKey + ':' + data.user.id, restored);
-    }
+    if (draft.provider !== data.user.app_metadata.provider || !invitePattern.test(draft.code)
+        || !Number.isFinite(draft.expires)) return;
+
+    const now = await trustedNow();
+    const remaining = remainingAttemptTime(draft.clock, draft.expires, now);
+    if (remaining !== undefined && remaining <= 0) return;
+
+    // An outage must not drop an invite or restart its lifetime. Retain only
+    // the code and its original deadline until trusted time is available.
+    const expires = now !== undefined && remaining !== undefined
+      ? now + Math.min(remaining, lifetime) : draft.expires;
+    const clock = now !== undefined || draft.clock === 'server' ? 'server' : 'local';
+    const restored = JSON.stringify({ code: draft.code, expires, clock });
+    await credentialStorage.setItem(draftKey + ':' + data.user.id, restored);
   } catch { /* The student can enter the invite during onboarding. */ }
 }
 
@@ -135,11 +156,18 @@ export function finishSocialSignIn(code: string) {
 
 export async function getSocialInvite(userId: string): Promise<string> {
   await exchange?.done.catch(() => {});
-  const raw = await credentialStorage.getItem(draftKey + ':' + userId);
+  const key = draftKey + ':' + userId;
+  const raw = await credentialStorage.getItem(key);
   if (!raw) return '';
   const draft = JSON.parse(raw);
-  const now = draft.clock === 'server' ? serverNow() : Date.now();
-  return draft.expires > now && invitePattern.test(draft.code) ? draft.code : '';
+  if (!invitePattern.test(draft.code) || !Number.isFinite(draft.expires)) return '';
+  // A stored invite has no live OAuth exchange to establish its age. Preserve
+  // device time for untagged records and require trusted time for server ones.
+  const now = draft.clock === 'server' ? await trustedNow() : Date.now();
+  if (now === undefined || draft.expires <= now || draft.expires > now + lifetime) return '';
+  // Another tab may have cleared the invite while we waited.
+  if (draft.clock === 'server' && await credentialStorage.getItem(key) !== raw) return '';
+  return draft.code;
 }
 
 export async function attachSocialInvite(invite: string) {

@@ -140,6 +140,35 @@ for (const os of ['web', 'android']) {
     assert.equal(records.has(key), false);
   });
 
+  for (const clock of ['local', 'server']) {
+    test(os + ' keeps the original ' + clock + ' invite deadline through a callback clock outage', async () => {
+      const records = new Map(), tab = new Map();
+      const key = 'clu:oauth-invite:' + endpoint + ':alice';
+      const offline = async () => { throw Error('No time sample'); };
+      let now = Date.now() - 7200000;
+      const start = harness(os, records, tab, () => now);
+      if (clock === 'local') start.clock.syncServerClock = offline;
+      await start.api.startSocialSignIn('google', invite);
+      const attempt = [...records.keys()].find(name => name.startsWith('clu:oauth-attempt:'));
+      const { expires } = JSON.parse(records.get(attempt));
+      const callback = harness(os, records, tab, () => now);
+      callback.clock.syncServerClock = offline;
+      callback.expectExchange('offline', (os === 'web' ? start.browser : start.native)[0], 'alice');
+      await callback.api.finishSocialSignIn('offline');
+      assert.equal(records.has(attempt), false);
+      assert.equal(tab.size, 0);
+      assert.deepEqual(JSON.parse(records.get(key)), { code: invite, clock, expires });
+      assert.equal(await callback.api.getSocialInvite('alice'), clock === 'local' ? invite : '');
+      assert.equal(await callback.api.getSocialInvite('bob'), '');
+      const restored = harness(os, records, tab, () => now);
+      assert.equal(await restored.api.getSocialInvite('alice'), invite);
+      if (clock === 'server') {
+        now = expires;
+        assert.equal(await restored.api.getSocialInvite('alice'), '');
+      }
+    });
+  }
+
   test(os + ' keeps a slow-clock attempt when server time recovers in another tab or on return', async () => {
     const records = new Map(), tab = new Map();
     const trusted = () => Date.now() + 7200000;
@@ -164,6 +193,35 @@ for (const os of ['web', 'android']) {
     assert.deepEqual([...start.browser, ...start.native], []);
   });
 }
+
+test('cold onboarding waits for trusted time without losing or extending the saved invite', async () => {
+  const key = 'clu:oauth-invite:' + endpoint + ':alice';
+  const expires = Date.now() + 7200000;
+  const raw = JSON.stringify({ code: invite, expires, clock: 'server' });
+  const records = new Map([[key, raw]]);
+  let trusted = Date.now();
+  const app = harness('web', records, new Map(), () => trusted);
+  app.clock.syncServerClock = async () => { throw Error('No time sample'); };
+  assert.equal(await app.api.getSocialInvite('alice'), '');
+  assert.equal(records.get(key), raw);
+  app.clock.syncServerClock = async () => { trusted = expires + 60000; };
+  assert.equal(await app.api.getSocialInvite('alice'), '');
+});
+
+test('clock recovery cannot revive cleared or expired device-time invites', async () => {
+  const key = 'clu:oauth-invite:' + endpoint + ':alice';
+  const now = Date.now() - 7200000;
+  const app = harness('web', new Map(), new Map(), () => now);
+  const expires = now + 60000;
+  await app.storage.setItem(key, JSON.stringify({ code: invite, expires, clock: 'server' }));
+  app.clock.syncServerClock = async () => app.api.clearSocialInvite('alice');
+  assert.equal(await app.api.getSocialInvite('alice'), '');
+  app.clock.syncServerClock = async () => {};
+  for (const clock of ['local', undefined]) {
+    await app.storage.setItem(key, JSON.stringify({ code: invite, expires, clock }));
+    assert.equal(await app.api.getSocialInvite('alice'), '');
+  }
+});
 
 test('a repeated callback exchanges once and restores an invite only for its account', async () => {
   const { api, exchanges, claims } = harness();
@@ -217,27 +275,30 @@ test('two tabs completing Google sign-in after reload keep their own verifiers a
   assert.equal([...records.keys()].some(key => key.startsWith('clu:oauth-attempt:')), false);
 });
 
-test('a legacy web handoff keeps only its remaining device lifetime after clock sync', async () => {
-  const records = new Map(), tab = new Map();
-  const prefix = 'clu:oauth-attempt:' + endpoint + ':';
-  const start = harness('web', records, tab);
-  await start.api.startSocialSignIn('google', invite);
-  const current = prefix + tab.get(prefix);
-  const { code, provider, verifier } = JSON.parse(records.get(current));
-  records.delete(current);
-  const expires = Date.now() + 60000;
-  const locator = expires + ':' + new URL(start.browser[0]).searchParams.get('code_challenge');
-  tab.set(prefix, locator);
-  records.set(prefix + locator, JSON.stringify({ code, provider, expires, verifier }));
-  let now = Date.now() + 7200000;
-  const callback = harness('web', records, tab, () => now);
-  await harness('web', records, new Map(), () => now).api.startSocialSignIn('google');
-  callback.expectExchange('legacy', start.browser[0], 'alice');
-  await callback.api.finishSocialSignIn('legacy');
-  assert.equal(await callback.api.getSocialInvite('alice'), invite);
-  now += 60000;
-  assert.equal(await callback.api.getSocialInvite('alice'), '');
-});
+for (const source of ['legacy device', 'v49 server']) {
+  test('an untagged ' + source + ' deadline survives a web upgrade without restarting', async () => {
+    const records = new Map(), tab = new Map();
+    const prefix = 'clu:oauth-attempt:' + endpoint + ':';
+    const start = harness('web', records, tab);
+    await start.api.startSocialSignIn('google', invite);
+    const current = prefix + tab.get(prefix);
+    const { code, provider, verifier } = JSON.parse(records.get(current));
+    records.delete(current);
+    const local = Date.now();
+    let now = local + (source === 'legacy device' ? 7200000 : -7200000);
+    const expires = (source === 'legacy device' ? local : now) + 60000;
+    const locator = expires + ':' + new URL(start.browser[0]).searchParams.get('code_challenge');
+    tab.set(prefix, locator);
+    records.set(prefix + locator, JSON.stringify({ code, provider, expires, verifier }));
+    const callback = harness('web', records, tab, () => now);
+    await harness('web', records, new Map(), () => now).api.startSocialSignIn('google');
+    callback.expectExchange('legacy', start.browser[0], 'alice');
+    await callback.api.finishSocialSignIn('legacy');
+    assert.equal(await callback.api.getSocialInvite('alice'), invite);
+    now += 60000;
+    assert.equal(await callback.api.getSocialInvite('alice'), '');
+  });
+}
 
 test('a second Google start after the first exchange cannot replace the first invite', async () => {
   const records = new Map();
