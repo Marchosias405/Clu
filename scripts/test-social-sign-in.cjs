@@ -82,7 +82,7 @@ function harness(os = 'web', records = new Map(), tab = new Map(), serverNow = D
       return { ok: true, json: () => settings };
     },
   });
-  return { api: exports, browser, native, exchanges, claims, auth, settings, expectExchange };
+  return { api: exports, browser, native, exchanges, claims, auth, settings, expectExchange, clock: modules['./serverClock'], storage };
 }
 
 test('buttons follow this backend’s enabled providers and registration settings', async () => {
@@ -112,6 +112,40 @@ for (const [os, expectedCallback] of [
     assert.equal(url.searchParams.get('code_challenge_method'), 's256');
     assert.match(url.searchParams.get('code_challenge'), /^[A-Za-z0-9_-]{43}$/);
     assert.equal(os === 'web' ? native.length : browser.length, 0);
+  });
+}
+
+for (const os of ['web', 'android']) {
+  test(os + ' can start OAuth through a clock timeout and restore the verifier after reload', async () => {
+    const records = new Map(), tab = new Map();
+    const otherTab = 'clu:oauth-attempt:' + endpoint + ':' + (Date.now() + 60000) + ':' + 'y'.repeat(43);
+    if (os === 'web') records.set(otherTab, 'other tab verifier');
+    const start = harness(os, records, tab, () => Date.now() + 7200000);
+    start.clock.syncServerClock = async () => { throw Error('Clock request timed out'); };
+    const before = Date.now();
+    await start.api.startSocialSignIn('google', invite);
+    const [target] = os === 'web' ? start.browser : start.native;
+    const prefix = 'clu:oauth-attempt:' + endpoint + ':';
+    const key = prefix + (os === 'web' ? tab.get(prefix) : 'native');
+    const { expires } = JSON.parse(records.get(key));
+    assert.ok(expires >= before + 900000 && expires <= Date.now() + 900000);
+    if (os === 'web') assert.equal(records.get(otherTab), 'other tab verifier');
+    let trusted = Date.now() - 7200000;
+    const callback = harness(os, records, tab, () => trusted);
+    callback.expectExchange('timeout', target, 'alice');
+    await callback.api.finishSocialSignIn('timeout');
+    assert.equal(await callback.api.getSocialInvite('alice'), invite);
+    trusted += 15 * 60000;
+    assert.equal(await callback.api.getSocialInvite('alice'), '', 'a fast device cannot extend invite retention');
+    assert.equal(records.has(key), false);
+  });
+
+  test(os + ' still requires verifier storage when server time is unavailable', async () => {
+    const start = harness(os);
+    start.clock.syncServerClock = async () => { throw Error('Clock request timed out'); };
+    start.storage.setItem = async () => { throw Error('Cannot persist verifier'); };
+    await assert.rejects(start.api.startSocialSignIn('discord'), /Cannot persist verifier/);
+    assert.deepEqual([...start.browser, ...start.native], []);
   });
 }
 

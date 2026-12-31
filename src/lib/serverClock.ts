@@ -95,7 +95,6 @@ async function calibrate() {
   if (web && await readTime(true, 2500)) return;
   if (await readTime(false, web ? 2500 : 5000)) return;
   retryAfter = performance.now() + 30_000;
-  if (!sample) throw new Error('Could not check server time. Check your connection and retry.');
 }
 
 // The isolated sample campus uses only elapsed local time until app reload.
@@ -104,13 +103,15 @@ export function startSampleClock() { sampleOnly = true; }
 
 export async function syncServerClock() {
   if (sampleOnly) return;
-  if (sample) {
-    const tick = performance.now();
-    if (tick < retryAfter) return;
-    if (trustedTime(tick) !== undefined && tick - sample.tick < 15 * 60_000) return;
+  const tick = performance.now();
+  if (sample && trustedTime(tick) !== undefined && tick - sample.tick < 15 * 60_000) return;
+  if (!sample || tick >= retryAfter) {
+    pending ??= calibrate().finally(() => { pending = undefined; });
+    await pending;
   }
-  pending ??= calibrate().finally(() => { pending = undefined; });
-  await pending;
+  // A retained estimate can still render the UI, but it cannot start a new
+  // verification window after clock drift, including during the retry delay.
+  if (trustedTime() === undefined) throw new Error('Could not check server time. Check your connection and retry.');
 }
 
 // Supabase compares expires_at with Date.now() on every storage read. Present

@@ -272,7 +272,7 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
                     <Text style={styles.backButtonText}>{resetOpen ? 'Hide deadline options' : 'Reset offers and deadline'}</Text>
                   </Pressable>}
                 {legacy && (request.status === 'accepted' || resetOpen) &&
-                  <ReopenRequest key={revision} request={request} disabled={disabled} onChanged={refresh} />}
+                  <ReopenRequest key={revision} request={request} disabled={disabled} onChanged={() => refresh(true)} />}
                 <Pressable accessibilityRole="button" style={styles.reportButton} disabled={disabled} onPress={handleCancel}>
                   <Text style={styles.backButtonText}>{ownerAction === 'cancel' ? 'Cancelling…' : 'Cancel Request'}</Text>
                 </Pressable>

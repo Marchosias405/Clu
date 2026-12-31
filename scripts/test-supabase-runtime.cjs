@@ -371,6 +371,7 @@ async function syntheticSignIn(client) {
       './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
       'base64-js': require('base64-js'), 'react-native': { Platform: { OS: 'android' } },
     }, {
+      Date: class extends Date { static now() { return epoch + tick; } },
       performance: { now: () => tick }, AbortController, setTimeout, clearTimeout,
       fetch: async () => {
         requests++;
@@ -423,6 +424,9 @@ async function syntheticSignIn(client) {
     // The monotonic timer paused for two hours. Turning the wall clock back
     // during retry must not revive either the token or the invalid sample.
     for (wall of [epoch + 7200000, epoch - 86400000, epoch]) {
+      await assert.rejects(clock.syncServerClock(), /check server time/,
+        'a drifted sample cannot establish a deadline after failure or during backoff');
+      assert.equal(clock.serverNow(), epoch, 'the existing estimate stays available for display');
       const view = JSON.parse(await clock.forAuthScheduler(raw));
       assert.ok(view.expires_at && view.expires_at * 1000 < wall, 'Auth must refresh on the next read');
       assert.deepEqual({ ...view, expires_at: stored.expires_at }, stored);

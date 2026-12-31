@@ -14,7 +14,7 @@ const CHAT = 'e0000000-0000-4000-8000-000000000005';
 const SAM_OFFER = 'f0000000-0000-4000-8000-000000000006';
 const KAI_OFFER = 'f0000000-0000-4000-8000-000000000007';
 const files = { details: 'src/app/requests/[id].tsx', contact: 'src/components/RequestContact.tsx', offers: 'src/components/RequestOffers.tsx', rating: 'src/components/RatingSummary.tsx',
-  panel: 'src/components/RequestOfferPanel.tsx', requests: 'src/lib/requests.ts',
+  ratingForm: 'src/components/RequestRating.tsx', panel: 'src/components/RequestOfferPanel.tsx', requests: 'src/lib/requests.ts',
   report: 'src/app/safety/report.tsx', profile: 'src/app/messages/profile/[id].tsx', ui: 'src/lib/groupMessagingUi.ts' };
 const compiled = Object.fromEntries(Object.entries(files).map(([kind, file]) => [kind, ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true },
@@ -141,7 +141,12 @@ function harness(kind = 'contact', options = {}) {
     './SfuVerificationBadge': { SfuVerificationBadge: 'SfuVerificationBadge' },
     './RatingSummary': { default: 'RatingSummary', __esModule: true },
     '@/components/LoadingState': { LoadingSkeleton: 'LoadingSkeleton', LoadingNotice: 'LoadingNotice' },
-    '../lib/ratings': { loadProfileRatingSummary: (...args) => pending(reads, args) },
+    '../lib/ratings': {
+      loadProfileRatingSummary: (...args) => pending(reads, args),
+      loadRequestRatingPage: (...args) => pending(reads, args),
+      submitRequestRating: (...args) => pending(writes, args),
+      ratingError: error => error.message,
+    },
   };
   if (kind === 'details') {
     for (const name of ['ScreenHeader', 'RequestOffers', 'ReopenRequest', 'RequestCompletion', 'RequestRating', 'RequestConversation', 'RequestMascot', 'RequestLandscape']) {
@@ -186,7 +191,7 @@ function harness(kind = 'contact', options = {}) {
     let iterations = 0;
     while (dirty) {
       assert.ok(++iterations < 100, 'Render should settle'); dirty = false;
-      if (kind === 'offers' || kind === 'rating') { cursor = 0; tree = exports.default(props); }
+      if (kind === 'offers' || kind === 'rating' || kind === 'ratingForm') { cursor = 0; tree = exports.default(props); }
       else {
         const outer = exports.default(props);
         if (!outer) { reset(); currentKey = undefined; tree = null; continue; }
@@ -220,7 +225,7 @@ function harness(kind = 'contact', options = {}) {
   }
   render();
   return { settle, press, button, choose, confirm, prompts, writes, blur, focus, appState, reads, opens, navigation,
-    content: () => textOf(tree), nodes: () => nodes(tree),
+    content: () => textOf(tree), nodes: () => nodes(tree), unmount: reset,
     switchAccount: id => { userId = id; dirty = true; render(); },
     updateProps: value => { Object.assign(props, value); dirty = true; render(); },
   };
@@ -782,6 +787,28 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     tap(); app.opens[1].resolve(CHAT); await app.settle();
     assert.equal(navigations, 1); assert.equal(app.navigation[0].params.id, CHAT);
     pass(variant + ' chat action authorizes on tap only and rejects stale results');
+  }
+  for (const result of ['unmounted', 'reconciled', 'failed', 'account', 'request']) {
+    let revision = 0;
+    const app = harness('ratingForm', { props: { onChanged: async () => { revision++; } } });
+    const page = score => ({ items: [{ offer_round: 1, counterparty_id: B, counterparty_display_name: 'Sam Lee',
+      outcome: 'completed', my_score: score, received_score: 4, published: score !== null }], hasMore: false, nextOffset: 1 });
+    app.reads[0].resolve(page(null)); await app.settle();
+    app.nodes().find(node => node.props.accessibilityLabel === 'Round 1: 5 out of 5 stars').props.onPress();
+    await app.settle();
+    app.press('Submit rating'); app.confirm('Submit rating');
+    assert.deepEqual(app.writes.map(write => write.args), [[A, REQUEST, 1, 5]]);
+    if (result === 'account') app.switchAccount(C);
+    if (result === 'request') app.updateProps({ requestId: 'other-request' });
+    if (result === 'unmounted') app.unmount();
+    if (result === 'reconciled' || result === 'failed') {
+      app.writes[0].reject(new Error('lost response')); await app.settle();
+      app.reads[1].resolve(page(result === 'reconciled' ? 5 : null));
+    } else app.writes[0].resolve();
+    await app.settle();
+    assert.equal(revision, result === 'unmounted' || result === 'reconciled' ? 1 : 0);
+    if (result === 'unmounted') assert.equal(app.reads.length, 1, 'no history reload on the old tab');
+    pass('a rating updates the Offers revision only for a confirmed save in the same scope: ' + result);
   }
   {
     const summary = { profile_id: B, average_score: 4.87, rating_count: 30, rater_count: 24 };

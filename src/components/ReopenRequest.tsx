@@ -45,6 +45,7 @@ export default function ReopenRequest({ request, disabled = false, onChanged }: 
 
   useFocusEffect(useCallback(() => {
     active.current = true;
+    setSaving(mutation.current);
     return () => { active.current = false; };
   }, []));
 
@@ -67,8 +68,8 @@ export default function ReopenRequest({ request, disabled = false, onChanged }: 
     try {
       await reopenRequest(userId, request.id, expectedRound, deadlineIso);
       invalidate();
-      if (active.current && current.current.scope === scope) {
-        setNotice('Your request is open for new offers. Helpers can offer again.');
+      if (current.current.scope === scope) {
+        if (active.current) setNotice('Your request is open for new offers. Helpers can offer again.');
         await current.current.onChanged();
       }
     } catch (failure) {

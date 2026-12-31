@@ -8,11 +8,14 @@ const ts = require('typescript');
 const { openForm } = require('./test-create-request-form.cjs');
 const { harness: mountOffers } = require('./test-request-offers-lifecycle.cjs');
 
-const filename = path.resolve(__dirname, '../src/app/requests/[id].tsx');
-const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-  fileName: filename,
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
-}).outputText;
+function compile(file) {
+  const fileName = path.resolve(__dirname, '../src', file);
+  return ts.transpileModule(fs.readFileSync(fileName, 'utf8'), {
+    fileName,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+  }).outputText;
+}
+const code = compile('app/requests/[id].tsx');
 
 function row(overrides = {}) {
   return { id: 'r1', ownerId: 'owner', status: 'open', category: 'DELIVERY', offerRound: 3,
@@ -34,7 +37,7 @@ function textOf(node) {
   return typeof node === 'object' ? textOf(node.props.children) : String(node);
 }
 
-function screen({ userId = 'owner', requestId = 'r1' } = {}) {
+function screen({ userId = 'owner', requestId = 'r1', control } = {}) {
   const reads = [], writes = [], alerts = [], routes = [];
   const timers = new Set(), backHandlers = new Set();
   const router = { canGoBack: () => true, back: () => routes.push('back'), push: route => routes.push(route) };
@@ -106,8 +109,23 @@ function screen({ userId = 'owner', requestId = 'r1' } = {}) {
   for (const name of ['ScreenHeader', 'RequestOffers', 'ReopenRequest', 'RequestCompletion', 'RequestRating', 'RequestConversation', 'RequestMascot', 'RequestLandscape']) {
     modules['../../components/' + name] = name;
   }
+  if (control) {
+    const calendar = {};
+    vm.runInNewContext(compile('lib/campusTime.ts'), { exports: calendar });
+    modules['../lib/campusTime'] = calendar;
+    modules['../lib/serverClock'] = modules['../../lib/serverClock'];
+    modules['../context/AuthContext'] = modules['../../context/AuthContext'];
+    modules['../context/RequestsContext'] = modules['../../context/RequestsContext'];
+    modules['@react-native-community/datetimepicker'] = 'DateTimePicker';
+    modules['../lib/offers'] = { reopenRequest: (...args) => pending(writes, 'reopen', args) };
+    modules['../lib/points'] = {
+      loadRequestReservation: (...args) => pending(reads, 'reservation', args),
+      completeRequest: (...args) => pending(writes, 'complete', args),
+    };
+  }
   const exports = {};
-  vm.runInNewContext(code, { exports, require(name) { assert.ok(name in modules, 'Unexpected import ' + name); return modules[name]; },
+  const source = control ? compile('components/' + control.type + '.tsx') : code;
+  vm.runInNewContext(source, { exports, require(name) { assert.ok(name in modules, 'Unexpected import ' + name); return modules[name]; },
     setInterval: callback => { timers.add(callback); return callback; }, clearInterval: callback => timers.delete(callback) });
 
   function render() {
@@ -116,7 +134,7 @@ function screen({ userId = 'owner', requestId = 'r1' } = {}) {
       assert.ok(++count < 50, 'Render loop should settle');
       dirty = false;
       cursor = 0;
-      tree = exports.default();
+      tree = exports.default(control?.props);
       if (typeof tree.type === 'function') {
         if (tree.props.key !== innerKey) {
           for (const slot of slots) slot.cleanup?.();
@@ -348,6 +366,57 @@ test('a delayed completion refreshes Details after Offers unmounts without a pol
     assert.ok(app.button('Archive Request'));
     assert.equal(app.button('Cancel Request'), undefined);
   }
+});
+
+test('legacy completion refreshes the parent after switching to Details, but never a different screen', async () => {
+  for (const changeRequest of [false, true]) {
+    const app = screen();
+    await show(app, row({ status: 'accepted' }));
+    const action = screen({ control: app.component('RequestCompletion') });
+    await show(action, { status: 'reserved', amount: 20, helper_id: 'helper' });
+    action.press('Confirm completion');
+    action.confirm('Confirm and transfer');
+    assert.deepEqual(action.writes[0].args, ['owner', 'r1', 3]);
+    app.press('Details');
+    assert.equal(app.component('RequestCompletion'), undefined);
+    action.blur();
+    if (changeRequest) app.switchTo('owner', 'r2');
+    action.writes[0].resolve();
+    await app.settle();
+    assert.equal(action.reads.length, 1, 'no reservation refresh after unmount');
+    assert.deepEqual(app.reads.map(call => call.args[0]), ['r1', changeRequest ? 'r2' : 'r1']);
+    if (changeRequest) continue;
+    await show(app, row({ status: 'completed' }));
+    assert.match(app.text(), /StatusCompleted/);
+    assert.equal(app.button('Cancel Request'), undefined);
+  }
+});
+
+test('legacy reopening refreshes the replacement Offers list even before the new round loads', async () => {
+  const app = screen();
+  await show(app, row({ status: 'accepted' }));
+  app.press('Details');
+  const action = screen({ control: app.component('ReopenRequest') });
+  action.press('Reopen for new offers');
+  action.confirm('Reopen request');
+  assert.deepEqual(action.writes[0].args.slice(0, 3), ['owner', 'r1', 3]);
+  app.press('Offers');
+  assert.equal(app.component('ReopenRequest'), undefined);
+  action.blur();
+  const props = () => app.component('RequestOffers').props;
+  const list = mountOffers(props());
+  await list.settle();
+  assert.equal(list.panel().rows.length, 1);
+  list.rows.set('owner', []);
+  action.writes[0].resolve();
+  await app.settle();
+  assert.equal(app.reads.length, 2);
+  list.updateProps(props());
+  await list.settle();
+  assert.equal(list.panel().rows.length, 0, 'the previous round must not linger after reopening');
+  await show(app, row({ offerRound: 4 }));
+  assert.equal(props().request.offerRound, 4);
+  assert.equal(app.component('RequestCompletion'), undefined);
 });
 
 test('returning to Offers before a decline commits reloads the replacement list', async () => {

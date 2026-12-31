@@ -68,16 +68,17 @@ export async function startSocialSignIn(provider: SocialProvider, invite = '') {
       || target.searchParams.get('code_challenge_method')?.toLowerCase() !== 's256') {
     throw new Error('A secure sign-in connection is unavailable on this device.');
   }
-  await syncServerClock();
-  // The web callback locator uses integer milliseconds even with a fractional performance clock.
-  const expires = Math.floor(serverNow() + lifetime);
+  // Only the optional invite needs a deadline. A clock outage must not prevent
+  // the PKCE handoff or let a provisional timestamp prune other tabs' verifiers.
+  const synced = await syncServerClock().then(() => true, () => false);
+  const expires = Math.floor((synced ? serverNow() : Date.now()) + lifetime);
   const id = Platform.OS === 'web' ? expires + ':' + challenge : 'native';
   const attempt = JSON.stringify({ code, provider, expires, verifier: verifier.value });
   await credentialStorage.setItem(attemptPrefix + id, attempt);
   try {
     if (Platform.OS === 'web') {
       window.sessionStorage.setItem(attemptPrefix, id);
-      await pruneAbandonedAttempts().catch(() => {});
+      if (synced) await pruneAbandonedAttempts().catch(() => {});
       window.location.assign(data.url);
     } else await Linking.openURL(data.url);
   } catch {
@@ -106,8 +107,11 @@ async function exchangeOnce(code: string) {
     await credentialStorage.compareExchange(key, raw, null);
     if (Platform.OS === 'web' && currentAttemptKey() === key) window.sessionStorage.removeItem(attemptPrefix);
     await syncServerClock();
-    if (draft.expires > serverNow() && draft.provider === data.user.app_metadata.provider && invitePattern.test(draft.code)) {
-      await credentialStorage.setItem(draftKey + ':' + data.user.id, JSON.stringify({ code: draft.code, expires: draft.expires }));
+    const now = serverNow();
+    if (draft.expires > now && draft.provider === data.user.app_metadata.provider && invitePattern.test(draft.code)) {
+      // A fast device clock during startup cannot extend the restored invite.
+      const expires = Math.min(draft.expires, now + lifetime);
+      await credentialStorage.setItem(draftKey + ':' + data.user.id, JSON.stringify({ code: draft.code, expires }));
     }
   } catch { /* The student can enter the invite during onboarding. */ }
 }

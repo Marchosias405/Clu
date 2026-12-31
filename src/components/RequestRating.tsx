@@ -68,6 +68,7 @@ export default function RequestRating({ requestId, requestRevision = '', disable
   useFocusEffect(useCallback(() => {
     active.current = true;
     ++focusEpoch.current;
+    setSavingScope(mutation.current?.scope ?? '');
     void refresh();
     return () => { active.current = false; ++focusEpoch.current; ++generation.current; busy.current = null; };
   }, [refresh]));
@@ -100,13 +101,14 @@ export default function RequestRating({ requestId, requestRevision = '', disable
       }
     } finally {
       if (mutation.current === operation) mutation.current = null;
-      if (current.current.scope === scope) setSavingScope('');
-      if (active.current && current.current.scope === scope) {
+      if (current.current.scope === scope) {
+        if (active.current) setSavingScope('');
         // A lost response can follow a successful save. Reconcile without losing an unsaved selection.
-        const reconciled = await latestRefresh.current();
+        const reconciled = active.current ? await latestRefresh.current() : null;
         const saved = reconciled?.some(item => item.offer_round === context.offer_round && item.my_score !== null);
-        if (saved) setSaveFailure(null);
-        if ((committed || saved) && active.current && current.current.scope === scope) await current.current.onChanged?.();
+        if (saved && active.current && current.current.scope === scope) setSaveFailure(null);
+        // Offers can already be showing an old score after the owner leaves Details.
+        if ((committed || saved) && current.current.scope === scope) await current.current.onChanged?.();
       }
     }
   };

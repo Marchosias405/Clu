@@ -47,6 +47,7 @@ export default function RequestCompletion({ request, disabled = false, onChanged
 
   useFocusEffect(useCallback(() => {
     active.current = true;
+    setSaving(mutation.current);
     ++focusEpoch.current;
     void refresh();
     const timer = setInterval(() => { void refresh(); }, 60000);
@@ -72,11 +73,12 @@ export default function RequestCompletion({ request, disabled = false, onChanged
       if (active.current && current.current.scope === scope && focusEpoch.current === epoch) setError(pointsError(failure));
     } finally {
       mutation.current = false;
-      if (current.current.scope === scope) setSaving(false);
-      if (active.current && current.current.scope === scope) {
-        if (committed || focusEpoch.current !== epoch) {
-          await refresh();
-          if (active.current && current.current.scope === scope) await current.current.onChanged();
+      if (current.current.scope === scope) {
+        if (active.current) setSaving(false);
+        // A switch to Details can unmount this tab while the write commits.
+        // The reservation and the parent request each guard their own focus.
+        if (committed || (active.current && focusEpoch.current !== epoch)) {
+          await Promise.all([refresh(), current.current.onChanged()]);
         }
       }
     }
