@@ -7,6 +7,8 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 const { project, previewCliTarget, badgeFile, noticeFile } = require('./preview.cjs');
 
+const teamGateVersion = '20261231031342';
+
 function migration(file) {
   return fs.readFileSync(path.join(__dirname, '../../supabase/migrations', file), 'utf8')
     .replaceAll('\r\n', '\n');
@@ -15,7 +17,7 @@ function migration(file) {
 // Reproduce the exact insertion made by the migration, without executing SQL.
 function withTeamGate(body) {
   const marker = '  perform safety_private.check_account_access();';
-  const parts = migration('20261231031342_team_deletion_order.sql').split('$guard$');
+  const parts = migration(teamGateVersion + '_team_deletion_order.sql').split('$guard$');
   assert.equal(parts.length, 3, 'Expected one team deletion gate');
   assert.equal(body.split(marker).length, 2, 'Expected one team access check');
   return body.replace(marker, () => parts[1] + marker);
@@ -31,7 +33,7 @@ function bodyDigest(file, name, transform = body => body) {
   return createHash('sha256').update(transform(matches[0][3])).digest('hex');
 }
 
-function recoveryQuery({ interruptedWeb = false } = {}) {
+function recoveryQuery({ interruptedWeb = false, linkedRecovery = false } = {}) {
   // A stale PostgREST schema cache can also return PGRST202. Only staging a
   // replacement export requires absence in both the API and the catalog.
   const missing = interruptedWeb ? `and not exists (
@@ -39,6 +41,13 @@ function recoveryQuery({ interruptedWeb = false } = {}) {
     where n.nspname = 'public' and p.proname in ('get_request_contact_v3', 'get_request_offer_page_v6')
   )` : '';
   const teams = '20261227021000_request_teams.sql';
+  // The v3/v6 readers can already be live while the team lock is pending.
+  // Only linked recovery consults migration history. Select one exact digest
+  // in the same snapshot as pg_proc so a recorded upgrade cannot fall back.
+  const guarded = bodyDigest(teams, 'request_private.change_team', withTeamGate);
+  const teamDigest = linkedRecovery ? `case when exists (select from supabase_migrations.schema_migrations
+      where version = '${teamGateVersion}') then '${guarded}' else '${bodyDigest(teams, 'request_private.change_team')}' end`
+    : `'${guarded}'`;
   // 20261112043542_moderation_enforcement prepended this to both original RPCs.
   const guard = body => 'select safety_private.check_account_access(); ' + body;
   const contact = 'p_request_id uuid, p_other_profile_id uuid';
@@ -55,8 +64,6 @@ function recoveryQuery({ interruptedWeb = false } = {}) {
     ['messaging_private.request_contact', contact, teams],
     ['request_private.offer_page_v4', offers, teams],
     ['public.change_request_team', change, teams],
-    // An interrupted install before v3/v6 also predates the team lock migration.
-    ['request_private.change_team', change, teams, interruptedWeb ? undefined : withTeamGate],
     ['public.get_request_contact_v2', contact, badgeFile],
     ['public.get_request_offer_page_v5', offers, badgeFile],
     ['messaging_private.request_contact_v2', contact, noticeFile],
@@ -71,6 +78,7 @@ function recoveryQuery({ interruptedWeb = false } = {}) {
   return `with required(routine, arguments, digest) as (
   values
     ${routines},
+    ('request_private.change_team', '${change}', ${teamDigest}),
     ('request_private.finish_team', format('r %s, pay boolean', 'public.requests'::regclass),
       '${bodyDigest(teams, 'request_private.finish_team')}')
 ), functions as (
@@ -157,7 +165,7 @@ async function readPreviewRows(directory, sql, cli = runCli) {
 }
 
 async function assertRecoveryBackend(directory, { interruptedWeb = false, cli = runCli } = {}) {
-  const rows = await readPreviewRows(directory, recoveryQuery({ interruptedWeb }), cli);
+  const rows = await readPreviewRows(directory, recoveryQuery({ interruptedWeb, linkedRecovery: true }), cli);
   assert.ok(rows.length === 1 && rows[0]?.ready === true,
     'Could not verify Preview team access and notice-aware request readers');
 }

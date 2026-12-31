@@ -2,7 +2,7 @@ import { toByteArray } from 'base64-js';
 import { Platform } from 'react-native';
 import { env } from './env';
 
-type Sample = { epoch: number; tick: number; wall: number };
+type Sample = { epoch: number; tick: number; wall: number; drifted?: boolean };
 let sample: Sample | undefined;
 let pending: Promise<void> | undefined;
 let retryAfter = 0;
@@ -30,15 +30,24 @@ function recordTime(epoch: number) {
   return true;
 }
 
+// Device sleep may pause the monotonic timer. Once the two clocks diverge,
+// only a new server observation can make the scheduler trust the time again.
+function trustedTime(tick = performance.now(), wall = Date.now()) {
+  if (!sample || sample.drifted) return;
+  const age = tick - sample.tick;
+  if (age >= 0 && Math.abs(wall - sample.wall - age) < 2000) return sample.epoch + age;
+  sample.drifted = true;
+}
+
 // A fresh token response can recover a skewed device even if the browser
 // hides every Date header. Never infer the current time from a stored token.
 export const fetchWithAuthClock: typeof fetch = async (input, init) => {
   const response = await fetch(input, init);
-  if (!sample && response.ok && !response.redirected && typeof input === 'string' &&
-      input.startsWith(env.supabaseUrl + '/auth/v1/token?')) {
+  if (response.ok && !response.redirected && typeof input === 'string' &&
+      input.startsWith(env.supabaseUrl + '/auth/v1/token?') && trustedTime() === undefined) {
     try {
       const { expires_at, expires_in } = await response.clone().json();
-      if (!sample && Number.isSafeInteger(expires_at) && Number.isSafeInteger(expires_in) && expires_in > 0) {
+      if (trustedTime() === undefined && Number.isSafeInteger(expires_at) && Number.isSafeInteger(expires_in) && expires_in > 0) {
         recordTime((expires_at - expires_in) * 1000);
       }
     } catch { /* Always return the original response to Auth JS. */ }
@@ -83,8 +92,7 @@ export async function syncServerClock() {
   if (sample) {
     const tick = performance.now();
     if (tick < retryAfter) return;
-    const age = tick - sample.tick;
-    if (age >= 0 && age < 15 * 60_000 && Math.abs(Date.now() - sample.wall - age) < 2000) return;
+    if (trustedTime(tick) !== undefined && tick - sample.tick < 15 * 60_000) return;
   }
   pending ??= calibrate().finally(() => { pending = undefined; });
   await pending;
@@ -107,9 +115,14 @@ export async function forAuthScheduler(raw: string | null) {
   // A failed clock read must not hide a saved session. On cold starts let
   // Auth JS use its original metadata and retry calibration on a later read.
   if (!sample && performance.now() < retryAfter) return raw;
-  try { await syncServerClock(); } catch { return raw; }
+  try { await syncServerClock(); } catch { /* Recheck the sample below. */ }
   if (!sample) return raw;
-  const remaining = exp * 1000 - serverNow();
-  session.expires_at = Math.floor((Date.now() + remaining) / 1000);
+  const wall = Date.now();
+  const now = trustedTime(performance.now(), wall);
+  // During a failed resync or retry delay, ask Auth to refresh immediately.
+  // Never fall back to the phone's idea of the original expiry after drift.
+  // Auth JS treats zero as missing, so keep the expired timestamp nonzero.
+  const remaining = now === undefined ? -1000 : exp * 1000 - now;
+  session.expires_at = Math.floor((wall + remaining) / 1000) || -1;
   return JSON.stringify(session);
 }
