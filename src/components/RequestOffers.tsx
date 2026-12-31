@@ -25,7 +25,18 @@ function mergeOfferPage(previous: RequestOffer[], page: RequestOffer[]) {
   return Array.from(offers.values());
 }
 
-export default function RequestOffers({ request, requestId, manualRefresh = 0, ratingsRevision = 0, onChanged }: Props) {
+// Details keys this draft by account, request, round and price. Only the list
+// and its pending confirmations need to restart when a team changes.
+export default function RequestOffers(props: Props) {
+  const [offerDraft, setOfferDraft] = useState('');
+  useFocusEffect(useCallback(() => { setOfferDraft(''); }, []));
+  return <OfferList {...props} key={`${props.request?.status}:${props.request?.teamRevision}`}
+    offerDraft={offerDraft} setOfferDraft={setOfferDraft} />;
+}
+
+function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0, onChanged, offerDraft, setOfferDraft }: Props & {
+  offerDraft: string; setOfferDraft: React.Dispatch<React.SetStateAction<string>>;
+}) {
   const confirmAction = useConfirmation();
   const { user } = useAuth();
   const router = useRouter();
@@ -39,7 +50,6 @@ export default function RequestOffers({ request, requestId, manualRefresh = 0, r
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [renewMessages, setRenewMessages] = useState<Record<string, string>>({});
-  const [offerDraft, setOfferDraft] = useState('');
   const [savingOperation, setSavingOperation] = useState<{ scope: string; epoch: number } | null>(null);
   const generation = useRef(0);
   const busy = useRef(false);
@@ -76,7 +86,6 @@ export default function RequestOffers({ request, requestId, manualRefresh = 0, r
     ++focusEpoch.current;
     // My offers can stay mounted behind a request while a save finishes.
     setSavingOperation(mutation.current);
-    setOfferDraft('');
     setRenewMessages({}); setNotice(''); setItems([]); setLoadedScope(''); setHasMore(false);
     void fetchPage();
     const timer = setInterval(() => { void fetchPage(); }, 60000);
@@ -116,8 +125,9 @@ export default function RequestOffers({ request, requestId, manualRefresh = 0, r
       } else return;
       committed = true;
       invalidate();
+      // A save can finish after a team revision has replaced this list.
+      if (action === 'create' || action === 'renew') setOfferDraft(text => text === offerMessage ? '' : text);
       if (active.current && currentScope.current === scope && focusEpoch.current === epoch) {
-        if (action === 'create' || action === 'renew') setOfferDraft('');
         if (offer) setRenewMessages(previous => ({ ...previous, [offer.id]: '' }));
         if (!request) setNotice(action === 'renew' ? 'Your new offer was saved. Its current status is shown below.' : action === 'create' ? 'Your offer was saved. Its current status is shown below.' : 'Your decision was saved.');
       }

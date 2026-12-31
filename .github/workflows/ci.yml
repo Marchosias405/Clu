@@ -207,6 +207,9 @@ jobs:
       - name: Test concurrent table creation and schema renames
         run: python3 scripts/test-database-guard-concurrency.py
 
+      - name: Check points races and team changes during account deletion
+        run: python3 scripts/test-request-points-concurrency.py
+
       - name: Configure the test app for the local API
         run: |
           key=$(./node_modules/.bin/supabase status -o json | jq -er '.PUBLISHABLE_KEY // .ANON_KEY')

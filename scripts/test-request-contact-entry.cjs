@@ -53,6 +53,13 @@ function harness(kind = 'contact', options = {}) {
   const equal = (left, right) => left?.length === right?.length && left.every((item, index) => Object.is(item, right[index]));
   const react = {
     createElement(type, properties, ...children) {
+      // Remount the revision-keyed list without resetting the outer draft.
+      if (kind === 'offers' && type?.name === 'OfferList' && currentKey !== properties.key) {
+        for (const slot of slots.splice(cursor)) {
+          if (focusEffects.delete(slot) || normalEffects.delete(slot)) slot.cleanup?.();
+        }
+        currentKey = properties.key;
+      }
       const element = { type, props: { ...properties, children } };
       // Execute the real panel, sheet and buttons. Contact and rating props are checked separately.
       return kind === 'offers' && typeof type === 'function' ? type(element.props) : element;
@@ -512,10 +519,38 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
       app.press('Offer help');
       assert.equal(note().value, 'After my lab');
       assert.equal(app.writes.length, 1);
-      refresh(); page.reads[2].resolve({ ...request, teamRevision: 2 }); await page.settle();
-      assert.notEqual(props().key, original.key, 'a changed team must reset the offer composer');
+      refresh(); page.reads[2].resolve({ ...request, teamRevision: 2, selectedHelperCount: 2 }); await page.settle();
+      assert.equal(props().key, original.key, 'a team update must preserve the draft');
+      app.updateProps(props()); await app.settle();
+      assert.equal(loads, 3);
+      app.press('Offer help');
+      assert.equal(note().value, 'After my lab');
+      assert.equal(app.writes.length, 1, 'refresh must never retry an offer automatically');
     }
-    pass('pull-to-refresh and web request refresh reload offers without erasing a failed note');
+    pass('Android and web refresh preserve a failed offer note even when another helper joins');
+  }
+  {
+    const app = harness('offers', { props: { request: team } });
+    await app.settle();
+    const note = () => app.nodes().find(node => node.type === 'TextInput').props;
+    app.press('Offer help');
+    note().onChangeText('Meet at the doors'); await app.settle();
+    app.updateProps({ request: { ...team, teamRevision: 2, selectedHelperCount: 2 } }); await app.settle();
+    app.press('Offer help');
+    assert.equal(note().value, 'Meet at the doors');
+    app.press('Confirm offer');
+    app.updateProps({ request: { ...team, teamRevision: 3 } }); await app.settle();
+    app.press('Offer help');
+    note().onChangeText('Actually, at the bus stop'); await app.settle();
+    app.writes[0].resolve(); await app.settle();
+    assert.equal(note().value, 'Actually, at the bus stop');
+    const helper = harness('offers', { props: { request: team }, rows: [sam] });
+    await helper.settle();
+    helper.press('Withdraw offer');
+    helper.updateProps({ request: { ...team, teamRevision: 2, selectedHelperCount: 2 } }); await helper.settle();
+    helper.confirm('Withdraw');
+    assert.equal(helper.writes.length, 0);
+    pass('team changes keep unsent edits while invalidating previous confirmations and stale save callbacks');
   }
   {
     const reads = [];

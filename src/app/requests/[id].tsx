@@ -259,7 +259,8 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
               {(owner || closed) && <View style={styles.meta}><Text style={styles.label}>Status</Text><Text style={styles.time}>{status}</Text></View>}
             </>}
             {!!error && <Text accessibilityRole="alert" style={styles.notFoundText}>{error}</Text>}
-            {(offers || !owner) && <RequestOffers key={`${userId}:${request.id}:${revision}`} manualRefresh={manualRefresh} request={request} requestId={requestId} ratingsRevision={ratingsRevision} onChanged={refresh} />}
+            {(offers || !owner) && <RequestOffers key={`${userId}:${request.id}:${request.offerRound ?? 1}:${request.points}`}
+              manualRefresh={manualRefresh} request={request} requestId={requestId} ratingsRevision={ratingsRevision} onChanged={refresh} />}
             {owner && !offers && <View style={styles.ownerActions}>
               {showTabs && <>
                 {request.status === 'open' && <Pressable accessibilityRole="button" style={styles.backButton} disabled={disabled} onPress={() => router.push({ pathname: '/requests/create', params: { edit: request.id } })}>

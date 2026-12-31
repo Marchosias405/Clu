@@ -262,6 +262,28 @@ test('active owners start in Offers and return there using either back control',
   }
 });
 
+test('the offer draft survives a team poll but resets on changed terms, account or request', async () => {
+  const app = screen({ userId: 'viewer' });
+  const request = row({ status: 'accepted', teamRevision: 1, selectedHelperCount: 1 });
+  await show(app, request);
+  const key = () => app.component('RequestOffers').props.key;
+  const original = key();
+  app.tick();
+  await show(app, { ...request, teamRevision: 2, selectedHelperCount: 2 });
+  assert.equal(key(), original);
+  for (const terms of [{ points: 40 }, { offerRound: 4 }]) {
+    app.tick();
+    await show(app, { ...request, ...terms });
+    assert.notEqual(key(), original);
+  }
+  app.switchTo('another', request.id);
+  await show(app, request);
+  assert.notEqual(key(), original);
+  app.switchTo('viewer', 'r2');
+  await show(app, { ...request, id: 'r2' });
+  assert.notEqual(key(), original);
+});
+
 test('a delayed completion refreshes Details after Offers unmounts without a poll', async () => {
   for (const leaveScreen of [false, true]) {
     const app = screen();

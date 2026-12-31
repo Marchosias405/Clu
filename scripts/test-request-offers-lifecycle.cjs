@@ -126,7 +126,8 @@ function harness(detailProps = {}) {
       assert.ok(++renders < 100, 'Render loop should settle');
       dirty = false;
       cursor = 0;
-      tree = Component(props);
+      const wrapper = Component(props);
+      tree = wrapper.type(wrapper.props);
       while (effectUpdates.length) effectUpdates.shift()();
     }
   }

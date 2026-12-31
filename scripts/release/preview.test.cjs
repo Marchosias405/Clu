@@ -12,6 +12,7 @@ const { eligible, target, prepare, project, expoProject, deferred, checkDeletion
 const { checkVersions, submitOrResume, waitForApk } = require('./preview-apk.cjs');
 const { checkTeamClient, checkTeamSource } = require('./request-team-client.cjs');
 
+const panelFixture = "function panel(t) { return [() => t('complete'), () => t('leave', offer)]; }";
 const teamFixture = `
     function map(r) { return [r.team_revision, r.selected_helper_count]; }
     function save(r, a) {
@@ -22,7 +23,7 @@ const teamFixture = `
     }
     function poster() { (0,m.changeRequestTeam)(u,r,'cancel'); }
     function select(a) { (0,m.changeRequestTeam)(u,r,a,id); }
-    function panel(t) { return [() => t('complete'), () => t('leave', offer)]; }
+    ${panelFixture}
   `;
 
 test('Preview requires team settlement on the actual source and the exported web client', () => {
@@ -44,6 +45,15 @@ test('Preview requires team settlement on the actual source and the exported web
   assert.throws(() => verify(entry.replace("t('leave'", "other('leave'")), /team support/);
   assert.throws(() => verify("db.rpc('complete_my_request');"), /team support/);
   assert.throws(() => verify(entry + '{'), /Cannot verify/);
+});
+
+test('team actions share a callback binding across nested panel handlers', () => {
+  const verify = panel => checkTeamClient({ 'entry-minified.js': teamFixture.replace(panelFixture, panel) });
+  verify("function panel({team:t}) { return [() => t('complete'), () => () => t('leave', offer)]; }");
+  assert.throws(() => verify("function panel(t) { return () => t('complete'); } " +
+    "function unrelated(t, offer) { return t('leave', offer); }"), /team support/);
+  assert.throws(() => verify("function panel(t) { return [() => t('complete'), t => t('leave', offer)]; }"), /team support/);
+  assert.throws(() => verify("function panel() { return [() => t('complete'), () => t('leave', offer)]; }"), /team support/);
 });
 
 test('the live fallback serves the same Preview team client on sign-in and all request routes', async () => {
@@ -357,7 +367,7 @@ test('the Preview bundle includes the pilot, backup email and request migrations
     '20261226071604', '20261227014659', '20261227014718',
     '20261227021000', '20261227021100', '20261227021200', '20261227041943',
     '20261227051922', '20261227061400', '20261227061405', '20261227064831', '20261227085244',
-    '20261230180500',
+    '20261230180500', '20261231031342',
   ]) {
     assert.equal(versions.filter(v => v === version).length, 1, 'Missing or duplicate Preview migration ' + version);
   }
