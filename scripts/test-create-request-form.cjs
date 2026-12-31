@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const test = require('node:test');
+const test = require.main === module ? require('node:test') : () => {};
 const vm = require('node:vm');
 const ts = require('typescript');
 
@@ -216,6 +216,8 @@ async function openForm(...args) {
   return form;
 }
 
+module.exports = { openForm };
+
 const categories = ['Delivery', 'Event help', 'Study help', 'Other'];
 function relativeDay(offset) {
   const date = campusTime.campusPickerDay(Date.now());
@@ -401,7 +403,10 @@ test('Android keeps exact deadlines and asks before replacing an ambiguous legac
     const editId = edit ? row.id : undefined;
     const key = store.requestDraftKey('poster', editId);
     const initial = edit ? store.formFromRequest(row) : { ...store.emptyRequestForm };
-    if (!current) delete initial.peopleNeeded;
+    if (!current) {
+      delete initial.peopleNeeded;
+      if (edit) initial.description = row.description; // Pre-team drafts stored the unmodified description.
+    }
     await storage.setItem(key, JSON.stringify({
       baseline: JSON.stringify(initial),
       values: { ...initial, requestTitle: 'Book delivery', description: row.description,
@@ -538,6 +543,36 @@ test('an edit draft belongs to its request and is ignored if the saved request h
   assert.equal(refreshed.field('Title').props.value, row.title);
   refreshed.press('Next');
   assert.equal(refreshed.field('Points per person').props.value, '12');
+});
+
+test('an older delivery draft keeps all editable text when the added context exceeds 4000 characters', async () => {
+  for (const preTeam of [true, false]) {
+    const storage = memoryStorage();
+    const store = loadDraftStore(storage);
+    const row = {
+      id: 'route', ownerId: 'poster', status: 'open', category: 'DELIVERY',
+      title: 'Bring parcel', description: 'Meet me outside the lab',
+      campus: 'Surrey', itemSize: 'Small', roomLocation: 'Library', pickupLocation: 'Library',
+      dropoffLocation: 'Lab', points: 10, deadlineAt: relativeDay(3).toISOString(),
+    };
+    const before = { ...store.formFromRequest(row), description: row.description };
+    if (preTeam) delete before.peopleNeeded;
+    const oldText = 'x'.repeat(4000);
+    await store.saveRequestDraft(store.requestDraftKey('poster', row.id), JSON.stringify(before), {
+      ...before, description: oldText,
+    });
+    const options = { storage, editId: row.id, loadRequest: async () => row };
+    const form = await openForm(undefined, options);
+    assert.equal(form.field('Description').props.value, 'Surrey, Small item\n\n' + oldText);
+    form.press('Next');
+    assert.match(form.text(), /4000 characters/);
+    form.fill('Description', 'Surrey, Small item at noon');
+    await form.settle();
+    form.unmount();
+    const restored = await openForm(undefined, options);
+    assert.equal(restored.field('Description').props.value, 'Surrey, Small item at noon');
+    restored.unmount();
+  }
 });
 
 test('a two-step delivery with no profile campus keeps its unsaved route on Android', async () => {

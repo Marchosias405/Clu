@@ -173,7 +173,7 @@ function harness(kind = 'contact', options = {}) {
     const exports = {};
     vm.runInNewContext(compiled[source], { exports, require: name => {
       if (!(name in modules)) throw Error('Unexpected import: ' + name); return modules[name];
-    }, setInterval: () => 1, clearInterval() {} });
+    }, setInterval: options.setInterval ?? (() => 1), clearInterval() {} });
     return exports;
   }
   if (kind === 'offers') modules['./RequestOfferPanel'] = load('panel');
@@ -551,6 +551,41 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     helper.confirm('Withdraw');
     assert.equal(helper.writes.length, 0);
     pass('team changes keep unsent edits while invalidating previous confirmations and stale save callbacks');
+  }
+  for (const [action, name, button, confirm, offer, outgoing] of [
+    ['complete', null, 'Confirm completion', 'Confirm and transfer'],
+    ['replace', 'Sam Lee', 'Replace Kai', 'Replace helper', SAM_OFFER, KAI_OFFER],
+    ['remove', 'Kai Wu', 'Remove helper', 'Remove helper', KAI_OFFER],
+    ['leave', null, 'Leave request', 'Leave request', KAI_OFFER],
+  ]) {
+    const reads = [];
+    let poll;
+    const userId = action === 'leave' ? C : B;
+    const app = harness('offers', { userId, props: { request: team },
+      setInterval(callback, delay) { if (delay === 60000) poll = callback; return 1; },
+      loadOffers: () => new Promise((resolve, reject) => reads.push({ resolve, reject })) });
+    const before = { items: userId === B ? [kai, sam] : [kai], hasMore: false, nextOffset: userId === B ? 2 : 1 };
+    reads[0].resolve(before); await app.settle();
+    if (name) app.choose(name);
+    app.press(button);
+    poll(); await app.settle();
+    assert.equal(reads.length, 2);
+    app.confirm(confirm);
+    assert.deepEqual(app.writes.map(write => write.args), [['team', userId, team, action, offer, outgoing]]);
+    if (action === 'leave') {
+      app.writes[0].reject(new Error('offline')); await app.settle();
+      reads[1].resolve(before); await app.settle();
+      app.press('Refresh offers');
+      assert.equal(reads.length, 3, 'failed actions must allow a retry even after a late poll');
+    } else {
+      app.writes[0].resolve(); await app.settle();
+      assert.equal(reads.length, 3, 'refresh must start without waiting for the earlier poll');
+      reads[2].resolve({ items: [sam], hasMore: false, nextOffset: 1 }); await app.settle();
+      reads[1].resolve(before); await app.settle();
+      assert.match(app.content(), /Sam Lee/);
+      assert.doesNotMatch(app.content(), /Kai Wu/);
+    }
+    pass('a pending poll cannot swallow a confirmed team action or overwrite its result: ' + action);
   }
   {
     const reads = [];

@@ -110,7 +110,13 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
   const ready = loadedScope === scope && !loading && !saving && !error;
 
   const perform = async (action: OfferAction | TeamAction | 'renew' | 'create', terms: OfferTerms, epoch: number, offer?: RequestOffer, offerMessage = '', replaceId?: string) => {
-    if (!userId || mutation.current?.scope === scope || busy.current || !active.current || currentScope.current !== scope || focusEpoch.current !== epoch) return;
+    if (!userId || mutation.current?.scope === scope || !active.current || currentScope.current !== scope || focusEpoch.current !== epoch) return;
+    // A poll can start while the confirmation is open. Retire its ticket before saving.
+    if (busy.current) {
+      ++generation.current;
+      busy.current = false;
+      setLoading(false);
+    }
     const operation = { scope, epoch };
     mutation.current = operation; setSavingOperation(operation); setNotice(''); setError('');
     let committed = false;

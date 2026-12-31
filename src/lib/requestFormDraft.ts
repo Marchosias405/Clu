@@ -24,11 +24,21 @@ export function draftNeedsDeadlineConfirmation(draft: RequestFormValues, initial
     instant !== campusEndOfDay(campusPickerDay(instant)).getTime();
 }
 
+// After the first two-step save, an explicit legacy size (even Small) and
+// campus are indistinguishable from defaults. The pickup replaces the room.
+// Move the old details into the editable description before that happens.
+function deliveryContext(row?: CampusRequest | null) {
+  if (row?.category !== 'DELIVERY' || row.peopleNeeded != null) return '';
+  const room = row.roomLocation !== row.pickupLocation && row.roomLocation !== row.dropoffLocation && row.roomLocation;
+  const details = [row.campus, room, row.itemSize && `${row.itemSize} item`].filter(Boolean).join(', ');
+  return details ? details + '\n\n' : '';
+}
+
 export function formFromRequest(row: CampusRequest): RequestFormValues {
   const labels = { DELIVERY: 'Delivery', PICKUP: 'Pickup', 'EVENT HELP': 'Event Help', 'STUDY HELP': 'Study Help', OTHER: 'Other' } as const;
   return {
     ...emptyRequestForm, selectedRequestType: labels[row.category], campus: (row.campus ?? '') as CampusName,
-    requestTitle: row.title, description: row.description, pointsOffered: String(row.points),
+    requestTitle: row.title, description: deliveryContext(row) + row.description, pointsOffered: String(row.points),
     peopleNeeded: String(row.peopleNeeded ?? 1),
     roomLocation: row.roomLocation ?? '', pickupLocation: row.pickupLocation ?? '',
     dropoffLocation: row.dropoffLocation ?? '', eventName: row.eventName ?? '',
@@ -83,7 +93,7 @@ function restoreTaskDetails(draft: RequestFormValues, initial: RequestFormValues
   return true;
 }
 
-export function readRequestDraft(key: string, baseline: string): Promise<RequestFormValues | null> {
+export function readRequestDraft(key: string, baseline: string, request?: CampusRequest | null): Promise<RequestFormValues | null> {
   return inOrder(key, async storage => {
     const raw = await storage.getItem(key);
     if (!raw) return null;
@@ -92,21 +102,26 @@ export function readRequestDraft(key: string, baseline: string): Promise<Request
     const v = stored?.values;
     // Pre-team Android drafts share the v1 key but have no peopleNeeded field.
     const original = JSON.parse(baseline || 'null');
-    const previous = JSON.stringify({ ...original, peopleNeeded: undefined });
+    // Compare old drafts to the exact baseline before delivery details were added.
+    const context = deliveryContext(request);
+    const prior = context ? { ...original, description: request?.description } : original;
+    const previous = JSON.stringify({ ...prior, peopleNeeded: undefined });
     const legacy = original?.peopleNeeded === '1' && stored?.baseline === previous &&
       v && typeof v === 'object' && v.peopleNeeded === undefined;
     if (legacy) {
       v.peopleNeeded = '1';
       if (key.endsWith(':new') && v.selectedRequestType === 'Pickup') v.selectedRequestType = 'Delivery';
     }
-    if ((stored?.baseline === baseline || legacy) && v &&
+    const oldDelivery = context && (legacy || stored?.baseline === JSON.stringify(prior));
+    if ((stored?.baseline === baseline || legacy || oldDelivery) && v &&
         Object.keys(emptyRequestForm).every(field => typeof v[field] === 'string') &&
         ['Delivery', 'Pickup', 'Event Help', 'Study Help', 'Other'].includes(v.selectedRequestType) &&
         (key.endsWith(':new') ? v.selectedRequestType !== 'Pickup' : v.selectedRequestType === original?.selectedRequestType) &&
         ['', 'Burnaby', 'Surrey', 'Vancouver'].includes(v.campus) &&
         (!v.deadlineAt || Number.isFinite(Date.parse(v.deadlineAt)))) {
       const restoredDetails = restoreTaskDetails(v, original ?? emptyRequestForm);
-      if (legacy || restoredDetails) {
+      if (oldDelivery) v.description = context + v.description;
+      if (legacy || restoredDetails || oldDelivery) {
         // Persist once in the same queue. A failed rewrite must not hide a readable draft.
         await storage.setItem(key, JSON.stringify({ baseline, values: v })).catch(() => undefined);
       }

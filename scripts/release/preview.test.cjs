@@ -13,6 +13,7 @@ const { checkVersions, submitOrResume, waitForApk } = require('./preview-apk.cjs
 const { checkTeamClient, checkTeamSource } = require('./request-team-client.cjs');
 
 const panelFixture = "function panel(t) { return [() => t('complete'), () => t('leave', offer)]; }";
+const dispatchFixture = "function select(a){if(!r||'add'!==a&&'complete'!==a&&'leave'!==a)return;(0,m.changeRequestTeam)(u,r,a,id)}";
 const teamFixture = `
     function map(r) { return [r.team_revision, r.selected_helper_count]; }
     function save(r, a) {
@@ -22,8 +23,8 @@ const teamFixture = `
       });
     }
     function poster() { (0,m.changeRequestTeam)(u,r,'cancel'); }
-    function select(a) { (0,m.changeRequestTeam)(u,r,a,id); }
     ${panelFixture}
+    ${dispatchFixture}
   `;
 
 test('Preview requires team settlement on the actual source and the exported web client', () => {
@@ -45,6 +46,23 @@ test('Preview requires team settlement on the actual source and the exported web
   assert.throws(() => verify(entry.replace("t('leave'", "other('leave'")), /team support/);
   assert.throws(() => verify("db.rpc('complete_my_request');"), /team support/);
   assert.throws(() => verify(entry + '{'), /Cannot verify/);
+});
+
+test('both team selectors must guard the dynamic dispatch in source and Metro output', () => {
+  const file = 'src/components/RequestOffers.tsx';
+  const source = fs.readFileSync(file, 'utf8');
+  const rest = teamFixture.replace(dispatchFixture, '');
+  const checkSource = code => checkTeamClient({ [file]: code, 'fixture.js': rest });
+  const checkBundle = dispatch => checkTeamClient({ 'entry-minified.js': rest + dispatch });
+  checkSource(source);
+  checkBundle(dispatchFixture);
+  for (const action of ['complete', 'leave']) {
+    assert.throws(() => checkSource(source.replace(" || action === '" + action + "'", '')), /team support/);
+    assert.throws(() => checkBundle(dispatchFixture.replace("&&'" + action + "'!==a", '')), /team support/);
+  }
+  assert.throws(() => checkBundle(dispatchFixture.replace("'leave'!==a", "'leave'!==b")), /team support/);
+  assert.throws(() => checkBundle(dispatchFixture.replace('a,id', 'b,id')), /team support/);
+  assert.throws(() => checkBundle('function select(a) { (0,m.changeRequestTeam)(u,r,a,id); }'), /team support/);
 });
 
 test('team actions share a callback binding across nested panel handlers', () => {

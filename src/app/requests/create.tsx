@@ -128,7 +128,7 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
         original.current = row;
       }
       baseline.current = JSON.stringify(initial);
-      const restored = storageKey ? await readRequestDraft(storageKey, baseline.current).catch(() => {
+      const restored = storageKey ? await readRequestDraft(storageKey, baseline.current, original.current).catch(() => {
         if (active) setStorageWarning(true);
         return null;
       }) : null;

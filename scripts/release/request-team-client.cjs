@@ -34,6 +34,43 @@ function isOfferId(node) {
     node.name.text === 'id' && isVariable(node.expression));
 }
 
+// Source dispatches inside a positive selector. Metro inverts that selector
+// into a return immediately before dispatch. Match only those two shapes.
+function hasTeamSelectors(call, action, checker) {
+  const binding = checker.getSymbolAtLocation(action)?.valueDeclaration;
+  const statement = ts.isAwaitExpression(call.parent) ? call.parent.parent : call.parent;
+  if (!binding || !ts.isExpressionStatement(statement)) return false;
+  const block = statement.parent;
+  if (!ts.isBlock(block)) return false;
+  const previous = block.statements[block.statements.indexOf(statement) - 1];
+  const inverted = previous && ts.isIfStatement(previous) && ts.isReturnStatement(previous.thenStatement) && !previous.elseStatement;
+  const guard = inverted ? previous : block.parent;
+  if (!ts.isIfStatement(guard) || (!inverted && guard.thenStatement !== block)) return false;
+
+  const k = ts.SyntaxKind;
+  let selectors = ts.skipParentheses(guard.expression);
+  // Skip the optional request presence check: request && (...) or !request || ...
+  if (ts.isBinaryExpression(selectors) && selectors.operatorToken.kind === (inverted ? k.BarBarToken : k.AmpersandAmpersandToken)) {
+    const left = ts.skipParentheses(selectors.left);
+    const present = inverted ? ts.isPrefixUnaryExpression(left) && left.operator === k.ExclamationToken && isVariable(left.operand) : isVariable(left);
+    if (!present) return false;
+    selectors = selectors.right;
+  }
+  function includes(node, label) {
+    node = ts.skipParentheses(node);
+    if (!ts.isBinaryExpression(node)) return false;
+    const operator = node.operatorToken.kind;
+    if (operator === (inverted ? k.AmpersandAmpersandToken : k.BarBarToken)) {
+      return includes(node.left, label) || includes(node.right, label);
+    }
+    if (operator !== (inverted ? k.ExclamationEqualsEqualsToken : k.EqualsEqualsEqualsToken)) return false;
+    const [literal, value] = ts.isStringLiteralLike(node.left) ? [node.left, node.right] : [node.right, node.left];
+    return ts.isStringLiteralLike(literal) && literal.text === label && isVariable(value) &&
+      checker.getSymbolAtLocation(value)?.valueDeclaration === binding;
+  }
+  return includes(selectors, 'complete') && includes(selectors, 'leave');
+}
+
 function checkTeamClient(files) {
   let rpc = false, cancel = false, dispatch = false;
   const reads = new Set(), complete = new Set(), leave = new Set();
@@ -55,7 +92,10 @@ function checkTeamClient(files) {
         }
         if (name === 'changeRequestTeam' && action) {
           if (ts.isStringLiteralLike(action) && action.text === 'cancel') cancel = true;
-          if (isVariable(action) && isOfferId(offerId)) dispatch = true;
+          if (isVariable(action) && isOfferId(offerId)) {
+            checker ??= bindingChecker(tree);
+            dispatch ||= hasTeamSelectors(node, action, checker);
+          }
         }
         // Metro can reuse one short name for unrelated callbacks. Nested
         // handlers must close over the same declaration in the panel.

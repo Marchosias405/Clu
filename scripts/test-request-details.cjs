@@ -5,6 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { openForm } = require('./test-create-request-form.cjs');
 const { harness: mountOffers } = require('./test-request-offers-lifecycle.cjs');
 
 const filename = path.resolve(__dirname, '../src/app/requests/[id].tsx');
@@ -235,6 +236,38 @@ test('delivery details show each stop once and hide legacy size and campus field
   const edited = screen({ userId: 'viewer' });
   await show(edited, row({ ...delivery, category: 'PICKUP', peopleNeeded: 1, roomLocation: 'AQ 3000' }));
   assert.match(edited.text(), /PickupBookstoreDrop-offLibrary.*Burnaby, AQ 3000.*Medium item/);
+});
+
+test('editing a delivery keeps legacy details visible once without inventing new delivery details', async () => {
+  for (const legacy of [true, false]) {
+    const request = row({
+      pickupLocation: 'Bookstore', dropoffLocation: 'Library',
+      roomLocation: legacy ? 'AQ 3000' : 'Bookstore', itemSize: legacy ? 'Large' : 'Small',
+      peopleNeeded: legacy ? undefined : 1,
+    });
+    const options = { userId: request.ownerId, editId: request.id, loadRequest: async () => request,
+      now: () => Date.parse('2027-01-05T20:00:00Z') };
+    const form = await openForm(undefined, options);
+    const description = (legacy ? 'Burnaby, AQ 3000, Large item\n\n' : '') + request.description;
+    assert.equal(form.field('Description').props.value, description);
+    form.fill('Title', 'Pick up the parcel');
+    form.press('Next');
+    await form.submit();
+    const [[changes, id]] = form.calls;
+    assert.equal(id, request.id);
+    assert.equal(changes.peopleNeeded, 1);
+    form.unmount();
+    // The server retains the campus and size but sets room_location to the pickup stop.
+    const edited = { ...request, ...changes, campus: request.campus, roomLocation: changes.pickupLocation };
+    const viewer = screen({ userId: 'viewer' });
+    await show(viewer, edited);
+    assert.ok(viewer.text().includes(description));
+    assert.equal(viewer.text().split('Burnaby').length, legacy ? 2 : 1);
+    assert.doesNotMatch(viewer.text(), /Small item/);
+    const reopened = await openForm(undefined, { ...options, loadRequest: async () => edited });
+    assert.equal(reopened.field('Description').props.value, description);
+    reopened.unmount();
+  }
 });
 
 test('active owners start in Offers and return there using either back control', async () => {
