@@ -74,7 +74,7 @@ function ContactCard({ userId, requestId, profileId, role, compact = false, vari
       foreground.current = next === 'active';
       if (!foreground.current) {
         ++epoch.current; reading.current = null;
-        setContact(null);
+        setContact(null); setOpenError('');
         openingOperation.current = null; setOpening(false);
       }
       else if (focused.current) void load();
@@ -95,7 +95,7 @@ function ContactCard({ userId, requestId, profileId, role, compact = false, vari
       }
     } catch {
       if (focused.current && foreground.current && epoch.current === started) {
-        if (actionOnly) {
+        if (variant === 'message') {
           confirm('Couldn’t open chat', 'Check your connection and refresh the request', 'Close', {
             text: 'Try again', onPress: () => { if (epoch.current === started) void open(); },
           });
@@ -106,6 +106,18 @@ function ContactCard({ userId, requestId, profileId, role, compact = false, vari
     }
   };
 
+  // Helper icons can be inside a native sheet. A second modal can be
+  // refused on iOS and leave the global confirmation queue blocked.
+  if (variant === 'icon' && openError) {
+    const failedAt = epoch.current;
+    return <View style={styles.retry}>
+      <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{openError}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Try again to message ${displayName || role}`}
+        style={styles.button} onPress={() => { if (failedAt === epoch.current) void open(); }}>
+        <Text style={styles.buttonText}>Try again</Text>
+      </Pressable>
+    </View>;
+  }
   if (actionOnly) {
     const iconOnly = variant === 'icon';
     return <Pressable accessibilityRole="button" accessibilityLabel={`Message ${displayName || role}`}
@@ -177,6 +189,7 @@ const styles = StyleSheet.create({
   meta: { flexWrap: 'wrap', flexDirection: 'row', columnGap: 10, rowGap: 2 },
   detail: { color: '#635C5C', fontSize: 13, flexShrink: 1 },
   action: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  retry: { width: '100%', gap: 8, paddingVertical: 6 },
   pressed: { backgroundColor: '#FBECEE' },
   icon: { width: 48, height: 48, borderRadius: 24 },
   message: { minHeight: 50, padding: 10, borderRadius: 15, borderWidth: 1, borderColor: '#DBC4C8' },

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMotionAllowed } from '@/lib/motionPreference';
 
@@ -41,12 +41,12 @@ export function ConfirmationProvider({ children }: { children: ReactNode }) {
     },
   }), []);
 
-  function finish(approved: boolean) {
+  const finish = useCallback((approved: boolean) => {
     // Consume synchronously so two taps or a late event cannot submit twice.
     if (!prompt || current.current !== prompt) return;
     controls.dismiss(prompt.owner);
     if (approved) prompt.action.onPress();
-  }
+  }, [controls, prompt]);
 
   return (
     <ConfirmationContext.Provider value={controls}>
@@ -60,11 +60,22 @@ function ConfirmationDialog({ prompt, finish }: { prompt: Prompt; finish: (appro
   const heading = useRef<Text>(null);
   const insets = useSafeAreaInsets();
   const motion = useMotionAllowed();
+  const shown = useRef<Prompt | null>(null);
+  // iOS can refuse a native presentation without calling onShow. Release
+  // only that unseen prompt so a later confirmation can still open.
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const timeout = setTimeout(() => {
+      if (shown.current !== prompt) finish(false);
+    }, 5000);
+    return () => clearTimeout(timeout);
+  }, [finish, prompt]);
   const dismiss = () => finish(false);
   const { title, details, cancel, action } = prompt;
   return (
     <Modal visible transparent animationType={motion ? 'fade' : 'none'} onRequestClose={dismiss}
       accessibilityLabel={title} onShow={() => {
+        shown.current = prompt;
         if (heading.current) AccessibilityInfo.sendAccessibilityEvent?.(heading.current, 'focus');
       }}>
       <View style={[styles.overlay, {

@@ -14,6 +14,17 @@ function callName(expression) {
   return ts.isPropertyAccessExpression(callee) ? callee.name.text : callee.text;
 }
 
+// The panel passes the offer itself. Dispatch passes its ID, directly or
+// through offer?.id. Neither a missing argument nor a placeholder is usable.
+function isVariable(node) {
+  return node && ts.isIdentifier(node) && node.text !== 'undefined';
+}
+
+function isOfferId(node) {
+  return isVariable(node) || (node && ts.isPropertyAccessExpression(node) &&
+    node.name.text === 'id' && isVariable(node.expression));
+}
+
 function checkTeamClient(files) {
   let rpc = false, cancel = false, dispatch = false;
   const reads = new Set(), complete = new Set(), leave = new Set();
@@ -24,7 +35,7 @@ function checkTeamClient(files) {
       if (ts.isPropertyAccessExpression(node)) reads.add(node.name.text);
       if (ts.isCallExpression(node)) {
         const name = callName(node.expression);
-        const [first, second, action] = node.arguments;
+        const [first, second, action, offerId] = node.arguments;
         const literal = first && ts.isStringLiteralLike(first) ? first.text : null;
         if (name === 'rpc' && literal === 'change_request_team' && second && ts.isObjectLiteralExpression(second)) {
           const keys = new Set(second.properties.map(p => p.name?.text));
@@ -33,12 +44,12 @@ function checkTeamClient(files) {
         }
         if (name === 'changeRequestTeam' && action) {
           if (ts.isStringLiteralLike(action) && action.text === 'cancel') cancel = true;
-          if (ts.isIdentifier(action)) dispatch = true;
+          if (isVariable(action) && isOfferId(offerId)) dispatch = true;
         }
         // The panel shares one callback for completion and a helper leaving.
         // Its local variable name can change in a minified bundle.
         if (name && literal === 'complete' && !second) complete.add(file + ':' + name);
-        if (name && literal === 'leave' && second) leave.add(file + ':' + name);
+        if (name && literal === 'leave' && isVariable(second)) leave.add(file + ':' + name);
       }
       ts.forEachChild(node, visit);
     }

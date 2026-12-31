@@ -80,8 +80,9 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
   const focused = useRef(false);
   const focusEpoch = useRef(0);
   const sequence = useRef(0);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (reloadOffers = false) => {
     if (!focused.current) return;
+    if (reloadOffers) setManualRefresh(n => n + 1);
     const ticket = ++sequence.current;
     setLoading(true); setError('');
     try {
@@ -183,8 +184,7 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
   const revision = `${request.offerRound ?? 1}:${request.status}:${request.teamRevision ?? ''}`;
   const refreshAll = () => {
     if (disabled) return;
-    setManualRefresh(n => n + 1);
-    void refresh();
+    void refresh(true);
   };
   const legacy = request.teamRevision == null;
   const small = width / fontScale < 340;
@@ -336,7 +336,7 @@ function CampusRoute({ request: r, small }: { request: CampusRequest; small: boo
         </View>
       </View>
     </View>
-    {pickup && r.peopleNeeded == null && <View style={styles.meta}>
+    {pickup && (r.peopleNeeded == null || r.category === 'PICKUP') && <View style={styles.meta}>
       <Text style={styles.detail}>{[r.campus, r.roomLocation !== r.pickupLocation && r.roomLocation !== r.dropoffLocation && r.roomLocation].filter(Boolean).join(', ')}</Text>
       {!!r.itemSize && <Text style={styles.detail}>{r.itemSize} item</Text>}
     </View>}

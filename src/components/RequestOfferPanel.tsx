@@ -39,12 +39,13 @@ function Button({ label, onPress, disabled, secondary, plain }: {
   </Pressable>;
 }
 
-function Sheet({ title, close, children, scrollRef, onResize }: {
+function Sheet({ title, close, children, scrollRef, onResize, visible = true, onDismiss }: {
   title: string; close: () => void; children: React.ReactNode;
+  visible?: boolean; onDismiss?: () => void;
   scrollRef?: React.Ref<ScrollView>; onResize?: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  return <Modal visible transparent animationType="slide" onRequestClose={close} accessibilityLabel={title}>
+  return <Modal visible={visible} onDismiss={onDismiss} transparent animationType="slide" onRequestClose={close} accessibilityLabel={title}>
     <KeyboardAvoidingView style={s.overlay}
       behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={StyleSheet.absoluteFill} />
@@ -65,6 +66,8 @@ export default function RequestOfferPanel({ request, owner, rows, ready, hasMore
   const small = width / fontScale < 340;
   const [choice, setChoice] = useState<string | null>(null);
   const [replacing, setReplacing] = useState(false);
+  const [dismissal, setDismissal] = useState<{ offer: RequestOffer; present: () => void } | null>(null);
+  const pendingDismissal = useRef<typeof dismissal>(null);
   const [compose, setCompose] = useState(false);
   const composer = useRef<ScrollView>(null);
   const messageTop = useRef(0);
@@ -76,7 +79,10 @@ export default function RequestOfferPanel({ request, owner, rows, ready, hasMore
       composer.current?.scrollTo({ y: Math.max(0, messageTop.current - 8), animated: false });
     }
   };
-  const close = useCallback(() => { typing.current = false; setChoice(null); setReplacing(false); setCompose(false); }, []);
+  const close = useCallback(() => {
+    typing.current = false; pendingDismissal.current = null;
+    setDismissal(null); setChoice(null); setReplacing(false); setCompose(false);
+  }, []);
   useFocusEffect(useCallback(() => close, [close]));
   const taking = isTakingOffers(request);
   const round = request.offerRound ?? 1;
@@ -139,17 +145,31 @@ export default function RequestOfferPanel({ request, owner, rows, ready, hasMore
     else if (offer.status === 'pending') pending.push(offer);
   }
   const matches = selected.length === selectedCount;
-  const chosen = choice === null ? undefined : selected.find(o => o.id === choice) ?? pending.find(o => o.id === choice);
-  const confirmReplace = (incoming: RequestOffer, outgoing: RequestOffer) => {
+  const chosen = dismissal?.offer ?? selected.find(o => o.id === choice) ?? pending.find(o => o.id === choice);
+  const afterSheet = (present: () => void) => {
+    if (!chosen || pendingDismissal.current) return;
+    if (Platform.OS !== 'ios') {
+      close();
+      present();
+      return;
+    }
+    // Keep the sheet mounted with visible=false until iOS finishes dismissal.
+    pendingDismissal.current = { offer: chosen, present };
+    setDismissal(pendingDismissal.current);
+  };
+  const finishDismissal = () => {
+    if (!dismissal || pendingDismissal.current !== dismissal) return;
     close();
+    dismissal.present();
+  };
+  const confirmReplace = (incoming: RequestOffer, outgoing: RequestOffer) => afterSheet(() => {
     confirm(`Replace ${fullName(outgoing)}?`, `${fullName(incoming)} takes their place. The same ${price} points stay reserved. ${fullName(outgoing)} returns to the offer list.`,
       'Keep helper', { text: 'Replace helper', onPress: () => team('replace', incoming, outgoing) });
-  };
-  const remove = (offer: RequestOffer) => {
-    close();
+  });
+  const remove = (offer: RequestOffer) => afterSheet(() => {
     confirm(`Remove ${fullName(offer)}?`, `This releases ${price} points without paying the helper.${taking ? ' Their offer will be available again.' : ''}`, 'Keep helper',
       { text: 'Remove helper', style: 'destructive', onPress: () => team('remove', offer) });
-  };
+  });
   const complete = () => {
     const total = price * selectedCount;
     const to = selected.length === 1 ? fullName(selected[0]) : `${selectedCount} helpers`;
@@ -209,16 +229,19 @@ export default function RequestOfferPanel({ request, owner, rows, ready, hasMore
       {ready && !pending.length && !hasMore && <Text style={s.body}>{selectedCount ? 'No other offers yet' : 'New offers will appear here'}</Text>}
     </View>}
     {!taking && <Text style={s.body}>Offers closed</Text>}
-    {chosen && <Sheet title={fullName(chosen)} close={close}>
+    {chosen && <Sheet title={fullName(chosen)} close={close} visible={!dismissal} onDismiss={finishDismissal}>
       {row(chosen, true)}
       {!!chosen.message && <Text style={s.body}>{chosen.message}</Text>}
       {chosen.status === 'pending' && taking && !replacing && <>
         {!atCapacity && <Button label={`Add ${firstName(chosen)} for ${price} pts`} disabled={!ready || !matches}
-          onPress={() => { close(); if (teamEnabled) team('add', chosen); else decide('accepted', chosen); }} />}
+          onPress={() => {
+            if (teamEnabled) { close(); team('add', chosen); }
+            else afterSheet(() => decide('accepted', chosen));
+          }} />}
         {running && !!selected.length && <Button secondary={!atCapacity} disabled={!ready || !matches}
           label={selected.length === 1 ? `Replace ${firstName(selected[0])}` : 'Replace a helper'}
           onPress={() => selected.length === 1 ? confirmReplace(chosen, selected[0]) : setReplacing(true)} />}
-        <Button label="Decline offer" plain disabled={!ready} onPress={() => { close(); decide('rejected', chosen); }} />
+        <Button label="Decline offer" plain disabled={!ready} onPress={() => afterSheet(() => decide('rejected', chosen))} />
       </>}
       {chosen.status === 'pending' && taking && replacing && selected.map(o =>
         <Button key={o.id} secondary label={`Replace ${fullName(o)}`} disabled={!ready || !matches} onPress={() => confirmReplace(chosen, o)} />)}
@@ -243,7 +266,7 @@ const s = StyleSheet.create({
   body: { fontSize: 15, color: '#635C5C', lineHeight: 22 },
   pending: { marginTop: 24 },
   finish: { marginTop: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 82, gap: 4 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: 82, gap: 4 },
   picked: { backgroundColor: '#F8F5F5', borderRadius: 16, paddingHorizontal: 8, marginHorizontal: -8, marginBottom: 6 },
   hairline: { borderBottomColor: '#ECE3E3', borderBottomWidth: 1 },
   profile: { flex: 1, alignItems: 'center', gap: 10, flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 14 },

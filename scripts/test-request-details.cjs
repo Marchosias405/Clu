@@ -232,6 +232,9 @@ test('delivery details show each stop once and hide legacy size and campus field
   const legacy = screen({ userId: 'viewer' });
   await show(legacy, row(delivery));
   assert.match(legacy.text(), /Burnaby.*Medium item/);
+  const edited = screen({ userId: 'viewer' });
+  await show(edited, row({ ...delivery, category: 'PICKUP', peopleNeeded: 1, roomLocation: 'AQ 3000' }));
+  assert.match(edited.text(), /PickupBookstoreDrop-offLibrary.*Burnaby, AQ 3000.*Medium item/);
 });
 
 test('active owners start in Offers and return there using either back control', async () => {
@@ -290,6 +293,35 @@ test('a delayed completion refreshes Details after Offers unmounts without a pol
     assert.ok(app.button('Archive Request'));
     assert.equal(app.button('Cancel Request'), undefined);
   }
+});
+
+test('returning to Offers before a decline commits reloads the replacement list', async () => {
+  const app = screen();
+  const request = row({ teamRevision: 1, points: 10 });
+  await show(app, request);
+  const props = () => app.component('RequestOffers').props;
+  const initial = mountOffers(props());
+  const rows = initial.rows.get('owner');
+  Object.assign(rows[0], { status: 'pending', request_status: 'open' });
+  initial.blur(); initial.focus();
+  await initial.settle();
+  initial.panel().decide('rejected', initial.panel().rows[0]);
+  initial.alerts.at(-1).action.onPress();
+  app.press('Details');
+  initial.blur();
+  app.press('Offers');
+  const reopened = mountOffers(props());
+  reopened.rows.set('owner', rows);
+  reopened.blur(); reopened.focus();
+  await reopened.settle();
+  assert.equal(reopened.panel().rows[0].status, 'pending');
+
+  initial.mutations[0].resolve();
+  await app.settle();
+  await show(app, request); // Declining an offer leaves the request revision unchanged.
+  reopened.updateProps(props());
+  await reopened.settle();
+  assert.equal(reopened.panel().rows[0].status, 'rejected');
 });
 
 test('owner controls follow request status and other students cannot edit or cancel', async () => {

@@ -11,27 +11,32 @@ const code = ts.transpileModule(fs.readFileSync(fileName, 'utf8'), {
   fileName, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
 
-function harness() {
-  let prompt, controls, ref, blur, calls = 0;
+function harness(platform = 'android') {
+  let prompt, controls, blur, calls = 0, cursor = 0, cleanup;
+  const refs = [], timers = new Set();
   const element = (type, props) => ({ type, props });
   const modules = {
     react: {
       createContext: () => ({ Provider: 'Provider' }), useContext: () => controls,
-      useRef: value => typeof value === 'symbol' ? { current: value } : ref ??= { current: value },
+      useRef: value => typeof value === 'symbol' ? { current: value } : refs[cursor++] ??= { current: value },
+      useEffect: fn => { cleanup?.(); cleanup = fn(); },
       useState: () => [prompt, value => { prompt = value; }],
       useCallback: fn => fn, useMemo: fn => controls ??= fn(),
     },
     'react/jsx-runtime': { jsx: element, jsxs: element },
     'expo-router': { useFocusEffect: fn => { blur = fn(); } },
-    'react-native': { Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+    'react-native': { Platform: { OS: platform }, Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
       StyleSheet: { create: styles => styles }, Keyboard: { dismiss() {} } },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
     '@/lib/motionPreference': { useMotionAllowed: () => false },
   };
   const api = {};
-  vm.runInNewContext(code, { exports: api, require: name => modules[name] }, { filename: fileName });
+  vm.runInNewContext(code, { exports: api, require: name => modules[name],
+    setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+  }, { filename: fileName });
   const render = () => {
+    cursor = 0;
     const tree = api.ConfirmationProvider({ children: 'Stack' });
     const dialog = tree.props.children[1];
     return dialog && dialog.type(dialog.props);
@@ -39,7 +44,9 @@ function harness() {
   render();
   const show = api.useConfirmation();
   const open = () => show('Add CMPT 120?', 'Burnaby', 'Cancel', { text: 'Add course', onPress: () => { calls++; } });
-  return { render, open, blur, calls: () => calls };
+  return { render, open, blur, calls: () => calls, expire: () => {
+    for (const fn of [...timers]) { timers.delete(fn); fn(); }
+  } };
 }
 
 function button(node, label) {
@@ -68,6 +75,23 @@ test('Back, cancel and screen blur dismiss a private confirmation without commit
     assert.ok(app.render());
     assert.equal(app.calls(), 0);
   }
+});
+
+test('a dropped iOS modal releases the prompt without approving it, but a visible one stays open', () => {
+  const app = harness('ios');
+  app.open();
+  const dropped = app.render();
+  app.expire();
+  assert.ok(!app.render());
+  app.open();
+  const next = app.render();
+  next.props.onShow();
+  app.expire();
+  assert.ok(app.render());
+  button(dropped, 'Add course')();
+  assert.equal(app.calls(), 0);
+  button(next, 'Add course')();
+  assert.equal(app.calls(), 1);
 });
 
 test('double taps cannot replace or commit the same confirmation twice', () => {

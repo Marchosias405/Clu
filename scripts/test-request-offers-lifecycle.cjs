@@ -11,11 +11,6 @@ const compile = file => ts.transpileModule(fs.readFileSync(path.join(root, file)
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true,
 } }).outputText;
 const compiled = compile('src/components/RequestOffers.tsx');
-const requests = {};
-vm.runInNewContext(compile('src/lib/requests.ts'), { exports: requests, require(name) {
-  assert.ok(['./supabase', './serverClock', './profiles', './points', './offers'].includes(name), name);
-  return {};
-} });
 
 function deferred() {
   let resolve, reject;
@@ -118,7 +113,6 @@ function harness(detailProps = {}) {
     '../context/AuthContext': { useAuth: () => ({ user: { id: userId } }) },
     '../context/RequestsContext': { useRequests: () => ({ invalidate: () => { invalidations += 1; } }) },
     '../lib/offers': api,
-    '../lib/requests': requests,
     './RequestOfferPanel': { default: 'RequestOfferPanel', __esModule: true },
   };
   vm.runInNewContext(compiled, { exports, require: name => {
@@ -184,6 +178,7 @@ function harness(detailProps = {}) {
   render();
   return { settle, blur, focus, press, button, confirmWithdrawal, mutations, calls, rows, alerts,
     panel: () => allNodes(tree).find(node => node.type === 'RequestOfferPanel')?.props,
+    updateProps: next => { Object.assign(props, next); dirty = true; render(); },
     content: () => textOf(tree), invalidations: () => invalidations, changed: () => changed,
     setOffline: value => { readOffline = value; },
     switchAccount: value => { userId = value; dirty = true; render(); },
@@ -329,13 +324,36 @@ if (require.main === module) (async () => {
     const app = harness();
     await app.settle();
     const rows = app.rows.get('helper-a');
-    for (let i = 1; i <= 20; i++) rows.push({ ...offer('helper-a'), id: 'offer-' + i, request_title: 'Post #' + i });
+    for (let i = 1; i <= 20; i++) rows.push({ ...offer('helper-a'), id: 'offer-' + i, request_id: 'request-' + i, request_title: 'Post #' + i });
     app.press('Refresh offers'); await app.settle();
     rows.unshift(offer('latest'));
     app.press('Load more offers'); await app.settle();
     assert.equal(app.calls.at(-1).offset, 20);
     assert.deepEqual(app.content().match(/Post #\d+/g), Array.from({ length: 20 }, (_, i) => 'Post #' + (i + 1)));
     pass('overlapping offer pages retain the original order and show each offer only once');
+  }
+  {
+    const request = { id: 'job', ownerId: 'owner', offerRound: 1, points: 10 };
+    const app = harness({ requestId: request.id, request });
+    const rows = Array.from({ length: 21 }, (_, i) => ({ ...offer('helper-' + i), request_id: request.id }));
+    rows[18].status = 'withdrawn';
+    app.rows.set(request.ownerId, rows);
+    app.blur(); app.focus(); await app.settle();
+    assert.equal(app.panel().rows.length, 20);
+    // Two new offers push the last two helpers onto the next page.
+    Object.assign(rows[18], { id: 'new-action', status: 'pending', message: 'Available again' });
+    rows[19].message = 'Updated';
+    rows.unshift(...['new-a', 'new-b'].map(id => ({ ...offer(id), request_id: request.id })));
+    app.press('Load more offers'); await app.settle();
+    const panel = app.panel();
+    assert.deepEqual(Array.from(panel.rows, row => row.id), rows.slice(2).map(row => row.id));
+    assert.equal(panel.rows[18].message, 'Available again');
+    assert.equal(panel.rows[19].message, 'Updated');
+    panel.decide('rejected', panel.rows[18]);
+    app.alerts.at(-1).action.onPress();
+    assert.equal(app.mutations[0].offerId, 'new-action');
+    app.mutations[0].resolve(); await app.settle();
+    pass('overlapping offers replace old action IDs in place while preserving other helpers');
   }
   for (const fails of [false, true]) {
     const app = harness();

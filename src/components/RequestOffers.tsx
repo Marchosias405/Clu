@@ -5,16 +5,25 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { useRequests } from '../context/RequestsContext';
-import { appendRequestPage } from '../lib/requests';
 import { changeRequestTeam, type TeamAction, decideOffer, loadOfferPage, offerError, renewOffer, submitOffer, type OfferAction, type RequestOffer } from '../lib/offers';
 import type { CampusRequest } from '../types';
 import RequestLayout from "@/components/RequestLayout";
 import RequestOfferPanel from './RequestOfferPanel';
 
-type Props = { request?: CampusRequest; requestId?: string; manualRefresh?: number; ratingsRevision?: number; onChanged?: () => Promise<void> };
+type Props = { request?: CampusRequest; requestId?: string; manualRefresh?: number; ratingsRevision?: number; onChanged?: (reloadOffers?: boolean) => Promise<void> };
 type OfferTerms = { round: number; points: number };
 const offerDisclosure = 'The poster will see your name, major, year, reliability rating and whether you’ve verified your SFU email, even if your profile is hidden.';
 const labels = { pending: 'Pending', accepted: 'Accepted', rejected: 'Not selected', withdrawn: 'Withdrawn' };
+
+// Re-offering rotates the action ID. Map updates keep the original position
+// while replacing every field with the most recent page's version.
+function mergeOfferPage(previous: RequestOffer[], page: RequestOffer[]) {
+  const offers = new Map<string, RequestOffer>();
+  for (const row of [...previous, ...page]) {
+    offers.set(`${row.request_id}:${row.offering_user_id}`, row);
+  }
+  return Array.from(offers.values());
+}
 
 export default function RequestOffers({ request, requestId, manualRefresh = 0, ratingsRevision = 0, onChanged }: Props) {
   const confirmAction = useConfirmation();
@@ -51,7 +60,7 @@ export default function RequestOffers({ request, requestId, manualRefresh = 0, r
       const result = await loadOfferPage(userId, requestId ?? null, append ? offset.current : 0);
       if (ticket !== generation.current || currentScope.current !== scope || !active.current) return false;
       setLoadedScope(scope);
-      setItems(previous => append ? appendRequestPage(previous, result.items) : result.items);
+      setItems(previous => append ? mergeOfferPage(previous, result.items) : result.items);
       offset.current = result.nextOffset; setHasMore(result.hasMore); setError('');
       return true;
     } catch (failure) {
@@ -121,9 +130,10 @@ export default function RequestOffers({ request, requestId, manualRefresh = 0, r
       }
       if (currentScope.current === scope) {
         if (committed) {
-          // Switching tabs unmounts Offers but leaves Details focused.
-          // Each refresh checks its own screen before starting a read.
-          await Promise.all([changed.current?.(), fetchPage()]);
+          // A replacement Offers tab may already have read the old rows.
+          // Ask its parent to refresh it only when this list is gone.
+          if (active.current) await Promise.all([changed.current?.(), fetchPage()]);
+          else await changed.current?.(true);
         } else if (active.current && focusEpoch.current !== epoch) {
           // Refocusing during a failed mutation skipped the initial read.
           const refreshEpoch = focusEpoch.current;

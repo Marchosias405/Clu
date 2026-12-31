@@ -30,6 +30,12 @@ test('Preview requires team settlement on the actual source and the exported web
   const entry = teamFixture;
   const verify = source => checkTeamClient({ 'entry-minified.js': source });
   verify(entry);
+  // Metro can shorten the offer variable while preserving the optional ID read.
+  verify(entry.replace('u,r,a,id', 'u,r,a,o?.id,x').replace("'leave', offer", "'leave', e"));
+  for (const missing of ['', ',undefined', ',null', ',void 0']) {
+    assert.throws(() => verify(entry.replace('u,r,a,id', 'u,r,a' + missing)), /team support/);
+    assert.throws(() => verify(entry.replace("'leave', offer", "'leave'" + missing)), /team support/);
+  }
   for (const token of ['change_request_team', 'p_expected_revision', 'team_revision', 'selected_helper_count',
     "'cancel'", "'complete'", "'leave'", 'changeRequestTeam)(u,r,a,id']) {
     // Comments, inactive UI copy and older single-helper calls are insufficient.

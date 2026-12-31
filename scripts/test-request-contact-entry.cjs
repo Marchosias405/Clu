@@ -368,6 +368,44 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     app.writes[0].resolve(); await app.settle();
     pass('replacement confirms both students and sends the incoming and outgoing offers in order');
   }
+  for (const [helper, button, action] of [
+    ['Sam Lee', 'Replace Kai', 'Replace helper'],
+    ['Kai Wu', 'Remove helper', 'Remove helper'],
+    ['Sam Lee', 'Decline offer', 'Decline'],
+  ]) {
+    const app = harness('offers', { platform: 'ios', userId: B, props: { request: team }, rows: [kai, sam] });
+    await app.settle();
+    app.choose(helper);
+    app.press(button);
+    assert.equal(app.prompts.length, 0, 'no second native modal during sheet dismissal');
+    const sheet = app.nodes().find(n => n.type === 'Modal');
+    assert.equal(sheet.props.visible, false);
+    sheet.props.onDismiss();
+    sheet.props.onDismiss();
+    assert.equal(app.prompts.length, 1);
+    assert.equal(app.writes.length, 0);
+    app.confirm(action);
+    assert.equal(app.writes.length, 1);
+    app.writes[0].resolve();
+    await app.settle();
+  }
+  pass('iOS waits for the helper sheet to finish dismissing before asking for confirmation');
+  {
+    const app = harness('offers', { platform: 'ios', userId: B, props: { request: team }, rows: [kai, sam] });
+    await app.settle();
+    app.choose('Kai Wu');
+    app.press('Remove helper');
+    const sheet = app.nodes().find(n => n.type === 'Modal');
+    app.blur();
+    sheet.props.onDismiss();
+    assert.equal(app.prompts.length, 0);
+    assert.equal(app.writes.length, 0);
+    app.focus();
+    await app.settle();
+    app.press('Confirm completion');
+    assert.equal(app.prompts.length, 1);
+    pass('leaving during dismissal prevents a stale prompt and completion still opens directly');
+  }
   {
     const request = { ...team, peopleNeeded: 1 };
     const student = harness('offers', { props: { request }, rows: [] });
@@ -633,6 +671,34 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     assert.equal(badges().length, 0);
   }
   pass('poster status appears beside the name for explicit booleans and clears on background');
+  {
+    const owner = harness('offers', { platform: 'ios', userId: B, props: { request: team }, rows: [sam, kai] });
+    await owner.settle();
+    owner.choose('Sam Lee');
+    const sheet = owner.nodes().find(node => node.type === 'Modal');
+    const contact = nodes(sheet).find(node => node.type === 'RequestContact');
+    const app = harness('contact', { platform: 'ios', userId: B, props: contact.props });
+    app.nodes().find(n => n.props.accessibilityLabel === 'Message Sam Lee').props.onPress();
+    app.opens[0].reject(Error('private server diagnostic'));
+    await app.settle();
+    assert.equal(app.prompts.length, 0);
+    assert.ok(owner.nodes().includes(sheet));
+    assert.ok(app.nodes().some(n => n.props.accessibilityRole === 'alert' && textOf(n).includes('Unable to open this chat')));
+    assert.doesNotMatch(app.content(), /private server diagnostic/);
+    const retry = app.button('Try again');
+    retry.props.onPress(); retry.props.onPress();
+    await app.settle();
+    assert.equal(app.opens.length, 2);
+    assert.deepEqual(app.opens[1].args, [B, REQUEST, A]);
+    assert.doesNotMatch(app.content(), /Try again/);
+    app.opens[1].resolve(CHAT);
+    await app.settle();
+    await owner.settle();
+    assert.equal(app.navigation.length, 1);
+    assert.equal(app.navigation[0].params.id, CHAT);
+    assert.ok(!owner.nodes().some(n => n.type === 'Modal'));
+    pass('an iOS helper sheet keeps chat failure and retry inline without registering a second modal');
+  }
   for (const variant of ['icon', 'message']) {
     let navigations = 0;
     const app = harness('contact', { props: { variant, displayName: 'Student B', onOpen: () => navigations++ } });
