@@ -545,6 +545,98 @@ test('an edit draft belongs to its request and is ignored if the saved request h
   assert.equal(refreshed.field('Points per person').props.value, '12');
 });
 
+for (const type of ['Delivery', 'Pickup', 'Event Help', 'Study Help']) {
+  test('Android preserves hidden ' + type + ' location edits through draft restore, reopen and submission', async () => {
+    const route = type === 'Delivery' || type === 'Pickup';
+    for (const edit of [true, false]) {
+      const storage = memoryStorage();
+      const store = loadDraftStore(storage);
+      const row = {
+        id: 'job', ownerId: 'poster', status: 'open', category: type.toUpperCase(), title: 'Help needed',
+        campus: 'Burnaby', roomLocation: 'Library lobby', description: 'Meet by the door', points: 10,
+        deadlineAt: campusTime.campusEndOfDay(relativeDay(2)).toISOString(),
+        ...(route && { pickupLocation: 'Bookstore', dropoffLocation: 'Gym', itemSize: 'Large' }),
+      };
+      const options = { storage, editId: edit ? row.id : undefined, loadRequest: async () => row };
+      const key = store.requestDraftKey('poster', options.editId);
+      const initial = edit ? { ...store.formFromRequest(row), description: row.description } : { ...store.emptyRequestForm };
+      delete initial.peopleNeeded;
+      await store.saveRequestDraft(key, JSON.stringify(initial), {
+        ...initial, selectedRequestType: type, requestTitle: row.title, description: row.description, pointsOffered: '10',
+        campus: 'Surrey', roomLocation: 'Station entrance', pickupLocation: 'Bookstore', dropoffLocation: 'Gym',
+      });
+      const location = route ? 'Surrey, Station entrance' : 'Surrey';
+      const description = location + (edit && type === 'Delivery' ? ', Large item' : '') + '\n\nMeet by the door';
+      const form = await openForm(undefined, options);
+      assert.equal(form.field('Description').props.value, description);
+      if (!route) assert.equal(form.field('Location').props.value, 'Station entrance');
+      form.unmount();
+      const reopened = await openForm(undefined, options);
+      assert.equal(reopened.field('Description').props.value, description);
+      reopened.fill('Description', description + ' at noon');
+      reopened.press('Next');
+      await reopened.submit();
+      assert.equal(reopened.calls.length, 1, reopened.text());
+      assert.equal(reopened.calls[0][0].description, description + ' at noon');
+      assert.equal(await storage.getItem(key), null);
+      reopened.unmount();
+    }
+  });
+}
+
+test('Android keeps a new legacy room without the default campus and ignores rooms from switching categories', async () => {
+  const storage = memoryStorage();
+  const store = loadDraftStore(storage);
+  const old = { ...store.emptyRequestForm };
+  delete old.peopleNeeded;
+  await store.saveRequestDraft(store.requestDraftKey('poster'), JSON.stringify(old), {
+    ...old, roomLocation: 'Loading bay', description: 'Bring the parcel',
+  });
+  const delivery = await openForm(undefined, { storage });
+  assert.equal(delivery.field('Description').props.value, 'Loading bay\n\nBring the parcel');
+  delivery.unmount();
+
+  const current = await openForm(undefined, { storage });
+  fillTask(current, 'Study help');
+  current.press('Request type, Study help');
+  current.press('Delivery');
+  current.fill('Description', 'Deliver the posters');
+  await current.settle();
+  current.unmount();
+  const restored = await openForm(undefined, { storage });
+  assert.equal(restored.field('Description').props.value, 'Deliver the posters');
+  restored.press('Request type, Delivery');
+  restored.press('Study help');
+  assert.equal(restored.field('Location').props.value, '  AQ 3000  ');
+  restored.unmount();
+});
+
+test('Android replaces a previously restored delivery prefix once, ignoring rooms that repeat either stop', async () => {
+  for (const roomLocation of [' Library ', 'GYM']) {
+    const storage = memoryStorage();
+    const store = loadDraftStore(storage);
+    const row = {
+      id: 'job', ownerId: 'poster', status: 'open', category: 'DELIVERY', title: 'Help needed',
+      campus: 'Burnaby', roomLocation: 'Lobby', description: 'Bring the parcel', points: 10,
+      pickupLocation: 'Library', dropoffLocation: 'Gym', itemSize: 'Large',
+    };
+    const initial = store.formFromRequest(row);
+    const key = store.requestDraftKey('poster', row.id);
+    await store.saveRequestDraft(key, JSON.stringify(initial), {
+      ...initial, campus: 'Surrey', roomLocation, description: initial.description + ' at noon',
+    });
+    const options = { storage, editId: row.id, loadRequest: async () => row };
+    const form = await openForm(undefined, options);
+    assert.equal(form.field('Description').props.value, 'Surrey, Large item\n\nBring the parcel at noon');
+    form.fill('Description', 'Only my edited instructions');
+    await form.settle();
+    form.unmount();
+    const reopened = await openForm(undefined, options);
+    assert.equal(reopened.field('Description').props.value, 'Only my edited instructions');
+    reopened.unmount();
+  }
+});
+
 test('an older delivery draft keeps all editable text when the added context exceeds 4000 characters', async () => {
   for (const preTeam of [true, false]) {
     const storage = memoryStorage();

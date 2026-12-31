@@ -296,6 +296,35 @@ async function syntheticSignIn(client) {
     } finally { Date.now = originalNow; }
   });
 
+  await test('delayed Auth grants cannot recalibrate the clock or extend an expired session', async () => {
+    const epoch = Date.parse('2026-12-27T01:00:00Z');
+    const stored = fakeSession(epoch), raw = JSON.stringify(stored);
+    const tokenUrl = backend + '/auth/v1/token?grant_type=refresh_token';
+    // Sleep may pause the monotonic timer, or a wall-clock change may mask elapsed time.
+    for (const [wallDelay, tickDelay] of [[7200000, 7200000], [7200000, 0], [0, 7200000], [-1000, 0]]) {
+      let wall = epoch, tick = 0;
+      const calls = [];
+      const clock = load('serverClock.ts', {
+        './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+        'base64-js': require('base64-js'), 'react-native': { Platform: { OS: 'android' } },
+      }, {
+        AbortController, setTimeout, clearTimeout,
+        Date: class extends Date { static now() { return wall; } }, performance: { now: () => tick },
+        fetch: async url => {
+          calls.push(url);
+          if (url !== tokenUrl) throw Error('Offline');
+          wall += wallDelay;
+          tick += tickDelay;
+          return Response.json(stored);
+        },
+      });
+      const response = await clock.fetchWithAuthClock(tokenUrl);
+      assert.deepEqual(await response.json(), stored);
+      assert.equal(await clock.forAuthScheduler(raw), raw, 'use the original expiry when recalibration fails');
+      assert.deepEqual(calls, [tokenUrl, backend + '/auth/v1/settings']);
+    }
+  });
+
   await test('a failed clock refresh shares a retry delay and keeps elapsed server time', async () => {
     let tick = 0, requests = 0;
     const epoch = Date.parse('2026-12-27T01:00:00Z');

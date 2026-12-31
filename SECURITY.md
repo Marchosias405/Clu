@@ -43,7 +43,7 @@ $env:CAMPUSCLUTCH_TEST_MAIL_PORT = '54424'
 The offer test retries cleanup while a lock persists, even with redirected output or an inherited `CI` setting. GitHub's database job has a 25-minute timeout. For a shorter local run, use `node scripts/test-offers-local.cjs --bounded-cleanup` to stop after a 30-second attempt and a 60-second retry.
 
 1. If cleanup reports a SQL error or runs out of retries, keep the printed `--retry-cleanup` command private. Copy the entire command, including its checksum.
-2. Fix the SQL error or release the lock. Set `CAMPUSCLUTCH_TEST_DB_PORT` to the original disposable database port. Unset it for the default port 54322.
+2. Fix the SQL error or release the lock. Check that the printed `CAMPUSCLUTCH_TEST_DB_PORT` matches the original disposable database. The command sets it for that retry only.
 3. Run the printed command. It checks the original database instance and Auth table before deleting test data. Look for `Verified local fixture cleanup.` before reusing the stack.
 
 Running the full test again creates different accounts. Discard the disposable stack if cleanup cannot be verified, the command came from an incompatible older revision or the test was interrupted without a receipt.

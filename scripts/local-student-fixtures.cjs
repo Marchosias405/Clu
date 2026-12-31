@@ -195,8 +195,12 @@ function cleanupStudentFixtures(scope, fixtures, options = {}) {
       const timeout = error.code === 'ETIMEDOUT';
       if (!timeout || (attempt > 1 && !waitForLocks)) {
         const reason = timeout ? 'Cleanup timed out twice.' : 'Fixture cleanup failed.';
-        throw new Error(reason + ' Fix the cause and retry on the original disposable database:\n' +
-          'node scripts/local-student-fixtures.cjs --retry-cleanup ' + receipt, { cause: error });
+        // Standalone fixtures may have ignored an inherited port. Pin the selected
+        // one for just the retry process, including when pasted into PowerShell.
+        const setting = 'CAMPUSCLUTCH_TEST_DB_PORT=' + port;
+        const command = 'node scripts/local-student-fixtures.cjs --retry-cleanup ' + receipt;
+        const retry = process.platform === 'win32' ? `cmd /d /c "set ${setting}&& ${command}"` : `${setting} ${command}`;
+        throw new Error(reason + ' Fix the cause and retry on the original disposable database:\n' + retry, { cause: error });
       }
       if (attempt === 2) console.warn('Fixture cleanup is still waiting. Release local locks to finish, or press Ctrl+C and discard this disposable stack.');
     }

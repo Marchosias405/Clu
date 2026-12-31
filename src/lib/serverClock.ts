@@ -39,15 +39,22 @@ function trustedTime(tick = performance.now(), wall = Date.now()) {
   sample.drifted = true;
 }
 
+function withinSampleWindow(elapsedMs: number) {
+  return elapsedMs >= 0 && elapsedMs <= 5000;
+}
+
 // A fresh token response can recover a skewed device even if the browser
 // hides every Date header. Never infer the current time from a stored token.
 export const fetchWithAuthClock: typeof fetch = async (input, init) => {
+  const started = typeof input === 'string' && input.startsWith(env.supabaseUrl + '/auth/v1/token?')
+    ? { tick: performance.now(), wall: Date.now() } : undefined;
   const response = await fetch(input, init);
-  if (response.ok && !response.redirected && typeof input === 'string' &&
-      input.startsWith(env.supabaseUrl + '/auth/v1/token?') && trustedTime() === undefined) {
+  if (started && response.ok && !response.redirected && trustedTime() === undefined) {
     try {
       const { expires_at, expires_in } = await response.clone().json();
-      if (trustedTime() === undefined && Number.isSafeInteger(expires_at) && Number.isSafeInteger(expires_in) && expires_in > 0) {
+      // Check after reading the body. Sleep may pause performance.now(), and the wall clock can change.
+      if (withinSampleWindow(performance.now() - started.tick) && withinSampleWindow(Date.now() - started.wall) &&
+          trustedTime() === undefined && Number.isSafeInteger(expires_at) && Number.isSafeInteger(expires_in) && expires_in > 0) {
         recordTime((expires_at - expires_in) * 1000);
       }
     } catch { /* Always return the original response to Auth JS. */ }

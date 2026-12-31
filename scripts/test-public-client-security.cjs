@@ -45,7 +45,7 @@ test('local fixtures require an explicit API and database pair for alternate sta
 });
 
 // Exercise the actual helper without reading a developer's .env.local or running psql.
-function fixtureHelper({ file = '', env = {}, tty = false, argv, psql = () => assert.fail('Unexpected SQL') } = {}) {
+function fixtureHelper({ file = '', env = {}, tty = false, argv, platform = 'linux', psql = () => assert.fail('Unexpected SQL') } = {}) {
   const path = require('node:path');
   const filename = path.resolve('scripts/local-student-fixtures.cjs');
   const source = fs.readFileSync(filename, 'utf8');
@@ -58,7 +58,7 @@ function fixtureHelper({ file = '', env = {}, tty = false, argv, psql = () => as
   if (argv) fixtureRequire.main = fixture;
   require('node:vm').runInNewContext(source, {
     module: fixture, __dirname: path.dirname(filename), URL, require: fixtureRequire,
-    process: { env, argv, stdin: { isTTY: tty }, stderr: { isTTY: tty } },
+    process: { env, argv, platform, stdin: { isTTY: tty }, stderr: { isTTY: tty } },
   });
   return fixture.exports;
 }
@@ -231,11 +231,18 @@ for (const failure of ['bounded timeout', 'SQL error']) {
   });
 }
 
-function checkCleanupRecovery(failure) {
-  const env = { CI: '1', CAMPUSCLUTCH_TEST_DB_PORT: '57642', CAMPUSCLUTCH_TEST_API_PORT: '57641',
-    EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:57641', EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'local' };
+test('cleanup retry uses the selected default port even with a stale database override', () => {
+  for (const platform of ['linux', 'win32']) checkCleanupRecovery('SQL error', platform, true);
+});
+
+function checkCleanupRecovery(failure, platform = 'linux', stale = false) {
+  const file = 'EXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=default';
+  const env = { CI: '1', CAMPUSCLUTCH_TEST_DB_PORT: '57642' };
+  if (!stale) Object.assign(env, { CAMPUSCLUTCH_TEST_API_PORT: '57641', EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:57641' });
+  const port = stale ? '54322' : '57642';
   let original;
-  const stack = fixtureHelper({ env, psql(_, args, options) {
+  const stack = fixtureHelper({ file, env, platform, psql(_, args, options) {
+    assert.equal(args[args.indexOf('-p') + 1], port);
     if (options.input.startsWith('select exists')) return 'f|123:456';
     original = options.input;
     if (failure === 'SQL error') throw new Error('statement failed');
@@ -243,9 +250,16 @@ function checkCleanupRecovery(failure) {
   } }).standaloneFixtures();
   const accounts = [stack.createStudentFixture(), stack.createStudentFixture()];
   const unrelated = stack.createStudentFixture();
-  let argv;
+  let argv, retryEnv;
   assert.throws(() => stack.cleanupStudentFixtures(accounts), error => {
-    argv = error.message.split('\n').at(-1).split(' ');
+    const command = error.message.split('\n').at(-1);
+    const match = platform === 'win32'
+      ? /^cmd \/d \/c "set CAMPUSCLUTCH_TEST_DB_PORT=(\d+)&& (node .+)"$/.exec(command)
+      : /^CAMPUSCLUTCH_TEST_DB_PORT=(\d+) (node .+)$/.exec(command);
+    assert.ok(match, 'the command must set the selected port for this retry');
+    retryEnv = { ...env, CAMPUSCLUTCH_TEST_DB_PORT: match[1] };
+    argv = match[2].split(' ');
+    assert.deepEqual(argv.slice(0, 3), ['node', 'scripts/local-student-fixtures.cjs', '--retry-cleanup']);
     return failure === 'SQL error' ? error.cause.message === 'statement failed' : /timed out twice/.test(error.message);
   });
   for (const account of accounts) {
@@ -255,7 +269,7 @@ function checkCleanupRecovery(failure) {
   assert.ok(!original.includes(unrelated.email));
   assert.match(original, /pg_control_system\(\).*is distinct from '123:456'/);
   assert.ok(original.indexOf('pg_control_system()') < original.indexOf('delete from'));
-  assert.throws(() => fixtureHelper({ argv }), /original disposable database port/);
+  assert.throws(() => fixtureHelper({ argv, env: stale ? env : {} }), /original disposable database port/);
   const receipt = argv.at(-1);
   const missingAccount = receipt.replace(/-[a-f0-9]{32}/, '');
   const typo = receipt.replace(/-([a-f0-9])(?=[a-f0-9]{31})/, (_, digit) => digit === '0' ? '-1' : '-0');
@@ -263,8 +277,8 @@ function checkCleanupRecovery(failure) {
     assert.throws(() => fixtureHelper({ env, argv: [...argv.slice(0, 3), bad] }), /cleanup receipt/);
   }
   let resumed = 0;
-  fixtureHelper({ argv, env, psql(_, args, options) {
-    assert.equal(args[args.indexOf('-p') + 1], '57642');
+  fixtureHelper({ argv, env: retryEnv, psql(_, args, options) {
+    assert.equal(args[args.indexOf('-p') + 1], port);
     assert.equal(options.input, original);
     resumed++;
     return 'f';
