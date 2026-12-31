@@ -86,14 +86,17 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
     setRatingsRevision(value => value + 1);
     if (reloadHistory) setHistoryRevision(value => value + 1);
   };
-  const refresh = useCallback(async (reloadOffers = false) => {
+  const refresh = useCallback(async (reloadOffers = false, onLoaded?: (row: CampusRequest | null) => void) => {
     if (!focused.current) return;
     if (reloadOffers) setManualRefresh(n => n + 1);
     const ticket = ++sequence.current;
     setLoading(true); setError('');
     try {
       const row = userId && requestId ? await loadRequest(requestId) : null;
-      if (ticket === sequence.current) setRequest(row);
+      if (ticket === sequence.current) {
+        setRequest(row);
+        onLoaded?.(row);
+      }
     } catch (failure) { if (ticket === sequence.current) setError(requestError(failure)); }
     finally { if (ticket === sequence.current) setLoading(false); }
   }, [requestId, userId]);
@@ -117,7 +120,14 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
       invalidate();
       await refresh();
     } catch (failure) {
-      if (focused.current && epoch === focusEpoch.current) setError(requestError(failure));
+      if (action === 'cancel' && request.teamRevision != null) {
+        // A lost response may follow a committed cancellation. Recheck the
+        // current roster instead of submitting the old team revision again.
+        await refresh(false, row => {
+          if (row?.status === 'cancelled') invalidate();
+          else if (epoch === focusEpoch.current) setError(requestError(failure));
+        });
+      } else if (focused.current && epoch === focusEpoch.current) setError(requestError(failure));
     } finally {
       lock.current = false;
       setOwnerAction(null);

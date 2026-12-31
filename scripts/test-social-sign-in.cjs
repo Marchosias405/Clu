@@ -208,6 +208,21 @@ test('cold onboarding waits for trusted time without losing or extending the sav
   assert.equal(await app.api.getSocialInvite('alice'), '');
 });
 
+test('a server invite can expire during the final storage read', async () => {
+  const key = 'clu:oauth-invite:' + endpoint + ':alice';
+  let now = Date.now();
+  const expires = now + 5000;
+  const records = new Map([[key, JSON.stringify({ code: invite, expires, clock: 'server' })]]);
+  const app = harness('web', records, new Map(), () => now);
+  const read = app.storage.getItem;
+  let reads = 0;
+  app.storage.getItem = async name => {
+    if (name === key && ++reads === 2) now = expires;
+    return read(name);
+  };
+  assert.equal(await app.api.getSocialInvite('alice'), '');
+});
+
 test('clock recovery cannot revive cleared or expired device-time invites', async () => {
   const key = 'clu:oauth-invite:' + endpoint + ':alice';
   const now = Date.now() - 7200000;

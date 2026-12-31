@@ -163,11 +163,13 @@ export async function getSocialInvite(userId: string): Promise<string> {
   if (!invitePattern.test(draft.code) || !Number.isFinite(draft.expires)) return '';
   // A stored invite has no live OAuth exchange to establish its age. Preserve
   // device time for untagged records and require trusted time for server ones.
-  const now = draft.clock === 'server' ? await trustedNow() : Date.now();
-  if (now === undefined || draft.expires <= now || draft.expires > now + lifetime) return '';
-  // Another tab may have cleared the invite while we waited.
-  if (draft.clock === 'server' && await credentialStorage.getItem(key) !== raw) return '';
-  return draft.code;
+  if (draft.clock === 'server') {
+    try { await syncServerClock(); } catch { return ''; }
+    // Another tab may have cleared the invite while we waited.
+    if (await credentialStorage.getItem(key) !== raw) return '';
+  }
+  const now = draft.clock === 'server' ? serverNow() : Date.now();
+  return draft.expires > now && draft.expires <= now + lifetime ? draft.code : '';
 }
 
 export async function attachSocialInvite(invite: string) {

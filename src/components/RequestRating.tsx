@@ -32,6 +32,8 @@ export default function RequestRating({ requestId, requestRevision = '', history
   const focusEpoch = useRef(0);
   const generation = useRef(0);
   const busy = useRef<number | null>(null);
+  const checkedItems = useRef<AssignmentRatingContext[] | null>(null);
+  const pendingSubmit = useRef<(() => void) | null>(null);
   const mutation = useRef<{ scope: string; epoch: number } | null>(null);
   const current = useRef({ scope, loadScope, disabled, onChanged, history });
   current.current = { scope, loadScope, disabled, onChanged, history };
@@ -41,6 +43,7 @@ export default function RequestRating({ requestId, requestRevision = '', history
     const ticket = ++generation.current;
     const previous = current.current.history?.scope === scope ? current.current.history : null;
     busy.current = ticket;
+    checkedItems.current = null;
     setLoadingScope(scope);
     try {
       // Keep older assignments visible on refresh, including any unsaved score selections.
@@ -57,6 +60,8 @@ export default function RequestRating({ requestId, requestRevision = '', history
         offset = page.nextOffset;
         hasMore = page.hasMore;
       } while (hasMore && offset < target);
+      // An approved confirmation may resume before React renders this page.
+      checkedItems.current = items;
       setHistory({ scope, items, hasMore, offset });
       setFailure(null);
       return items;
@@ -64,8 +69,15 @@ export default function RequestRating({ requestId, requestRevision = '', history
       if (active.current && current.current.loadScope === loadScope && ticket === generation.current) setFailure({ scope, value: ratingError(error) });
       return null;
     } finally {
-      if (busy.current === ticket) busy.current = null;
-      if (active.current && current.current.loadScope === loadScope && ticket === generation.current) setLoadingScope('');
+      if (busy.current === ticket) {
+        busy.current = null;
+        const submit = pendingSubmit.current;
+        pendingSubmit.current = null;
+        if (active.current && current.current.loadScope === loadScope && ticket === generation.current) {
+          setLoadingScope('');
+          if (checkedItems.current) submit?.();
+        }
+      }
     }
   }, [userId, requestId, scope, loadScope]);
   const latestRefresh = useRef(refresh);
@@ -76,7 +88,10 @@ export default function RequestRating({ requestId, requestRevision = '', history
     ++focusEpoch.current;
     setSavingScope(mutation.current?.scope ?? '');
     void refresh();
-    return () => { active.current = false; ++focusEpoch.current; ++generation.current; busy.current = null; };
+    return () => {
+      active.current = false; ++focusEpoch.current; ++generation.current;
+      busy.current = null; checkedItems.current = null; pendingSubmit.current = null;
+    };
   }, [refresh]));
 
   // A previous tab's save retires stale reads without cancelling this
@@ -99,11 +114,23 @@ export default function RequestRating({ requestId, requestRevision = '', history
 
   const perform = async (context: AssignmentRatingContext, chosenScore: number, epoch: number) => {
     const latest = current.current;
-    const latestContext = latest.history?.scope === scope
-      ? latest.history.items.find(item => item.offer_round === context.offer_round && item.counterparty_id === context.counterparty_id)
-      : null;
-    if (!userId || !active.current || latest.scope !== scope || latest.disabled || focusEpoch.current !== epoch
-      || busy.current !== null || mutation.current?.scope === scope || !latestContext || latestContext.my_score !== null) return;
+    if (!userId || !active.current || latest.loadScope !== loadScope || focusEpoch.current !== epoch
+      || mutation.current?.scope === scope) return;
+    if (busy.current !== null) {
+      pendingSubmit.current ??= () => { void perform(context, chosenScore, epoch); };
+      return;
+    }
+    const latestContext = checkedItems.current?.find(item => item.offer_round === context.offer_round
+      && item.counterparty_id === context.counterparty_id && item.outcome === context.outcome
+      && item.counterparty_role === context.counterparty_role);
+    if (!latestContext || latestContext.my_score !== null) return;
+    if (latest.disabled) {
+      setSaveFailure({ scope, value: {
+        round: context.offer_round,
+        message: 'The request is updating. Please submit your rating again when it finishes.',
+      } });
+      return;
+    }
     const operation = { scope, epoch };
     mutation.current = operation;
     setSavingScope(scope);

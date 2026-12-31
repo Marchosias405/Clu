@@ -848,6 +848,41 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     assert.equal(props('RequestOffers').ratingsRevision, revision + 1);
     pass('a lost rating response invalidates the current ' + tab + ' tab without resubmitting');
   }
+  for (const result of ['saved', 'already rated', 'replaced', 'failed', 'failed before tap', 'disabled', 'blur', 'account', 'request', 'dismiss', 'newer read']) {
+    const form = harness('ratingForm');
+    const page = (score = null, id = B) => ({ items: [{ offer_round: 1, counterparty_id: id, counterparty_display_name: 'Sam',
+      outcome: 'cancelled', my_score: score, received_score: null, published: score !== null }], hasMore: false, nextOffset: 1 });
+    form.reads[0].resolve(page()); await form.settle();
+    form.nodes().find(node => node.props.accessibilityLabel === 'Round 1: 5 out of 5 stars').props.onPress();
+    await form.settle();
+    form.press('Submit rating');
+    form.updateProps({ historyRevision: 1 }); await form.settle();
+    if (result === 'failed before tap') {
+      form.reads[1].reject(Error('Cannot refresh ratings')); await form.settle();
+    }
+    form.confirm(result === 'dismiss' ? 'Keep editing' : 'Submit rating');
+    assert.equal(form.writes.length, 0, 'must wait for a successful read');
+    if (result === 'blur') { form.blur(); form.focus(); }
+    if (result === 'account') form.switchAccount(C);
+    if (result === 'request') form.updateProps({ requestId: 'other-request' });
+    if (result === 'newer read') form.updateProps({ historyRevision: 2 });
+    if (result === 'disabled') form.updateProps({ disabled: true });
+    if (result === 'failed') form.reads[1].reject(Error('Cannot refresh ratings'));
+    else if (result !== 'failed before tap') form.reads[1].resolve(page(result === 'already rated' ? 4 : null, result === 'replaced' ? C : B));
+    await form.settle();
+    if (result === 'disabled') assert.match(form.content(), /submit your rating again/i);
+    if (result.startsWith('failed')) {
+      assert.match(form.content(), /Cannot refresh ratings/);
+      form.press('Retry rating history');
+    }
+    if (form.reads.length > 2) {
+      assert.equal(form.writes.length, 0, 'a superseded read cannot release the write');
+      form.reads[2].resolve(page()); await form.settle();
+    }
+    const expected = result === 'saved' || result === 'newer read' ? [[A, REQUEST, 1, 5]] : [];
+    assert.deepEqual(form.writes.map(write => write.args), expected, result);
+    pass('a rating confirmed during a history refresh rechecks the assignment: ' + result);
+  }
   for (const stage of ['confirming', 'saving']) {
     const form = harness('ratingForm', { props: { historyRevision: 0 } });
     const page = score => ({ items: [2, 1].map(round => ({

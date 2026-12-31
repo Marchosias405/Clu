@@ -567,6 +567,47 @@ test('cancelling a selected team confirms all helpers and sends the displayed re
   assert.equal(app.hardwareBack(), false);
 });
 
+test('a lost team cancellation response rechecks the current request without cancelling twice', async () => {
+  for (const result of ['cancelled', 'unchanged', 'offline', 'blur', 'other account', 'other request']) {
+    const app = screen();
+    const accepted = row({ status: 'accepted', teamRevision: 7, selectedHelperCount: 2 });
+    await show(app, accepted);
+    app.press('Details');
+    app.press('Cancel Request'); app.confirm('Cancel request');
+    if (result === 'blur') app.blur();
+    if (result === 'other account') app.switchTo('viewer', 'r1');
+    if (result === 'other request') app.switchTo('owner', 'r2');
+    const before = app.reads.length;
+    const committed = row({ status: 'cancelled', teamRevision: 8, selectedHelperCount: 0 });
+    app.writes[0].reject(Error('Connection lost'));
+    await app.settle();
+    assert.equal(app.invalidations(), 0, 'no cancellation assumed');
+    if (['blur', 'other account', 'other request'].includes(result)) {
+      assert.equal(app.reads.length, before, 'only the focused original screen can reload');
+      continue;
+    }
+    assert.equal(app.reads.length, before + 1);
+    assert.equal(app.reads.at(-1).args[0], 'r1');
+    assert.equal(app.button('Cancelling…').props.disabled, true);
+    if (result === 'offline') {
+      app.reads.at(-1).reject(Error('Still offline'));
+      await app.settle();
+    } else await show(app, result === 'cancelled' ? committed : accepted);
+    assert.equal(app.writes.length, 1);
+    if (result === 'cancelled') {
+      assert.match(app.text(), /StatusCancelled/);
+      assert.doesNotMatch(app.text(), /Connection lost/);
+      assert.equal(app.button('Cancel Request'), undefined);
+      assert.ok(app.button('Archive Request'));
+      assert.equal(app.invalidations(), 1);
+    } else {
+      assert.match(app.text(), result === 'offline' ? /Still offline/ : /Connection lost/);
+      assert.equal(app.button('Cancel Request').props.disabled, false);
+      assert.equal(app.invalidations(), 0);
+    }
+  }
+});
+
 test('archive and restore update the owner’s history while the request stays closed', async () => {
   const app = screen();
   await show(app, row({ status: 'expired', offerRound: 1 }));
