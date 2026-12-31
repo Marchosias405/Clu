@@ -788,7 +788,7 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     assert.equal(navigations, 1); assert.equal(app.navigation[0].params.id, CHAT);
     pass(variant + ' chat action authorizes on tap only and rejects stale results');
   }
-  for (const result of ['unmounted', 'reconciled', 'failed', 'account', 'request']) {
+  for (const result of ['unmounted', 'reconciled', 'failed', 'account', 'request', 'lost-account', 'lost-request']) {
     let revision = 0;
     const app = harness('ratingForm', { props: { onChanged: async () => { revision++; } } });
     const page = score => ({ items: [{ offer_round: 1, counterparty_id: B, counterparty_display_name: 'Sam Lee',
@@ -798,17 +798,55 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     await app.settle();
     app.press('Submit rating'); app.confirm('Submit rating');
     assert.deepEqual(app.writes.map(write => write.args), [[A, REQUEST, 1, 5]]);
-    if (result === 'account') app.switchAccount(C);
-    if (result === 'request') app.updateProps({ requestId: 'other-request' });
+    if (result.endsWith('account')) app.switchAccount(C);
+    if (result.endsWith('request')) app.updateProps({ requestId: 'other-request' });
     if (result === 'unmounted') app.unmount();
     if (result === 'reconciled' || result === 'failed') {
       app.writes[0].reject(new Error('lost response')); await app.settle();
       app.reads[1].resolve(page(result === 'reconciled' ? 5 : null));
+    } else if (result.startsWith('lost-')) {
+      app.unmount();
+      app.writes[0].reject(new Error('lost response'));
     } else app.writes[0].resolve();
     await app.settle();
     assert.equal(revision, result === 'unmounted' || result === 'reconciled' ? 1 : 0);
     if (result === 'unmounted') assert.equal(app.reads.length, 1, 'no history reload on the old tab');
-    pass('a rating updates the Offers revision only for a confirmed save in the same scope: ' + result);
+    pass('rating refresh respects the account, request and reconciliation result: ' + result);
+  }
+  for (const tab of ['Offers', 'Details']) {
+    const screen = harness('details', { platform: 'web', userId: B, params: { id: REQUEST } });
+    screen.reads[0].resolve({ ...team, status: 'open', offerRound: 2, selectedHelperCount: 0 });
+    await screen.settle();
+    const props = name => screen.nodes().find(node => node.type === name).props;
+    const revision = props('RequestOffers').ratingsRevision;
+    const page = score => ({ items: [{ offer_round: 1, counterparty_id: A, counterparty_display_name: 'Sam Lee',
+      outcome: 'cancelled', my_score: score, received_score: null, published: score !== null }], hasMore: false, nextOffset: 1 });
+    async function openHistory() {
+      screen.press('Details');
+      const form = harness('ratingForm', { userId: B, props: props('RequestRating') });
+      form.reads[0].resolve(page(null)); await form.settle();
+      return form;
+    }
+    const original = await openHistory();
+    original.nodes().find(node => node.props.accessibilityLabel === 'Round 1: 5 out of 5 stars').props.onPress();
+    await original.settle();
+    original.press('Submit rating'); original.confirm('Submit rating');
+    screen.press('Offers'); original.unmount();
+    const replacement = tab === 'Details' ? await openHistory() : null;
+    original.writes[0].reject(new Error('lost response')); await screen.settle();
+    assert.equal(original.reads.length, 1, 'the inactive form must not read history');
+    assert.equal(original.writes.length, 1, 'never retry a rating automatically');
+    if (replacement) {
+      replacement.updateProps(props('RequestRating')); await replacement.settle();
+      assert.equal(replacement.reads.length, 2);
+      assert.doesNotMatch(replacement.content(), /Your rating: 5/);
+      replacement.reads[1].resolve(page(5)); await replacement.settle();
+      assert.match(replacement.content(), /Your rating: 5/);
+      assert.doesNotMatch(replacement.content(), /Submit rating/);
+      screen.press('Offers');
+    }
+    assert.equal(props('RequestOffers').ratingsRevision, revision + 1);
+    pass('a lost rating response invalidates the current ' + tab + ' tab without resubmitting');
   }
   {
     const summary = { profile_id: B, average_score: 4.87, rating_count: 30, rater_count: 24 };

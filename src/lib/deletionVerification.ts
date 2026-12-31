@@ -8,6 +8,7 @@ import { readFactors, verifiedTotpFactors, verifyTotp } from './mfa';
 import type { SocialProvider } from './socialSignIn';
 
 const callback = '/auth/social-callback';
+const proofLifetimeMs = 5 * 60_000;
 const supported: SocialProvider[] = ['google', 'discord'];
 class VerificationNotice extends Error {}
 export const providerNames = { google: 'Google', discord: 'Discord' };
@@ -113,10 +114,13 @@ export async function verifyDeletionProvider(user: User, provider: SocialProvide
 
     const session = login.data.session;
     await syncServerClock();
-    const expiresAt = serverNow() + 5 * 60_000;
+    const expiresAt = serverNow() + proofLifetimeMs;
+    // The elapsed timer behind serverNow can pause during device sleep.
+    // Wall time may shorten this window but can never extend the server deadline.
+    const wallExpiresAt = Date.now() + proofLifetimeMs;
     let used = false;
     function checkActive(account: string) {
-      if (disposed || user.id !== account || serverNow() >= expiresAt) {
+      if (disposed || user.id !== account || serverNow() >= expiresAt || Date.now() >= wallExpiresAt) {
         throw new Error('Verify your account again before deleting.');
       }
     }

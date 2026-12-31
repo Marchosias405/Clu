@@ -76,10 +76,16 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
   const [error, setError] = useState('');
   const [ownerAction, setOwnerAction] = useState<'cancel' | 'archive' | 'restore' | null>(null);
   const [ratingsRevision, setRatingsRevision] = useState(0);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const lock = useRef(false);
   const focused = useRef(false);
   const focusEpoch = useRef(0);
   const sequence = useRef(0);
+  const refreshRatings = (reloadHistory: boolean) => {
+    if (!focused.current) return;
+    setRatingsRevision(value => value + 1);
+    if (reloadHistory) setHistoryRevision(value => value + 1);
+  };
   const refresh = useCallback(async (reloadOffers = false) => {
     if (!focused.current) return;
     if (reloadOffers) setManualRefresh(n => n + 1);
@@ -287,7 +293,8 @@ function RequestDetails({ userId, requestId }: { userId?: string; requestId?: st
             {legacy && (request.status === 'accepted' || request.status === 'completed') && (!owner || offers || closed) &&
               <RequestCompletion key={revision} request={request} disabled={disabled} onChanged={refresh} />}
             {showHistory && <RequestConversation requestId={request.id} requestRevision={revision} disabled={disabled} />}
-            {showHistory && <RequestRating requestId={request.id} requestRevision={revision} disabled={disabled} onChanged={async () => { setRatingsRevision(value => value + 1); }} />}
+            {showHistory && <RequestRating requestId={request.id} requestRevision={revision} historyRevision={historyRevision}
+              disabled={disabled} onChanged={refreshRatings} />}
             {!owner && <View style={styles.links}>
               {admin.allowed && <Pressable accessibilityRole="button" style={styles.reportButton} disabled={disabled}
                 onPress={() => { if (focused.current && !loading && !lock.current) admin.open('request', request.id); }}><Text style={styles.reportText}>Admin actions</Text></Pressable>}

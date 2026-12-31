@@ -140,6 +140,22 @@ for (const os of ['web', 'android']) {
     assert.equal(records.has(key), false);
   });
 
+  test(os + ' keeps a slow-clock attempt when server time recovers in another tab or on return', async () => {
+    const records = new Map(), tab = new Map();
+    const trusted = () => Date.now() + 7200000;
+    const start = harness(os, records, tab, trusted);
+    start.clock.syncServerClock = async () => { throw Error('Clock request timed out'); };
+    await start.api.startSocialSignIn('google', invite);
+    if (os === 'web') {
+      const other = harness('web', records, new Map(), trusted);
+      await other.api.startSocialSignIn('google');
+    }
+    const callback = harness(os, records, tab, trusted);
+    callback.expectExchange('slow', (os === 'web' ? start.browser : start.native)[0], 'alice');
+    await callback.api.finishSocialSignIn('slow');
+    assert.equal(await callback.api.getSocialInvite('alice'), invite);
+  });
+
   test(os + ' still requires verifier storage when server time is unavailable', async () => {
     const start = harness(os);
     start.clock.syncServerClock = async () => { throw Error('Clock request timed out'); };
@@ -168,7 +184,7 @@ test('a fractional server timestamp keeps the web PKCE verifier available after 
   const start = harness('web', records, tab, now);
   await start.api.startSocialSignIn('google', invite);
   const locator = tab.get('clu:oauth-attempt:' + endpoint + ':');
-  assert.match(locator, /^1800000900000:[A-Za-z0-9_-]{43}$/);
+  assert.match(locator, /^server:1800000900000:[A-Za-z0-9_-]{43}$/);
   const callback = harness('web', records, tab, now);
   callback.expectExchange('fractional', start.browser[0], 'alice');
   await callback.api.finishSocialSignIn('fractional');
@@ -186,7 +202,7 @@ test('two tabs completing Google sign-in after reload keep their own verifiers a
   assert.notDeepEqual(tabA, tabB);
   for (const tab of [tabA, tabB]) {
     assert.equal(tab.size, 1);
-    assert.match([...tab.values()][0], /^\d{13}:[A-Za-z0-9_-]{43}$/);
+    assert.match([...tab.values()][0], /^server:\d{13}:[A-Za-z0-9_-]{43}$/);
   }
   const first = harness('web', records, tabA), second = harness('web', records, tabB);
   first.expectExchange('code-a', a.browser[0], 'alice');
@@ -199,6 +215,28 @@ test('two tabs completing Google sign-in after reload keep their own verifiers a
   assert.equal(await second.api.getSocialInvite('bob'), secondInvite);
   assert.equal(await first.api.getSocialInvite('alice'), invite);
   assert.equal([...records.keys()].some(key => key.startsWith('clu:oauth-attempt:')), false);
+});
+
+test('a legacy web handoff keeps only its remaining device lifetime after clock sync', async () => {
+  const records = new Map(), tab = new Map();
+  const prefix = 'clu:oauth-attempt:' + endpoint + ':';
+  const start = harness('web', records, tab);
+  await start.api.startSocialSignIn('google', invite);
+  const current = prefix + tab.get(prefix);
+  const { code, provider, verifier } = JSON.parse(records.get(current));
+  records.delete(current);
+  const expires = Date.now() + 60000;
+  const locator = expires + ':' + new URL(start.browser[0]).searchParams.get('code_challenge');
+  tab.set(prefix, locator);
+  records.set(prefix + locator, JSON.stringify({ code, provider, expires, verifier }));
+  let now = Date.now() + 7200000;
+  const callback = harness('web', records, tab, () => now);
+  await harness('web', records, new Map(), () => now).api.startSocialSignIn('google');
+  callback.expectExchange('legacy', start.browser[0], 'alice');
+  await callback.api.finishSocialSignIn('legacy');
+  assert.equal(await callback.api.getSocialInvite('alice'), invite);
+  now += 60000;
+  assert.equal(await callback.api.getSocialInvite('alice'), '');
 });
 
 test('a second Google start after the first exchange cannot replace the first invite', async () => {

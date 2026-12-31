@@ -145,12 +145,13 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
         if (active.current) setSavingOperation(null);
       }
       if (currentScope.current === scope) {
-        if (committed) {
-          // A replacement Offers tab may already have read the old rows.
-          // Ask its parent to refresh it only when this list is gone.
-          if (active.current) await Promise.all([changed.current?.(), fetchPage()]);
-          else await changed.current?.(true);
-        } else if (active.current && focusEpoch.current !== epoch) {
+        if (!active.current) {
+          // A lost response can follow a commit. Let the focused parent recheck
+          // Details and any replacement Offers list without repeating the write.
+          await changed.current?.(true);
+        } else if (committed) {
+          await Promise.all([changed.current?.(), fetchPage()]);
+        } else if (focusEpoch.current !== epoch) {
           // Refocusing during a failed mutation skipped the initial read.
           const refreshEpoch = focusEpoch.current;
           const refreshed = await fetchPage();

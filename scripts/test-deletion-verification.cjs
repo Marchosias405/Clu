@@ -18,7 +18,8 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.resolve(__dirname, '.
 
 const account = { id: 'clu-student', app_metadata: { providers: ['google', 'discord', 'email'] } };
 function fixture(platform, scenario = 'success') {
-  const state = { now: Date.now(), url: null, request: null, logout: 0, popup: 0 };
+  const now = Date.now();
+  const state = { now, wall: now, url: null, request: null, logout: 0, popup: 0 };
   const env = { supabaseUrl: 'https://fixture.invalid', supabasePublishableKey: 'public-test' };
   const window = { opener: {}, location: { origin: 'https://clu.invalid', pathname: '/auth/social-callback' } };
   const modules = {
@@ -98,7 +99,7 @@ function fixture(platform, scenario = 'success') {
     },
   };
   const api = {};
-  vm.runInNewContext(code, { exports: api, URL, window, Error, Date: { now: () => state.now },
+  vm.runInNewContext(code, { exports: api, URL, window, Error, Date: { now: () => state.wall },
     require(name) { assert.ok(name in modules, name); return modules[name]; } });
   return { api, window, state };
 }
@@ -130,6 +131,8 @@ function fixture(platform, scenario = 'success') {
       assert.equal(state.request.address, 'https://fixture.invalid/auth/v1/token?grant_type=pkce');
       assert.equal(proof.provider, provider);
       await assert.rejects(proof.takeToken('wrong-student'), /again/);
+      state.now += 299_999;
+      state.wall += 299_999;
       assert.equal(await proof.takeToken(account.id), 'test-access');
       await assert.rejects(proof.takeToken(account.id), /again/);
       proof.dispose(); proof.dispose();
@@ -155,16 +158,18 @@ function fixture(platform, scenario = 'success') {
     assert.equal(state.logout, 1);
     assert.equal(state.scope, 'local');
   }
-  for (const expired of [true, false]) {
+  for (const scenario of ['expire', 'sleep', 'dispose']) {
     const { api, state } = fixture('android');
     const proof = await api.verifyDeletionProvider(account, 'google');
-    if (expired) state.now += 300000;
+    if (scenario === 'expire') state.now += 300_000;
+    else if (scenario === 'sleep') state.wall += 300_000;
     else proof.dispose();
     await assert.rejects(proof.takeToken(account.id), /again/);
+    assert.equal(state.checked, undefined);
     proof.dispose();
   }
   for (const provider of ['google','discord']) {
-    for (const scenario of ['pass','missing','unverified','wrong','expire','dispose']) {
+    for (const scenario of ['pass','missing','unverified','wrong','expire','sleep','dispose']) {
       const { api, state } = fixture('android', 'mfa');
       const proof = await api.verifyDeletionProvider(account, provider);
       assert.deepEqual(Array.from(proof.factors, factor => factor.id), ['phone','backup']);
@@ -173,13 +178,14 @@ function fixture(platform, scenario = 'success') {
         code: scenario === 'wrong' ? '000000' : '012345',
       };
       let release;
-      if (scenario === 'expire' || scenario === 'dispose') state.wait = new Promise(resolve => { release = resolve; });
+      if (['expire','sleep','dispose'].includes(scenario)) state.wait = new Promise(resolve => { release = resolve; });
       const result = proof.takeToken(account.id,input);
       if (release) {
         await new Promise(setImmediate);
         assert.ok(state.verified);
         if (scenario === 'dispose') proof.dispose();
-        else state.now += 300000;
+        else if (scenario === 'sleep') state.wall += 300_000;
+        else state.now += 300_000;
         release();
         await assert.rejects(result,/again/);
       } else if (scenario === 'pass') {

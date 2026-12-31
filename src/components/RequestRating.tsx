@@ -6,16 +6,22 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useAuth } from '../context/AuthContext';
 import { loadRequestRatingPage, ratingError, submitRequestRating, type AssignmentRatingContext } from '../lib/ratings';
 
-type Props = { requestId: string; requestRevision?: string; disabled?: boolean; onChanged?: () => Promise<void> };
+type Props = {
+  requestId: string;
+  requestRevision?: string;
+  historyRevision?: number;
+  disabled?: boolean;
+  onChanged?: (reloadHistory: boolean) => void;
+};
 type RatingHistory = { scope: string; items: AssignmentRatingContext[]; hasMore: boolean; offset: number };
 type Scoped<T> = { scope: string; value: T };
 
-export default function RequestRating({ requestId, requestRevision = '', disabled = false, onChanged }: Props) {
+export default function RequestRating({ requestId, requestRevision = '', historyRevision = 0, disabled = false, onChanged }: Props) {
   const confirmAction = useConfirmation();
   const { user } = useAuth();
   const userId = user?.id;
   const scope = `${userId}:${requestId}`;
-  const loadScope = `${scope}:${requestRevision}`;
+  const loadScope = `${scope}:${requestRevision}:${historyRevision}`;
   const [history, setHistory] = useState<RatingHistory | null>(null);
   const [selections, setSelections] = useState<Scoped<Record<number, number>> | null>(null);
   const [failure, setFailure] = useState<Scoped<string> | null>(null);
@@ -107,8 +113,11 @@ export default function RequestRating({ requestId, requestRevision = '', disable
         const reconciled = active.current ? await latestRefresh.current() : null;
         const saved = reconciled?.some(item => item.offer_round === context.offer_round && item.my_score !== null);
         if (saved && active.current && current.current.scope === scope) setSaveFailure(null);
-        // Offers can already be showing an old score after the owner leaves Details.
-        if ((committed || saved) && current.current.scope === scope) await current.current.onChanged?.();
+        // Another tab can have stale scores even if the response never arrived.
+        // Only refresh history through the parent when this form is gone.
+        if (current.current.scope === scope && (committed || saved || !active.current)) {
+          current.current.onChanged?.(!active.current);
+        }
       }
     }
   };

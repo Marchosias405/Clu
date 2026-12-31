@@ -335,8 +335,8 @@ test('the offer draft survives a team poll but resets on changed terms, account 
   assert.notEqual(key(), original);
 });
 
-test('a delayed completion refreshes Details after Offers unmounts without a poll', async () => {
-  for (const leaveScreen of [false, true]) {
+test('a delayed or lost completion response refreshes only the current Details screen', async () => {
+  for (const outcome of ['confirmed', 'lost', 'blur', 'other user', 'other request']) {
     const app = screen();
     const accepted = row({ status: 'accepted', teamRevision: 4, peopleNeeded: 1, selectedHelperCount: 1 });
     await show(app, accepted);
@@ -352,15 +352,22 @@ test('a delayed completion refreshes Details after Offers unmounts without a pol
     offers.blur(); // Run RequestOffers focus cleanup on unmount.
     assert.match(app.text(), /Status1 of 1 selected/);
     assert.equal(app.reads.length, 1);
-    if (leaveScreen) app.blur();
-    offers.mutations[0].resolve();
+    if (outcome === 'blur') app.blur();
+    if (outcome === 'other user') app.switchTo('viewer', 'r1');
+    if (outcome === 'other request') app.switchTo('owner', 'r2');
+    const before = app.reads.length;
+    if (outcome === 'confirmed') offers.mutations[0].resolve();
+    else offers.mutations[0].reject(Error('Network request failed'));
     await app.settle();
+    assert.equal(offers.mutations.length, 1, 'never repeat the transfer');
+    assert.equal(offers.invalidations(), outcome === 'confirmed' ? 1 : 0);
     assert.equal(offers.calls.length, 1, 'the unmounted list must not reload');
-    if (leaveScreen) {
-      assert.equal(app.reads.length, 1, 'an unfocused parent must not reload');
+    if (outcome !== 'lost' && outcome !== 'confirmed') {
+      assert.equal(app.reads.length, before, 'an unfocused or replaced parent must not reload');
       continue;
     }
     assert.equal(app.reads.length, 2, 'completion must immediately reload the focused request');
+    assert.doesNotMatch(app.text(), /StatusCompleted/, 'wait for the server to confirm completion');
     await show(app, { ...accepted, status: 'completed', teamRevision: 5 });
     assert.match(app.text(), /StatusCompleted/);
     assert.ok(app.button('Archive Request'));
