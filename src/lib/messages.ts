@@ -242,13 +242,12 @@ export async function findSentClassmateConversation(
   const actor = uuid(userId, 'account'), peer = conversationPeer(actor, otherProfileId);
   const clientId = clientMessageId === undefined ? undefined : uuid(clientMessageId, 'message');
   const [low, high] = actor < peer ? [actor, peer] : [peer, actor];
-  const { access_token } = await messagingSession(actor);
-  const authorization = `Bearer ${access_token}`;
+  const { access_token: pairToken } = await messagingSession(actor);
   try {
     const pair = await supabase.from('direct_conversation_pairs')
       .select('conversation_id,user_low_id,user_high_id')
       .eq('user_low_id', low).eq('user_high_id', high).limit(2)
-      .setHeader('Authorization', authorization);
+      .setHeader('Authorization', `Bearer ${pairToken}`);
     if (pair.error) throw pair.error;
     const id = parse(() => {
       const matches = rows(pair.data, 1);
@@ -259,12 +258,12 @@ export async function findSentClassmateConversation(
     });
     if (!id) return null;
 
-    await messagingSession(actor);
+    const { access_token: messageToken } = await messagingSession(actor);
     const query = supabase.from('messages')
       .select(clientId ? 'conversation_id,sender_id,client_message_id' : 'conversation_id,sender_id')
       .eq('conversation_id', id).eq('sender_id', actor);
     const sent = await (clientId ? query.eq('client_message_id', clientId) : query).limit(1)
-      .setHeader('Authorization', authorization);
+      .setHeader('Authorization', `Bearer ${messageToken}`);
     if (sent.error) throw sent.error;
     return parse(() => {
       const matches = rows(sent.data, 1);

@@ -2,7 +2,8 @@ import { toByteArray } from 'base64-js';
 import { Platform } from 'react-native';
 import { env } from './env';
 
-type Sample = { epoch: number; tick: number; wall: number; drifted?: boolean };
+type ClockReading = { tick: number; wall: number };
+type Sample = ClockReading & { epoch: number; drifted?: boolean };
 let sample: Sample | undefined;
 let pending: Promise<void> | undefined;
 let retryAfter = 0;
@@ -22,9 +23,17 @@ export function serverNow() {
   return clock.epoch + (performance.now() - clock.tick);
 }
 
-function recordTime(epoch: number) {
+function readClocks(): ClockReading {
+  return { tick: performance.now(), wall: Date.now() };
+}
+
+function recordTime(epoch: number, started: ClockReading) {
   if (!Number.isSafeInteger(epoch) || epoch <= 0 || !Number.isFinite(new Date(epoch).getTime())) return false;
-  sample = { epoch, tick: performance.now(), wall: Date.now() };
+  // Timers can pause during sleep. Require a prompt response on both clocks,
+  // whether the time came from a Date header or a parsed token response.
+  const { tick, wall } = readClocks();
+  if (!withinSampleWindow(tick - started.tick) || !withinSampleWindow(wall - started.wall)) return false;
+  sample = { epoch, tick, wall };
   retryAfter = 0;
   clockListeners.forEach(listener => listener());
   return true;
@@ -47,15 +56,13 @@ function withinSampleWindow(elapsedMs: number) {
 // hides every Date header. Never infer the current time from a stored token.
 export const fetchWithAuthClock: typeof fetch = async (input, init) => {
   const started = typeof input === 'string' && input.startsWith(env.supabaseUrl + '/auth/v1/token?')
-    ? { tick: performance.now(), wall: Date.now() } : undefined;
+    ? readClocks() : undefined;
   const response = await fetch(input, init);
   if (started && response.ok && !response.redirected && trustedTime() === undefined) {
     try {
       const { expires_at, expires_in } = await response.clone().json();
-      // Check after reading the body. Sleep may pause performance.now(), and the wall clock can change.
-      if (withinSampleWindow(performance.now() - started.tick) && withinSampleWindow(Date.now() - started.wall) &&
-          trustedTime() === undefined && Number.isSafeInteger(expires_at) && Number.isSafeInteger(expires_in) && expires_in > 0) {
-        recordTime((expires_at - expires_in) * 1000);
+      if (trustedTime() === undefined && Number.isSafeInteger(expires_at) && Number.isSafeInteger(expires_in) && expires_in > 0) {
+        recordTime((expires_at - expires_in) * 1000, started);
       }
     } catch { /* Always return the original response to Auth JS. */ }
   }
@@ -68,6 +75,7 @@ async function readTime(web: boolean, timeoutMs: number) {
   try {
     // Anonymous GET avoids recursion under the SDK storage lock.
     const url = web ? window.location.origin + '/?clu-clock=1' : env.supabaseUrl + '/auth/v1/settings';
+    const started = readClocks();
     const response = await fetch(url, {
       headers: web ? { Accept: 'text/html' } : { apikey: env.supabasePublishableKey },
       signal: controller.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
@@ -75,7 +83,7 @@ async function readTime(web: boolean, timeoutMs: number) {
     if (!response.ok || response.redirected) return false;
     const epoch = Date.parse(response.headers.get('date') ?? '');
     const age = Number(response.headers.get('age') ?? 0);
-    return Number.isSafeInteger(age) && age >= 0 && recordTime(epoch + age * 1000);
+    return Number.isSafeInteger(age) && age >= 0 && recordTime(epoch + age * 1000, started);
   } catch { return false; }
   finally { clearTimeout(timeout); }
 }

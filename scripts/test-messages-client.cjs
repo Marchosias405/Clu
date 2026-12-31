@@ -124,6 +124,23 @@ const codeIs = code => error => error.code === code;
     assert.deepEqual(state.calls.at(-2).args.filters, { user_low_id: A, user_high_id: B });
     assert.deepEqual(state.calls.at(-1).args.filters, messages[0]);
   });
+  await test('classmate lookup uses the current token for each read after a same-account refresh', async () => {
+    for (const clientId of [undefined, CLIENT]) {
+      const { api, state } = client();
+      state.onExecute = ({ name }) => {
+        if (name === 'direct_conversation_pairs') {
+          state.session = session(A, 'refreshed-token');
+          return { data: [pair], error: null };
+        }
+        return { data: [{ ...sent, client_message_id: clientId }], error: null };
+      };
+      assert.equal(await api.findSentClassmateConversation(A, B, clientId), CHAT);
+      assert.deepEqual(state.calls.map(call => [call.name, call.value]), [
+        ['direct_conversation_pairs', 'Bearer initial-access-token'],
+        ['messages', 'Bearer refreshed-token'],
+      ]);
+    }
+  });
   await test('a pending introduction requires its exact outbound message ID in the same conversation', async () => {
     const { api, state } = client();
     const find = () => api.findSentClassmateConversation(A, B, CLIENT);

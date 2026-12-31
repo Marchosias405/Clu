@@ -576,6 +576,25 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     app.press('Previous Terms'); assert.match(app.content(), /CMPT 120/); assert.doesNotMatch(app.content(), /Classmates/);
     app.blur(); assert.equal(app.clock.subscriptions(), 0);
   });
+  await test('My Courses refreshes once when clock calibration catches up after sleeping through Vancouver midnight', async () => {
+    const midnight = courseListFixture.vancouverMidnight(spring.startsOn);
+    const app = harness('mine', { now: midnight - 1_000, memberships: [
+      course('old'), course('new', spring, { code: 'MATH 151' }),
+    ] });
+    await app.settle();
+    const reads = () => app.calls.filter(call => call[0] === 'memberships').length;
+    app.clock.resume(midnight - 1_000); // The suspended timer has not caught up yet.
+    assert.equal(reads(), 1);
+    assert.match(app.content(), /CMPT 120/);
+    app.clock.calibrate(midnight); await app.settle();
+    assert.equal(reads(), 2, 'the new term should load without waiting for the interval');
+    assert.match(app.content(), /MATH 151/);
+    assert.doesNotMatch(app.content(), /CMPT 120/);
+    app.clock.calibrate(midnight + 1_000);
+    app.clock.tick(midnight + 60_000);
+    assert.equal(reads(), 2);
+    app.blur(); assert.equal(app.clock.subscriptions(), 0);
+  });
   await test('a skipped term prevents old personal enrollments from reappearing during the next break', async () => {
     const ended = { ...fall, status: 'past' };
     const summer = { id: 'summer', displayName: 'Summer 2026', startsOn: '2026-05-11', status: 'past' };

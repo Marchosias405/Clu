@@ -1,4 +1,4 @@
-import { serverNow } from './serverClock';
+import { serverNow, subscribeServerClock } from './serverClock';
 import { AppState } from "react-native";
 import { getAcademicTerms, getMyCourses } from "@/lib/courses";
 import type { AcademicTerm, MyCourse } from "@/types";
@@ -52,11 +52,14 @@ export function watchCourseDay(refresh: () => void) {
     day = now;
     refresh();
   };
+  // Calibration can correct a paused clock after the app has already resumed.
+  const unsubscribe = subscribeServerClock(check);
   const timer = setInterval(check, 60_000);
   const subscription = AppState.addEventListener("change", state => {
     if (state === "active") check();
   });
   return () => {
+    unsubscribe();
     clearInterval(timer);
     subscription.remove();
   };

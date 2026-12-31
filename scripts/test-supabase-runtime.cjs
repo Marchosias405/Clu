@@ -276,6 +276,45 @@ async function syntheticSignIn(client) {
     assert.ok(Math.abs(restored.expires_at - JSON.parse(raw).expires_at - 86400) < 2);
   });
 
+  await test('web and Android discard stale Date headers after sleep and preserve the offline fallback', async () => {
+    const epoch = Date.parse('2026-12-27T01:00:00Z');
+    const raw = JSON.stringify(fakeSession(epoch));
+    const origin = 'https://web.invalid';
+    const webUrl = origin + '/?clu-clock=1', settings = backend + '/auth/v1/settings';
+    for (const os of ['web', 'android']) {
+      for (const [wallDelay, tickDelay] of [[0, 0], [7200000, 0], [0, 7200000], [7200000, 7200000], [-1000, 0]]) {
+        let wall = epoch + 60000, tick = 0;
+        const urls = [], samples = [];
+        const clock = load('serverClock.ts', {
+          './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+          'base64-js': require('base64-js'), 'react-native': { Platform: { OS: os } },
+        }, {
+          window: { location: { origin } }, AbortController, setTimeout, clearTimeout,
+          Date: class extends Date { static now() { return wall; } }, performance: { now: () => tick },
+          fetch: async url => {
+            urls.push(url);
+            const header = new Date(wall - 62000).toUTCString();
+            wall += wallDelay;
+            tick += tickDelay;
+            return new Response(null, { headers: { Date: header, Age: '2' } });
+          },
+        });
+        clock.subscribeServerClock(() => samples.push(clock.serverNow()));
+        const view = await clock.forAuthScheduler(raw);
+        if (wallDelay || tickDelay) {
+          assert.deepEqual(samples, [], 'a delayed response must not notify clock listeners');
+          assert.equal(view, raw, 'retain the original token expiry offline');
+          assert.equal(await clock.forAuthScheduler(raw), raw);
+          assert.deepEqual(urls, os === 'web' ? [webUrl, settings] : [settings]);
+        } else {
+          assert.deepEqual(samples, [epoch]);
+          assert.equal(JSON.parse(view).expires_at, JSON.parse(raw).expires_at + 60);
+          assert.deepEqual(urls, [os === 'web' ? webUrl : settings]);
+        }
+      }
+    }
+  });
+
   await test('a fresh Auth grant restores authoritative expiry when all Date headers are hidden', async () => {
     const grant = fakeSession();
     const originalNow = Date.now;
