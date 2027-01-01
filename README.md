@@ -2,13 +2,20 @@
 
 <a href="https://joinclu.app/"><img align="right" src="web/landing/assets/reading-raccoon.webp" width="96" alt="Clu’s raccoon reading a book"></a>
 
-**[Visit joinclu.app](https://joinclu.app/)** · [Join the web pilot](https://clu--pilot.expo.app/sign-up) · [Sign in](https://clu--pilot.expo.app/sign-in) · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory)
+**[Visit joinclu.app](https://joinclu.app/)** · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory) · [Create a Preview account](https://clu--pilot.expo.app/sign-up) · [Sign in to Preview](https://clu--pilot.expo.app/sign-in)
 
-Find classmates at Simon Fraser University, compare courses and trade help for points. Need a second pair of eyes on a Python loop or a hand picking up club supplies? Post a request with a reward or earn points by helping another student.
+Find classmates at Simon Fraser University, compare courses and trade help for points. Read a review before enrolling, ask for a hand picking up club supplies or earn points by helping another student.
 
-**Android Preview v50** passed all 13 main checks and both optional checks on a Pixel 7. Google Play has the signed Production bundle in a Canada-only closed testing draft. Testing through Play has not started. On iPhone, open the [web pilot](https://clu--pilot.expo.app/sign-up) in Safari.
+### Where to sign in
 
-The web pilot and Android Preview share accounts, messages and points. Production is separate. The pilot and the [v50 web test](https://clu--u9xiw7gbhp.expo.app/sign-in) can run different versions.
+| Version | Who it’s for | How to open it |
+| --- | --- | --- |
+| Web pilot and Android Preview | Students testing Clu on the web or Android. Both use the same Preview accounts, messages and points. | Open the [web pilot](https://clu--pilot.expo.app/) in Safari or Chrome, or use [Android Preview v50](#android-preview-v50). |
+| Production | The upcoming Canada closed test. Production accounts and points are separate from Preview. | Google Play build **1.0.0 (3)** is saved as a draft. Invitations and rollout are pending. |
+
+**The signup links here and on [joinclu.app](https://joinclu.app/) create Preview accounts.** If you already signed up there, use your original sign-in method. Choose **Continue with Google** or **Continue with Discord** if that’s how you joined.
+
+**January 1, 2027** · Android Preview v50 passed all 13 main and 2 optional checks on a Pixel 7. Use the [v50 browser test](https://clu--u9xiw7gbhp.expo.app/sign-in) for that web version. The pilot may run a different version. See [PR #57](https://github.com/Marchosias405/Clu/pull/57) for the release candidate.
 
 [Main screens](#inside-clu) · [Tech stack](#tech-stack) · [Security](#security-and-privacy) · [Edge cases](#edge-cases) · [All 15 phases](#project-milestones) · [Test results](#release-status) · [Launch checklist](#whats-left-before-launch) · [Developer setup](#develop-and-verify)
 
@@ -65,8 +72,8 @@ In v50, sign out, scroll down on either sign-in or account creation and tap **Ex
 
 ## Security and privacy
 
-- **Community rules.** In Production, students agree to [the community rules](https://joinclu.app/privacy/#safety) before accessing student features. Declining signs them out. The app remembers the accepted version for each account on that device. The demo uses fictional data.
-- **Sign-in.** [Google and Discord](docs/social-sign-in.md) use PKCE. Each web origin needs its exact social callback. The [two-step verification guide](docs/account-security.md) covers authenticator setup and [backup email](docs/account-security.md#add-a-backup-email). SFU verification establishes student status separately.
+- **Community rules.** In the Play candidate, students agree to [the community rules](https://joinclu.app/privacy/#safety) before accessing student features. Declining signs them out. The app remembers the accepted version for each account on that device. The demo uses fictional data.
+- **Sign-in.** [Google and Discord](docs/social-sign-in.md) use PKCE. Each web origin needs its exact social callback. The [two-step verification guide](docs/account-security.md) covers authenticator setup and [backup email](docs/account-security.md#add-a-backup-email). SFU verification establishes student status separately. Staff accounts with two-step verification must use their authenticator. Email backup codes are unavailable to staff.
 - **Session storage.** [Native sessions](src/lib/credentialStorage.native.ts) use encrypted storage with keys in Expo SecureStore. The [web client](src/lib/credentialStorage.ts) encrypts session records in IndexedDB. Server-only credentials stay out of app bundles.
 - **Student privacy.** Database policies and server functions limit roster, chat and staff access. Full classmate profiles require a verified viewer and both students sharing their profiles. A verification badge indicates student status without showing the email address.
 - **Moderation.** Students can block, report and appeal. Admins can [review profiles, issue warnings and correct suspensions](docs/admin-profile-reviews.md). The server restricts [course catalog changes](docs/admin-course-catalog.md) to admins.
@@ -82,6 +89,7 @@ In v50, sign out, scroll down on either sign-in or account creation and tap **Ex
 | An accepted post expires | New offers close. Existing work can still finish. Cancellation releases outstanding holds, and a departing helper’s share is released. [Recovery steps](docs/preview-deployment.md#request-teams-and-rollbacks) cover older clients. |
 | Someone rates first or changes tabs during a save | A new individual rating can appear without the other person submitting one. Refresh checks saved state. The number beside the score counts distinct raters. Older private ratings retain their original rules. |
 | A student changes the phone clock or resumes a suspended app | Clu checks server time for deadlines and uses Vancouver dates for terms. It rechecks pending saves, invitation validity and time-limited account actions when the app resumes. |
+| An SFU address is already verified on another account | An SFU mailbox can verify one student account at a time. Confirming a new login does not move the badge or award another welcome grant. Use the original sign-in method or [contact support](https://joinclu.app/privacy/). |
 | A student cannot use an authenticator | A verified, separate backup inbox can give eligible students temporary access. Sensitive changes still require the authenticator. Reused or expired recovery codes cannot reset a password. |
 | A social login has no Clu password | The student can verify with a linked provider before confirming deletion. Cancelling or choosing a different account leaves the original account intact. A pending deletion can be checked with its receipt. |
 | A course is missing or a semester was entered incorrectly | Students see **Course not found**. Admins can correct an unused semester, fetch again and inspect the proposed changes before publication. |
@@ -106,7 +114,7 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | **12. Automated tests** | Added [continuous integration](.github/workflows/ci.yml) for app behavior, database permissions, two-student browser flows and security checks. Tested competing offers and points transfers. |
 | **13. Accessibility and usability** | Improved large-text layouts, keyboard handling, loading states, reduced motion, confirmation dialogs and Android Back navigation. TalkBack coverage remains separate from the v50 results. |
 | **14. Privacy and moderation** | Added blocking, reporting, appeals, account deletion, [admin corrections](docs/admin-profile-reviews.md) and account recovery safeguards. |
-| **15. Release preparation** (in progress) | Published [Join Clu](https://joinclu.app/) and the [web pilot](https://clu--pilot.expo.app/). Tested the demo and Android Preview v50. Updated Production and configured separate Android signing and Firebase messaging. Uploaded the signed bundle and saved a closed testing draft for Canada. |
+| **15. Release preparation** (in progress) | Published [Join Clu](https://joinclu.app/) and the [web pilot](https://clu--pilot.expo.app/). Tested the demo and Preview v50, configured Production signing, notifications and administration, and saved build 3 in the Canada closed testing draft. |
 
 ## Release status
 
@@ -116,9 +124,10 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | v42 Preview | Added [verification badges](supabase/migrations/20261227051922_request_verification_badges.sql) and [profile bios](supabase/migrations/20261227061400_optional_profile_bio.sql). Later changes added [offer notices](supabase/migrations/20261227061405_offer_badge_notice.sql), [older client compatibility](supabase/migrations/20261227064831_legacy_request_compatibility.sql) and [versioned badge readers](supabase/migrations/20261227085244_request_badge_endpoints.sql). |
 | v49 Pixel 7 and web | **11 of 19 passed**. These covered installation, demo privacy and messaging, browser registration, SFU verification, course reviews, anonymity and a real first message. Eight checks carried forward. |
 | v50 Pixel 7 | **13 of 13 main checks passed**, including all **8** carryovers. **2 of 2 optional checks passed**. Zero failed or waiting. All 19 original cases are covered across v49 and v50. |
-| First Production bundle, 1.0.0 (2) | Signed for Google Play. Verified the Production backend, Firebase registration, upload certificate, target API 36, permissions and 16 KB alignment of the 64-bit libraries. Repeat these checks for each replacement bundle. |
+| Production 1.0.0 (3) | Passed 31 signed bundle checks, including the Production backend, Firebase registration, upload certificate, target API 36 and permissions. All 50 64-bit native libraries passed the 16 KB alignment check. |
+| Dependency and security checks | The January 1 audit of the candidate lockfile and installed packages reported zero known npm vulnerabilities. The [PR checks](https://github.com/Marchosias405/Clu/pull/57/checks) include student privacy, access, dependency and CodeQL checks. |
 | Production database | 1,530 assertions in 25 local SQL suites passed. Production retained its student records. The final request reader permission check passed. |
-| Google Play | All 11 setup tasks are complete. Google processed the first bundle and saved a Canada-only draft. Verify the active version code in Play Console before testing. The release still needs a tester list and Google review. |
+| Google Play | All 11 setup tasks are complete. Build 3 replaced build 2 in the saved Canada draft. The release still needs a tester list and Google review. |
 | v50 web | The hosted sign-in handoff and cancellation paths returned to the v50 callback in simulated tests. Full Google and Discord account sign-ins still need confirmation. |
 
 <details>
@@ -136,9 +145,11 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 
 ## Android Preview v50
 
-**Clu-Preview-v50.apk** · 1.0.0 (50) · ARM64 · Pixel 7
+**Tested on a Pixel 7** · Clu-Preview-v50.apk · 1.0.0 (50) · ARM64
 
-Use the separately shared Preview APK. Choose **Update** over an existing compatible install. Stop on a signing conflict. The [v50 web test](https://clu--u9xiw7gbhp.expo.app/sign-up) works without an APK. The APK and browser sessions are separate from Google Play closed testing.
+For a newer APK, open [Deploy Preview](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) and use the install link in the latest successful deployment summary. A documentation-only run skips the APK. Preview builds after v50 require version code 51 or higher.
+
+For the separately shared v50 APK, choose **Update** over an existing compatible install. Stop on a signing conflict. The [v50 web test](https://clu--u9xiw7gbhp.expo.app/sign-up) works without an APK. The APK and browser sessions are separate from Google Play closed testing.
 
 ```text
 SHA-256  8820d0c383e8de7caee688ce8aa1adfeb6127a5634a3f4334db658ca6c2d8049
@@ -150,16 +161,18 @@ SHA-256  8820d0c383e8de7caee688ce8aa1adfeb6127a5634a3f4334db658ca6c2d8049
 
 - [x] Complete the v49 and v50 Preview phone checklist. Keep results tied to the tested build.
 - [ ] Confirm Google sign-in in Edge and iPhone Safari, then Discord in a browser. Follow the [web checks below](#manual-phone-tests).
-- [ ] Review [PR #57](https://github.com/Marchosias405/Clu/pull/57) and its [checks](https://github.com/Marchosias405/Clu/pull/57/checks). Compare the candidate with the tested source, including Play configuration and legal links.
+- [ ] Complete the [Preview release checks](docs/preview-deployment.md) for the candidate, including a fresh SFU delivery result and the signed-in standby browser tests.
 - [x] Apply the 15 reviewed Production migrations, check the request readers and update the catalog worker. The ten [deferred migrations](scripts/release/preview.cjs) stayed separate.
 - [x] Register the Production Android app, set up its upload key and connect its Firebase Cloud Messaging sender. Keep Preview credentials separate.
-- [ ] Verify SFU mail, account recovery, cleanup and rollback on Production. Confirm the next scheduled course refresh before publishing any catalog updates.
+- [x] Confirm Production email signup and delivery of the SFU verification code.
+- [ ] Check Production account recovery, cleanup and rollback. Confirm the next scheduled course refresh before publishing any catalog updates.
 - [x] Validate the signed Production bundle and check the final manifest for the advertising ID and overlay permissions. Both are absent.
-- [ ] Confirm the Play version code matches the candidate before testing. On a fresh Play install, test the dedicated reviewer sign-in and **Explore demo** separately. Decline the community rules, sign in again and accept. Check account switching, profile privacy, badges, messages, background alerts and both wallets.
+- [ ] On a fresh Play install, check the version code and test the dedicated reviewer sign-in and **Explore demo** separately. Decline the community rules, sign in again and accept. Check account switching, profile privacy, badges, messages, background alerts and both wallets.
+- [x] Configure Production admin access and verify the role and audit event.
 - [ ] Confirm an authorized Production moderator can review and resolve a test report. Compare the store images with the release candidate.
 - [x] Save restricted reviewer access, audience ages 16–17 and 18+, and [child safety standards](https://joinclu.app/privacy/#safety) in the Google Play draft.
 - [x] Compare the approved Data safety answers with the signed Android bundle and save them in Play Console. Recheck the [privacy and terms guide](docs/privacy-and-terms-review.md) if data practices change.
-- [x] Upload the first Production bundle (version code 2) and save the closed testing draft for Canada.
+- [x] Replace build 2 with the signed Production bundle **1.0.0 (3)** in Google Play’s Canada closed testing draft.
 - [ ] Collect Google Play account emails privately from all testers, including the owner. Confirm each account uses Canada as its Play country. Assign the tester list and send the release for review. After approval, distribute the opt-in link privately. Keep at least 12 testers opted in continuously for 14 days, collect feedback and [apply for production access](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
 
 ## Manual phone tests
@@ -329,6 +342,7 @@ The [CI workflow](.github/workflows/ci.yml) runs on pull requests regardless of 
 
 - **Lint and typecheck** runs the client tests for student privacy, account isolation, sign-in, recovery and two-step verification. It checks tracked files for credentials. On PRs it also rejects newly introduced dependency vulnerabilities reported by GitHub at any severity, including development dependencies.
 - **Database migrations and pgTAP** runs permission and browser tests against disposable local services. The cases include hidden profiles, private messages, blocked students, staff access and revoked sessions.
+- The [student privacy and access checks](.github/workflows/clu-security.yml) cover account separation and accidental inclusion of Android push credentials.
 
 GitHub secret scanning and push protection are enabled. Dependabot opens security-fix PRs for supported alerts when a patch is available. They go through the same checks. CodeRabbit is optional. PR checks do not submit Expo builds. The [Preview workflow](.github/workflows/deploy-preview.yml) requires both jobs to pass on a push to `main`. The skip list covers README-only and selected CI changes. Screenshot assets count as other files.
 
