@@ -6,7 +6,9 @@ Find classmates at Simon Fraser University, compare course reviews and trade hel
 
 ## Availability
 
-Clu is preparing for closed testing on Google Play in Canada. Public web registration and Android downloads will appear here when they open.
+[**Visit joinclu.app**](https://joinclu.app/) · [Create an account](https://app.joinclu.app/sign-up) · [Sign in](https://app.joinclu.app/sign-in) · [Browse course reviews](https://app.joinclu.app/courses/review-directory)
+
+Clu is open on the web, including iPhone Safari. Your web account will also work in the Google Play app when closed testing starts in Canada. Preview is separate and accepts sign-ins from existing testers only.
 
 [Privacy policy](https://joinclu.app/privacy/) · [Delete an account](https://joinclu.app/delete-account/) · [Contact support](mailto:support@joinclu.app)
 
@@ -32,7 +34,7 @@ Screens captured from the web app at phone size with fictional students, reviews
 
 ## What students can do
 
-| Screen | Actions in Preview |
+| Screen | What you can do |
 | --- | --- |
 | Home | Open a course to see classmates. Current courses stay on Home through the break until the next term starts in Vancouver. |
 | Courses | Search official offerings, compare student-reported workload and difficulty, and read anonymous reviews. Reviews can show the author’s major. SFU verification is required to write one. |
@@ -60,7 +62,7 @@ From the sign-in or account creation screen, tap **Explore demo**. Try classmate
 | Backend | Supabase Auth, PostgreSQL with row-level security, Realtime, Storage and [Edge Functions](supabase/functions). [Migrations](supabase/migrations) version the database changes. |
 | Email and notifications | Resend delivers verification and recovery mail. Expo Notifications and the [Android push worker](supabase/functions/android-push) deliver alerts through Expo and Firebase Cloud Messaging. |
 | Course data | The [catalog worker](scripts/catalog-worker.cjs) collects published SFU offerings. Admins review changes before publishing. Optional weekly fetches are separate from approval. |
-| Delivery | GitHub Pages hosts the public website. Expo hosts the web app. Android uses Gradle for local APKs and EAS build profiles for distribution. |
+| Delivery | GitHub Pages hosts the public website. Firebase Hosting serves the Production web app. Expo hosts the separate Preview web app. Android uses Gradle for local APKs and EAS build profiles for distribution. |
 | Verification | GitHub Actions, ESLint, TypeScript, Node tests, Python concurrency checks, Playwright and pgTAP against disposable local Supabase services. |
 
 ## Security and privacy
@@ -107,7 +109,7 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | **12. Automated tests** | Added [continuous integration](.github/workflows/ci.yml) for app behavior, database permissions, two-student browser flows and security checks. Tested competing offers and points transfers. |
 | **13. Accessibility and usability** | Improved large-text layouts, keyboard handling, loading states, reduced motion, confirmation dialogs and Android Back navigation. TalkBack coverage remains separate from the v50 results. |
 | **14. Privacy and moderation** | Added blocking, reporting, appeals, account deletion, [admin corrections](docs/admin-profile-reviews.md) and account recovery safeguards. |
-| **15. Release preparation** (in progress) | Published the public website and tested web registration with students. Tested the demo and Preview v50, configured Production signing, notifications and administration, and saved build 3 in the Canada closed testing draft. |
+| **15. Release preparation** (in progress) | Published the website and the Production web app. Tested student registration in Preview. Tested the demo and Preview v50, configured Production signing, notifications and administration, and saved build 3 in the Canada closed testing draft. |
 
 ## Release status
 
@@ -138,10 +140,11 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 
 ## What’s left before launch
 
+- [x] Publish the Production web app with HTTPS and direct links for registration, sign-in and course reviews.
 - [x] Complete the v49 and v50 Preview phone checklist. Keep results tied to the tested build.
 - [ ] Confirm Google sign-in in Edge and iPhone Safari, then Discord in a browser. Follow the [web checks below](#manual-phone-tests).
 - [x] Confirm SFU email delivery and all six request and wallet checks on Android Chrome and desktop on January 1, 2027.
-- [ ] Verify public sign-up, sign-in, course reviews and account recovery against Production before adding web access here.
+- [ ] Use a Production account to check web registration, sign-in, posting a course review and account recovery.
 - [ ] Add the Google Play listing once it is publicly available.
 - [x] Apply the 15 reviewed Production migrations, check the request readers and update the catalog worker. The ten [deferred migrations](scripts/release/preview.cjs) stayed separate.
 - [x] Register the Production Android app, set up its upload key and connect its Firebase Cloud Messaging sender. Keep Preview credentials separate.
