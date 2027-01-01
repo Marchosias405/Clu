@@ -28,14 +28,16 @@ function mergeOfferPage(previous: RequestOffer[], page: RequestOffer[]) {
 // Details keys this draft by account, request, round and price. Only the list
 // and its pending confirmations need to restart when a team changes.
 export default function RequestOffers(props: Props) {
-  const [offerDraft, setOfferDraft] = useState('');
-  useFocusEffect(useCallback(() => { setOfferDraft(''); }, []));
+  // Each edit gets a distinct object, even if the helper retypes the same text.
+  const [offerDraft, setOfferDraft] = useState<{ text: string } | null>(null);
+  useFocusEffect(useCallback(() => { setOfferDraft(null); }, []));
   return <OfferList {...props} key={`${props.request?.status}:${props.request?.teamRevision}`}
-    offerDraft={offerDraft} setOfferDraft={setOfferDraft} />;
+    offerDraft={offerDraft?.text ?? ''} setOfferDraft={text => setOfferDraft({ text })}
+    clearSubmittedDraft={() => setOfferDraft(current => current === offerDraft ? null : current)} />;
 }
 
-function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0, onChanged, offerDraft, setOfferDraft }: Props & {
-  offerDraft: string; setOfferDraft: React.Dispatch<React.SetStateAction<string>>;
+function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0, onChanged, offerDraft, setOfferDraft, clearSubmittedDraft }: Props & {
+  offerDraft: string; setOfferDraft: (text: string) => void; clearSubmittedDraft: () => void;
 }) {
   const confirmAction = useConfirmation();
   const { user } = useAuth();
@@ -132,7 +134,7 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
       committed = true;
       invalidate();
       // A save can finish after a team revision has replaced this list.
-      if (action === 'create' || action === 'renew') setOfferDraft(text => text === offerMessage ? '' : text);
+      if (request && (action === 'create' || action === 'renew')) clearSubmittedDraft();
       if (active.current && currentScope.current === scope && focusEpoch.current === epoch) {
         if (offer) setRenewMessages(previous => ({ ...previous, [offer.id]: '' }));
         if (!request) setNotice(action === 'renew' ? 'Your new offer was saved. Its current status is shown below.' : action === 'create' ? 'Your offer was saved. Its current status is shown below.' : 'Your decision was saved.');

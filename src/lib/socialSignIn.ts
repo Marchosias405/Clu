@@ -163,14 +163,14 @@ export async function getSocialInvite(userId: string): Promise<string> {
   if (!invitePattern.test(draft.code) || !Number.isFinite(draft.expires)) return '';
   // A stored invite has no live OAuth exchange to establish its age. Preserve
   // device time for untagged records and require trusted time for server ones.
-  if (draft.clock === 'server') {
+  let now = draft.clock === 'server' ? undefined : Date.now();
+  // Onboarding asks once. If sleep invalidates the sample during storage I/O,
+  // resync once and recheck the same invite before using its original deadline.
+  for (let attempt = 0; now === undefined && attempt < 2; attempt++) {
     try { await syncServerClock(); } catch { return ''; }
-    // Another tab may have cleared the invite while we waited.
     if (await credentialStorage.getItem(key) !== raw) return '';
+    now = trustedServerNow();
   }
-  // The device may have slept during the read. Leave the invite untouched
-  // until a fresh server sample is available if the clocks have drifted.
-  const now = draft.clock === 'server' ? trustedServerNow() : Date.now();
   return now !== undefined && draft.expires > now && draft.expires <= now + lifetime ? draft.code : '';
 }
 

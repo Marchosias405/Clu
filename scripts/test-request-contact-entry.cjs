@@ -557,6 +557,33 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     assert.equal(helper.writes.length, 0);
     pass('team changes keep unsent edits while invalidating previous confirmations and stale save callbacks');
   }
+  for (const retyped of [false, true]) {
+    const rows = [];
+    const app = harness('offers', { props: { request: team }, rows });
+    const note = () => app.nodes().find(node => node.type === 'TextInput').props;
+    await app.settle();
+    app.press('Offer help');
+    note().onChangeText(sam.message); await app.settle();
+    app.press('Confirm offer');
+    assert.deepEqual(app.writes[0].args, ['submit', A, REQUEST, sam.message, 1, 30]);
+
+    // The replacement list sees the committed offer before the submit response arrives.
+    rows.push(sam);
+    app.updateProps({ request: { ...team, teamRevision: 2, selectedHelperCount: 2 } }); await app.settle();
+    app.press('Withdraw offer'); app.confirm('Withdraw');
+    rows[0] = { ...sam, status: 'withdrawn' };
+    app.writes[1].resolve(); await app.settle();
+    app.press('Offer again');
+    assert.equal(note().value, sam.message);
+    if (retyped) {
+      note().onChangeText(''); await app.settle();
+      note().onChangeText(sam.message); await app.settle();
+    }
+    app.writes[0].resolve(); await app.settle();
+    assert.equal(note().value, retyped ? sam.message : '');
+    assert.equal(app.writes.length, 2);
+  }
+  pass('a late offer response clears only the submitted draft, even when a new note repeats its text');
   for (const [action, name, button, confirm, offer, outgoing] of [
     ['complete', null, 'Confirm completion', 'Confirm and transfer'],
     ['replace', 'Sam Lee', 'Replace Kai', 'Replace helper', SAM_OFFER, KAI_OFFER],

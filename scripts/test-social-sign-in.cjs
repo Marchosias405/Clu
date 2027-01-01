@@ -257,14 +257,40 @@ for (const [os, sleepMs, afterSync] of [
       }
       return read(name);
     };
-    assert.equal(await app.api.getSocialInvite('alice'), '');
-    assert.equal(reads, 2);
-    assert.equal(samples, 1, 'do not start another clock request after the identity check');
-    assert.equal(records.get(key), raw);
-    assert.equal(await app.api.getSocialInvite('alice'), afterSync);
-    assert.equal(samples, 2, 'a later read can use a fresh sample and the original deadline');
+    assert.equal(await app.api.getSocialInvite('alice'), afterSync, 'onboarding reads the invite only once');
+    assert.equal(samples, 2, 'resync once after sleep');
+    assert.equal(reads, 3, 'recheck the same invite after resync');
+    assert.equal(records.get(key), raw, 'keep the original deadline');
   });
 }
+
+test('invite recovery stops after one retry even if the clock drifts again', async () => {
+  const key = 'clu:oauth-invite:' + endpoint + ':alice';
+  const raw = JSON.stringify({ code: invite, expires: Date.now() + 60000, clock: 'server' });
+  const records = new Map([[key, raw]]);
+  const app = harness('android', records);
+  let samples = 0;
+  app.clock.syncServerClock = async () => { samples++; };
+  app.clock.trustedServerNow = () => samples <= 2 ? undefined : Date.now();
+  assert.equal(await app.api.getSocialInvite('alice'), '');
+  assert.equal(samples, 2);
+  assert.equal(records.get(key), raw);
+});
+
+test('an invite replaced by another tab during resync cannot prefill the old or new code', async () => {
+  const key = 'clu:oauth-invite:' + endpoint + ':alice';
+  const draft = { code: invite, expires: Date.now() + 60000, clock: 'server' };
+  const replacement = JSON.stringify({ ...draft, code: 'FEDCBA9876543210' });
+  const records = new Map([[key, JSON.stringify(draft)]]);
+  const app = harness('web', records);
+  let samples = 0;
+  app.clock.syncServerClock = async () => {
+    if (++samples === 2) records.set(key, replacement);
+  };
+  app.clock.trustedServerNow = () => samples === 1 ? undefined : Date.now();
+  assert.equal(await app.api.getSocialInvite('alice'), '');
+  assert.equal(records.get(key), replacement);
+});
 
 test('clock recovery cannot revive cleared or expired device-time invites', async () => {
   const key = 'clu:oauth-invite:' + endpoint + ':alice';
