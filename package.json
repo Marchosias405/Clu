@@ -17,6 +17,7 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "check": "npm run lint && npm run typecheck",
+    "security:report": "node scripts/security-report.cjs",
     "security:check": "node scripts/check-security.cjs",
     "security:bundles": "node --test --test-reporter=tap scripts/release/client-bundles.test.cjs",
     "test:request-form": "node scripts/test-create-request-form.cjs",

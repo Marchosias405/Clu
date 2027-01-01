@@ -58,3 +58,18 @@ The offer test retries cleanup while a lock persists, even with redirected outpu
 Running the full test again creates different accounts. Discard the disposable stack if cleanup cannot be verified, the command came from an incompatible older revision or the test was interrupted without a receipt.
 
 Codex applies fixes in the checkout when asked. It uses the signed-in session. No model key, Expo build or hosted database is required. Retest after bringing in newer Clu commits. A pass applies only to the tested revision.
+
+### Review existing reports locally
+
+Run `npm run security:report` in a clean, trusted checkout. It runs the same offline tests as `security:check`. The security workflow displays file counts and skipped cases in its job summary. PR checks test the report reader with synthetic files and a simulated API response.
+
+To include private reports you already have, use either or both options. Store reports outside the repository.
+
+```sh
+npm run security:report -- --strix ../private/findings.sarif --cloudflare ../private/findings.json
+```
+
+- The Strix reader counts result records in Strix SARIF 2.1.0. The Cloudflare reader groups records by verdict. Each input must be a local JSON file up to 8 MiB.
+- Imports provide historical counts only. No scanner runs. Review any confirmed or pending records privately against the current commit. The exit code reflects local tests and report processing. It cannot clear an imported finding.
+- Default runs make no model calls. For an optional **metered** summary, use `--openai` only after confirming available credits and the project limit. Supply a dedicated `CLU_OPENAI_API_KEY` privately for that local process. Keep it out of files, Expo, GitHub and command arguments.
+- The optional summary sends only numeric counts in one [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses) request to GPT-5.4 nano with `store: false`, a 192-token output limit and no retries. A summary cannot change a failed test into a pass. Leave the flag off when charges must be zero.

@@ -5,7 +5,7 @@ description: Run Clu's security regression tests, triage reported access or priv
 
 # Clu Security
 
-Use the [Cloudflare security audit guidance](https://github.com/cloudflare/security-audit-skill) for evidence and verification. This Clu workflow uses existing defensive tests and reported issues. It needs no separate model key, cloud scanner or live accounts.
+Use the [Cloudflare security audit guidance](https://github.com/cloudflare/security-audit-skill) for evidence and verification. This Clu workflow uses existing defensive tests and reported issues. Default checks need no separate model key, cloud scanner or live accounts.
 
 ## Establish the scope
 
@@ -17,11 +17,13 @@ Use the [Cloudflare security audit guidance](https://github.com/cloudflare/secur
 
 Run `npm run security:check` at the repository root. It checks for completion evidence and reports **test files** by group. A fast rerun can name groups, for example `npm run security:check -- auth privacy`.
 
+When the owner supplies existing Strix or Cloudflare exports, use the [local report reader](../../../SECURITY.md#review-existing-reports-locally) to count their records alongside a full run. Identify which reports were supplied. Keep historical counts separate from verified outcomes. Never enable metered summaries automatically.
+
 Record skipped cases separately. Only the two database-backed catalog checks are expected to skip offline. Run `node scripts/test-sfu-catalog-import.cjs --local` against a disposable local Supabase stack to include them. For custom local integration stacks, set both `CAMPUSCLUTCH_TEST_API_PORT` and `CAMPUSCLUTCH_TEST_DB_PORT`. Keep external credentials out of the test environment.
 
 | Group | Expected behavior |
 | --- | --- |
-| `auth` | Session changes isolate drafts, MFA and recovery. Deletion needs fresh proof. |
+| `auth` | Session changes isolate drafts, MFA and recovery. App branches with the reviewer demo also check demo isolation. Deletion needs fresh proof. |
 | `privacy` | Profiles, course reviews and blocks respect visibility and account switches. |
 | `requests` | Offers, contact cards, points and team decisions respect participant roles. |
 | `messages` | Chats, notification state and realtime subscriptions stay with the correct account. |
