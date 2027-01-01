@@ -37,6 +37,12 @@ function reconcileDraft(pending: PendingDraft, rows?: RequestOffer[]) {
 const offerDisclosure = 'The poster will see your name, major, year, reliability rating and whether you’ve verified your SFU email, even if your profile is hidden.';
 const labels = { pending: 'Pending', accepted: 'Accepted', rejected: 'Not selected', withdrawn: 'Withdrawn' };
 
+// Re-offering can rotate the action ID. An edit belongs to the helper and
+// the current request terms, even across a delayed refresh.
+function renewalDraftKey(offer: RequestOffer) {
+  return `${offer.request_id}:${offer.offering_user_id}:${offer.request_offer_round}:${offer.request_points}`;
+}
+
 // Re-offering rotates the action ID. Map updates keep the original position
 // while replacing every field with the most recent page's version.
 function mergeOfferPage(previous: RequestOffer[], page: RequestOffer[]) {
@@ -154,11 +160,12 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
       clear: () => {
         if (request) clearSubmittedDraft();
         else if (offer) {
-          const submitted = renewMessages[offer.id];
+          const key = renewalDraftKey(offer);
+          const submitted = renewMessages[key];
           setRenewMessages(previous => {
-            if (!submitted || previous[offer.id] !== submitted) return previous;
+            if (!submitted || previous[key] !== submitted) return previous;
             const remaining = { ...previous };
-            delete remaining[offer.id];
+            delete remaining[key];
             return remaining;
           });
           setNotice('Your new offer was saved. Its current status is shown below.');
@@ -226,7 +233,7 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
   const confirmOffer = (offer: RequestOffer) => {
     const epoch = focusEpoch.current;
     const terms = { round: offer.request_offer_round, points: offer.request_points };
-    const offerMessage = renewMessages[offer.id]?.text ?? '';
+    const offerMessage = renewMessages[renewalDraftKey(offer)]?.text ?? '';
     confirmAction('Confirm offer again?', `Offer to help for ${terms.points} points? Points transfer after the poster confirms completion.`, 'Cancel',
       { text: 'Confirm offer', onPress: () => { void perform('renew', terms, epoch, offer, offerMessage); } },
     );
@@ -265,6 +272,7 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
     <RequestLayout area="offer-cards">
       {visible.map(offer => {
         const open = (offer.request_status === 'open' || offer.accepting_more === true) && Date.parse(offer.request_deadline_at) > serverNow();
+        const draftKey = renewalDraftKey(offer);
         const currentRound = offer.offer_round === offer.request_offer_round;
         const actionable = ready && open && currentRound && offer.status === 'pending';
         const canRenew = open && offer.offering_user_id === userId &&
@@ -281,8 +289,8 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
           {canRenew && <>
             <Text style={styles.text}>{offerDisclosure}</Text>
             <Text style={styles.label}>New message (optional)</Text>
-            <TextInput accessibilityLabel={`New offer message for ${offer.request_title}`} style={styles.input} multiline maxLength={1000} value={renewMessages[offer.id]?.text ?? ''} editable={!saving}
-              onChangeText={text => setRenewMessages(previous => ({ ...previous, [offer.id]: { text } }))} placeholder="Confirm you are available to help" textAlignVertical="top" />
+            <TextInput accessibilityLabel={`New offer message for ${offer.request_title}`} style={styles.input} multiline maxLength={1000} value={renewMessages[draftKey]?.text ?? ''} editable={!saving}
+              onChangeText={text => setRenewMessages(previous => ({ ...previous, [draftKey]: { text } }))} placeholder="Confirm you are available to help" textAlignVertical="top" />
             <Pressable accessibilityRole="button" disabled={!ready} style={[styles.primary, !ready && styles.disabled]} onPress={() => confirmOffer(offer)}><Text style={styles.primaryText}>Offer again</Text></Pressable>
           </>}
           {!requestId && (open || offer.status === 'accepted' || offer.has_assignment_history) && <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.push({ pathname: '/requests/[id]', params: { id: offer.request_id } })}><Text style={styles.secondaryText}>View request</Text></Pressable>}

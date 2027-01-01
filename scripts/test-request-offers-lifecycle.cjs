@@ -469,10 +469,11 @@ if (require.main === module) (async () => {
     app.mutations[1].resolve(); await app.settle();
     pass('same-round withdrawal allows one confirmed replacement and subsequent actions use the new ID');
   }
-  {
+  for (const status of ['rejected', 'withdrawn']) {
     const app = harness();
     const row = app.rows.get('helper-a')[0];
-    row.status = 'rejected'; row.request_offer_round = 2;
+    row.status = status;
+    if (status === 'rejected') row.request_offer_round = 2;
     await app.settle(); app.press('Refresh offers'); await app.settle();
     app.message().onChangeText('After class'); await app.settle();
     app.press('Offer again'); app.setOffline(true);
@@ -485,7 +486,21 @@ if (require.main === module) (async () => {
     assert.match(app.content(), /Your new offer was saved/);
     app.confirmWithdrawal(); app.mutations[0].resolve(); await app.settle();
     assert.equal(app.message().value, 'After class');
-    pass('confirming a renewal after a failed refresh preserves newer history edits');
+    assert.equal(app.mutations[0].offerId, status === 'withdrawn' ? 'replacement' : 'offer-helper-a');
+    pass('confirming a ' + status + ' offer after a failed refresh preserves newer history edits');
+  }
+  for (const field of ['request_offer_round', 'request_points']) {
+    const app = harness();
+    const row = app.rows.get('helper-a')[0];
+    row.status = 'withdrawn';
+    await app.settle(); app.press('Refresh offers'); await app.settle();
+    app.message().onChangeText('Available for these terms'); await app.settle();
+    row[field]++;
+    app.press('Refresh offers'); await app.settle();
+    assert.equal(app.message().value, '');
+    app.press('Offer again'); app.alerts.at(-1).action.onPress(); await app.settle();
+    assert.equal(row.message, null);
+    pass('a history draft is never carried over to a different ' + field);
   }
   {
     const app = harness();
