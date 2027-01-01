@@ -10,17 +10,19 @@ If you spot an exposed credential, share its file path and commit ID privately. 
 
 ## Run Clu security checks
 
-Open the `codex/clu-security-skill` checkout in Codex. To test and repair the code on that branch, ask
+Open the checkout you plan to test and verify its commit. For a local review in Codex, ask
 
 > Use $clu-security to run all checks, fix confirmed regressions and retest. Show me the diff before publishing.
 
 For tests alone, use Node 22 and Git in a clean checkout. Install the locked dependencies once with `npm ci --ignore-scripts --no-audit --no-fund`. Then run `npm run security:check`. To focus on specific groups, use `npm run security:check -- auth privacy`. The [skill](.agents/skills/clu-security/SKILL.md) lists all eight groups.
 
-The [security workflow](.github/workflows/clu-security.yml) runs on pushes to `codex/clu-security-skill` and `codex/android-web-release-checks` in the public upstream repository [Marchosias405/Clu](https://github.com/Marchosias405/Clu). It has read-only access and compares dependencies against `main`. Forks skip this job. On a fork, run the fixtures locally with `npm run security:check`, then compare dependency changes against the upstream default branch with `git diff upstream/main...HEAD -- package.json package-lock.json` using an up-to-date `upstream/main`. Check affected versions with `npm audit`.
+The [security workflow](.github/workflows/clu-security.yml) runs on pull requests in the public upstream repository and can be started manually. It uses read-only repository access. It checks the full npm lockfile, runs the privacy and access fixtures and verifies the Android and web bundles. The [required CI job](.github/workflows/ci.yml) separately reviews dependency changes and runs the database and browser tests.
+
+For a local check, run `npm audit --package-lock-only --ignore-scripts` and `npm run security:check`. If an advisory appears, identify the affected package and its callers. Check the upstream names behind the Expo adapters as well. Repeat the checks on the final commit.
 
 ### Android and web release checks
 
-On `codex/android-web-release-checks`, each push also runs `npm run security:bundles`. Run it locally after installing the locked dependencies in a clean checkout. Keep real keys, Firebase files and signing material out of this checkout.
+Run `npm run security:bundles` locally after installing the locked dependencies in a clean checkout. Keep real keys, Firebase files and signing material out of this checkout.
 
 - The test runs local Expo exports for Android (production settings, JavaScript before Hermes compilation) and the web pilot (Preview settings). Each gets a different test URL and a fresh, fake public key.
 - Each entry must contain its own test URL and key. In scripts, styles, HTML and JSON, the check flags extra `sb_publishable_` keys, the other platform’s test URL, standard hosted Supabase project URLs and local development URLs. It allows one copy each of the Supabase Auth default URL, Clu’s local password reset page and, on Android, React Native’s Metro fallback. Review custom domains and dynamically assembled URLs separately.

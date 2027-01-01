@@ -1,10 +1,8 @@
 name: Clu security checks
 
 on:
-  push:
-    branches:
-      - codex/clu-security-skill
-      - codex/android-web-release-checks
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,21 +16,12 @@ jobs:
     name: Student privacy and access checks
     if: github.repository_id == '1224232781' && github.event.repository.private == false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Check out this branch without persisting credentials
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-
-      - name: Check dependency changes against main
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          base-ref: main
-          head-ref: ${{ github.sha }}
-          fail-on-severity: low
-          fail-on-scopes: runtime, development, unknown
-          license-check: false
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -43,9 +32,12 @@ jobs:
       - name: Install locked dependencies without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      # The required CI job compares changes. Check older advisories here too.
+      - name: Audit the complete lockfile
+        run: npm audit --package-lock-only --ignore-scripts --audit-level=low
+
       - name: Run Clu security regression fixtures
         run: node scripts/check-security.cjs
 
       - name: Verify Android and web exports with synthetic settings
-        if: github.ref == 'refs/heads/codex/android-web-release-checks'
         run: npm run security:bundles

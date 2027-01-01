@@ -443,11 +443,13 @@ test('Git excludes local credentials and packaged apps, including nested copies'
   const paths = ['.env', '.env.production', 'supabase/functions/.env.local', 'secrets/preview.env',
     'Clu-Preview.apk', 'release/app.aab', 'build/android.apks', 'test.ipa',
     'services/google-services.json', 'ios-config/GoogleService-Info.plist', 'client_secret_123.json',
+    'downloads/clu-production-123456-a1b2c3d4e5f6.json',
     'credentials.json', 'app.keystore', 'keys/sfu.jks', 'service-account.json', 'firebase/campus-firebase-adminsdk-test.json'];
   for (const file of paths) execFileSync('git', ['check-ignore', '--no-index', '-q', '--', file]);
   const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0');
   // Check the index too, since files can be force-added despite .gitignore.
-  const privateName = /(?:^|\/)(?:\.env(?:\..*)?|.*\.env|credentials\.json|google-services\.json|GoogleService-Info\.plist|client_secret.*\.json|.*(?:firebase-adminsdk|service[-_]account).*\.json|.*\.(?:jks|keystore|p8|p12|pfx|key|pem|apk|aab|apks|ipa))$/i;
+  const privateName = /(?:^|\/)(?:\.env(?:\..*)?|.*\.env|credentials\.json|clu-production-[^/]+-[a-f0-9]{12}\.json|google-services\.json|GoogleService-Info\.plist|client_secret.*\.json|.*(?:firebase-adminsdk|service[-_]account).*\.json|.*\.(?:jks|keystore|p8|p12|pfx|key|pem|apk|aab|apks|ipa))$/i;
+  for (const file of paths) assert.match(file, privateName);
   assert.deepEqual(tracked.filter(file => privateName.test(file) && !/(^|\/)\.env\.example$/.test(file)), []);
 });
 
