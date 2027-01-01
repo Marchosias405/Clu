@@ -6,7 +6,7 @@
 
 Find classmates at Simon Fraser University, compare courses and trade help for points. Need a second pair of eyes on a Python loop or a hand picking up club supplies? Post a request with a reward or earn points by helping another student.
 
-**Android Preview v50** passed all 13 main checks and both optional checks on a Pixel 7. Google Play closed testing is in preparation. The web pilot works in a browser, including on iPhone.
+**Android Preview v50** passed all 13 main checks and both optional checks on a Pixel 7. The signed Production bundle is ready for Google Play. Closed testing has not started. On iPhone, open the [web pilot](https://clu--pilot.expo.app/sign-up) in Safari.
 
 The web pilot and Android Preview share accounts, messages and points. Production is separate. The pilot and the [v50 web test](https://clu--u9xiw7gbhp.expo.app/sign-in) can run different versions.
 
@@ -65,6 +65,7 @@ In v50, sign out, scroll down on either sign-in or account creation and tap **Ex
 
 ## Security and privacy
 
+- **Community rules.** In Production, students agree to [the community rules](https://joinclu.app/privacy/#safety) before accessing student features. Declining signs them out. The app remembers the accepted version for each account on that device. The demo uses fictional data.
 - **Sign-in.** [Google and Discord](docs/social-sign-in.md) use PKCE. Each web origin needs its exact social callback. The [two-step verification guide](docs/account-security.md) covers authenticator setup and [backup email](docs/account-security.md#add-a-backup-email). SFU verification establishes student status separately.
 - **Session storage.** [Native sessions](src/lib/credentialStorage.native.ts) use encrypted storage with keys in Expo SecureStore. The [web client](src/lib/credentialStorage.ts) encrypts session records in IndexedDB. Server-only credentials stay out of app bundles.
 - **Student privacy.** Database policies and server functions limit roster, chat and staff access. Full classmate profiles require a verified viewer and both students sharing their profiles. A verification badge indicates student status without showing the email address.
@@ -105,7 +106,7 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | **12. Automated tests** | Added [continuous integration](.github/workflows/ci.yml) for app behavior, database permissions, two-student browser flows and security checks. Tested competing offers and points transfers. |
 | **13. Accessibility and usability** | Improved large-text layouts, keyboard handling, loading states, reduced motion, confirmation dialogs and Android Back navigation. TalkBack coverage remains separate from the v50 results. |
 | **14. Privacy and moderation** | Added blocking, reporting, appeals, account deletion, [admin corrections](docs/admin-profile-reviews.md) and account recovery safeguards. |
-| **15. Release preparation** **(in progress)** | Published [Join Clu](https://joinclu.app/) and the [web pilot](https://clu--pilot.expo.app/), built the [Preview deployment workflow](docs/preview-deployment.md) and tested the fictional reviewer demo. The Android v50 checklist passed. Production verification and the Play closed track remain. |
+| **15. Release preparation** (in progress) | Published [Join Clu](https://joinclu.app/) and the [web pilot](https://clu--pilot.expo.app/). Tested the demo and Android Preview v50. Updated Production and configured separate Android signing and Firebase messaging. Closed testing is next. |
 
 ## Release status
 
@@ -115,6 +116,9 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | v42 Preview | Added [verification badges](supabase/migrations/20261227051922_request_verification_badges.sql) and [profile bios](supabase/migrations/20261227061400_optional_profile_bio.sql). Later changes added [offer notices](supabase/migrations/20261227061405_offer_badge_notice.sql), [older client compatibility](supabase/migrations/20261227064831_legacy_request_compatibility.sql) and [versioned badge readers](supabase/migrations/20261227085244_request_badge_endpoints.sql). |
 | v49 Pixel 7 and web | **11 of 19 passed**. These covered installation, demo privacy and messaging, browser registration, SFU verification, course reviews, anonymity and a real first message. Eight checks carried forward. |
 | v50 Pixel 7 | **13 of 13 main checks passed**, including all **8** carryovers. **2 of 2 optional checks passed**. Zero failed or waiting. All 19 original cases are covered across v49 and v50. |
+| Android Production 1.0.0 (2) | Signed for Google Play. Verified the Production backend, Firebase registration, upload certificate, target API 36, permissions and 16 KB alignment of the 64-bit libraries. The bundle still needs testing on a phone. |
+| Production database | 1,530 assertions in 25 local SQL suites passed. Production retained its student records. The final request reader permission check passed. |
+| Google Play | App setup and the policy declarations are complete. Canada is selected. The release still needs a tester list, an uploaded bundle and Google review. |
 | v50 web | The hosted sign-in handoff and cancellation paths returned to the v50 callback in simulated tests. Full Google and Discord account sign-ins still need confirmation. |
 
 <details>
@@ -147,10 +151,15 @@ SHA-256  8820d0c383e8de7caee688ce8aa1adfeb6127a5634a3f4334db658ca6c2d8049
 - [x] Complete the v49 and v50 Preview phone checklist. Keep results tied to the tested build.
 - [ ] Confirm Google sign-in in Edge and iPhone Safari, then Discord in a browser. Follow the [web checks below](#manual-phone-tests).
 - [ ] Review [PR #57](https://github.com/Marchosias405/Clu/pull/57) and its [checks](https://github.com/Marchosias405/Clu/pull/57/checks). Compare the candidate with the tested source, including Play configuration and legal links.
-- [ ] Compare Production migrations and functions with the intended release. Keep [deferred migrations](scripts/release/preview.cjs) separate. Review the rollout plan and obtain any required approvals before applying changes. Verify [SFU delivery](docs/preview-deployment.md#sfu-verification-before-promotion), recovery, the catalog worker, cleanup and rollback.
-- [ ] Check the signed Production app bundle, package, permissions, Firebase configuration, account recovery, notification delivery, profile privacy and both wallets. Test the demo and the dedicated reviewer login on a fresh install.
-- [ ] Confirm reviewer access, target audience, Data safety, [privacy and terms](docs/privacy-and-terms-review.md), student safety standards and moderation procedures. Check the store images against the release candidate.
-- [ ] Distribute the approved bundle through the Google Play closed track, collect feedback and confirm eligibility for production access before public release.
+- [x] Apply the 15 reviewed Production migrations, check the request readers and update the catalog worker. The ten [deferred migrations](scripts/release/preview.cjs) stayed separate.
+- [x] Register the Production Android app, set up its upload key and connect its Firebase Cloud Messaging sender. Keep Preview credentials separate.
+- [ ] Verify SFU mail, account recovery, cleanup and rollback on Production. Confirm the next scheduled course refresh before publishing any catalog updates.
+- [x] Validate the signed Production bundle and check the final manifest for the advertising ID and overlay permissions. Both are absent.
+- [ ] On a fresh Play install, test the dedicated reviewer sign-in and **Explore demo** separately. Decline the community rules, sign in again and accept. Check account switching, profile privacy, badges, messages, background alerts and both wallets.
+- [ ] Confirm an authorized Production moderator can review and resolve a test report. Compare the store images with the release candidate.
+- [x] Save restricted reviewer access, audience ages 16–17 and 18+, and [child safety standards](https://joinclu.app/privacy/#safety) in the Google Play draft.
+- [x] Compare the approved Data safety answers with the signed Android bundle and save them in Play Console. Recheck the [privacy and terms guide](docs/privacy-and-terms-review.md) if data practices change.
+- [ ] Collect Play account emails privately from Canadian testers. After approval, distribute the bundle on the closed track. Keep at least 12 testers opted in continuously for 14 days, collect feedback and [apply for production access](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
 
 ## Manual phone tests
 
