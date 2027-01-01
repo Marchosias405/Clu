@@ -164,9 +164,9 @@ try {
   const previous = await requestCode(other, recoveryMailbox, { inboxKey });
   ageMailbox(recoveryMailbox);
   await requestCode(other, recoveryMailbox, { reject: true, loseRecord: true });
-  const usePrevious = () => rpc(other, 'confirm_my_sfu_email', { p_code: previous.code });
-  assert.equal(await usePrevious(), true);
-  assert.equal(await usePrevious(), false);
+  const confirmPreviousCode = () => rpc(other, 'confirm_my_sfu_email', { p_code: previous.code });
+  assert.equal(await confirmPreviousCode(), true);
+  assert.equal(await confirmPreviousCode(), false);
   assert.equal((await wallet(other)).balance, 100);
   console.log('Passed interrupted rejection recovery, lost receipt, inbox recovery, fresh and claimed SFU addresses, welcome grant and one-time referral payment.');
 } finally {

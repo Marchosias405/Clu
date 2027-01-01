@@ -1,3 +1,4 @@
+const { Buffer } = require('node:buffer');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
