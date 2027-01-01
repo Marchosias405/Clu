@@ -18,7 +18,7 @@
   <meta property="og:image" content="https://joinclu.app/assets/clu-flip-side-social.jpg">
   <meta property="og:image:alt" content="Clu’s raccoon and blue eagle high-five.">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="landing.css?v=695c6f56c48e">
+  <link rel="stylesheet" href="landing.css?v=8228885e2211">
   <script defer src="landing.js?v=9139acecb3d4"></script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Clu","url":"https://joinclu.app/"}</script>
   <link rel="stylesheet" href="/visits.css?v=d05c012adf61">
@@ -51,6 +51,7 @@
   <button class="circle menu" aria-label="Menu" aria-expanded="false" aria-controls="links"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18M3 16h18"/></svg></button>
 </header>
 <main id="main">
+  <a class="beta-link" href="#beta"><svg aria-hidden="true"><use href="#mobile"/></svg>Test Clu on Android in Canada<svg aria-hidden="true"><use href="#arrow"/></svg></a>
   <section class="hero" aria-labelledby="headline">
     <div class="intro">
       <h1 id="headline"><span>Campus life is<svg class="rays" aria-hidden="true"><use href="#burst"/></svg></span>
@@ -163,6 +164,23 @@
     </div>
   </section>
 
+  <section class="wrap beta" id="beta" aria-labelledby="beta-title" tabindex="-1">
+    <div class="beta-pass">
+      <img class="loop" src="assets/mascots/requests-rest.webp" data-loop="assets/mascots/requests-loop.webp" alt="" width="256" height="256">
+      <div>
+        <p class="kicker">Canada <span aria-hidden="true">/</span> Ages 16+</p>
+        <h2 id="beta-title">Join the <em>Android beta.</em></h2>
+        <p>Have a Canadian Google Play account? Try Clu, stay opted in for at least 14 days and tell us how it goes.</p>
+      </div>
+    </div>
+    <div class="beta-invite">
+      <p>Write from your Google Play email. We’ll add it to the tester list and send you a link to join when it’s ready.</p>
+      <a class="button" href="mailto:support@joinclu.app?subject=Clu%20Android%20beta&amp;body=Hi%20Clu%2C%0D%0A%0D%0APlease%20add%20this%20email%20address%20to%20the%20Clu%20Android%20beta%20list%20on%20Google%20Play%20and%20send%20me%20the%20link%20to%20join." aria-describedby="beta-address"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="m3 6 9 7 9-7"/></svg>Request an invite by email</a>
+      <span id="beta-address">support@joinclu.app</span>
+    </div>
+  </section>
+
+
   <section class="goal" id="ios-launch" aria-labelledby="goal-title" data-public="sb_publishable_YZhm7A_Q44YXMNF5asnMnQ_oiroOFU5">
     <div class="wrap">
       <div class="story">
@@ -183,7 +201,7 @@
 </main>
 <footer class="wrap bottom" id="get-clu">
   <div class="brand"><img src="assets/clu.png" alt="" width="40" height="40">Clu</div>
-  <p>An independent student project. Starting at SFU, with a shared request board across campuses planned for the future. <strong>Google Play release pending.</strong><br><a href="/privacy/">Privacy policy</a> &nbsp; <a href="/delete-account/">Delete account</a></p>
+  <p>An independent student project. Starting at SFU, with a shared request board across campuses planned for the future. <a href="#beta">Join the Android beta</a><br><a href="/privacy/">Privacy policy</a> &nbsp; <a href="/delete-account/">Delete account</a></p>
   <div class="foot-links"><button class="inline guide-open">Course guides</button><a href="mailto:support@joinclu.app">Contact</a><a href="#top">Back to top ↑</a></div>
 </footer>
 <dialog class="viewer" aria-labelledby="full-title">
