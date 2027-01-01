@@ -118,7 +118,7 @@ export async function decideOffer(userId: string, offerId: string, action: Offer
 }
 
 export async function renewOffer(userId: string, offerId: string, expectedRound: number, message: string, expectedPoints: number, sameRoundWithdrawal = false) {
-  await submitOfferWithNotice(userId, sameRoundWithdrawal ? 'reoffer' : 'renew', offerId, message, expectedRound, expectedPoints);
+  return submitOfferWithNotice(userId, sameRoundWithdrawal ? 'reoffer' : 'renew', offerId, message, expectedRound, expectedPoints);
 }
 
 export async function reopenRequest(userId: string, requestId: string, expectedRound: number, deadlineIso: string) {

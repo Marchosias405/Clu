@@ -84,7 +84,9 @@ function harness(detailProps = {}) {
     async renewOffer(expectedUser, offerId, round, message, points, sameRoundWithdrawal) {
       calls.push({ kind: 'renew', userId: expectedUser, offerId, round, points, sameRoundWithdrawal });
       const row = rows.get(expectedUser).find(item => item.id === offerId);
-      Object.assign(row, { status: 'pending', message, offer_round: round, id: 'replacement' });
+      Object.assign(row, { status: 'pending', message: message.trim() || null, offer_round: round });
+      if (sameRoundWithdrawal) row.id = 'replacement';
+      return row.id;
     },
     submitOffer() { throw Error('Unexpected creation in withdrawal regression'); },
     offerError: error => error.message,
@@ -179,6 +181,7 @@ function harness(detailProps = {}) {
   render();
   return { settle, blur, focus, press, button, confirmWithdrawal, mutations, calls, rows, alerts,
     panel: () => allNodes(tree).find(node => node.type === 'RequestOfferPanel')?.props,
+    message: () => allNodes(tree).find(node => node.type === 'TextInput')?.props,
     updateProps: next => { Object.assign(props, next); dirty = true; render(); },
     content: () => textOf(tree), invalidations: () => invalidations, changed: () => changed,
     setOffline: value => { readOffline = value; },
@@ -290,11 +293,11 @@ if (require.main === module) (async () => {
       const expected = { name: notice, p_action: action, p_target_id: target, ...terms };
       calls.length = 0;
       result = saved;
-      assert.equal(await submit(), create ? saved.data : undefined);
+      assert.equal(await submit(), saved.data);
       assert.deepEqual(calls, [expected]);
       calls.length = 0;
       result = absent;
-      assert.equal(await submit(), create ? saved.data : undefined);
+      assert.equal(await submit(), saved.data);
       assert.deepEqual(calls, [expected, { name: legacyName, [create ? 'p_request_id' : 'p_offer_id']: target, ...terms }]);
     }
     pass('create, renew and re-offer disclose status once and preserve terms and targets on older servers');
@@ -465,6 +468,24 @@ if (require.main === module) (async () => {
     assert.equal(app.mutations[1].offerId, 'replacement');
     app.mutations[1].resolve(); await app.settle();
     pass('same-round withdrawal allows one confirmed replacement and subsequent actions use the new ID');
+  }
+  {
+    const app = harness();
+    const row = app.rows.get('helper-a')[0];
+    row.status = 'rejected'; row.request_offer_round = 2;
+    await app.settle(); app.press('Refresh offers'); await app.settle();
+    app.message().onChangeText('After class'); await app.settle();
+    app.press('Offer again'); app.setOffline(true);
+    app.alerts.at(-1).action.onPress(); await app.settle();
+    assert.ok(!app.content().includes('Your new offer was saved'));
+    assert.equal(app.message().value, 'After class');
+    app.message().onChangeText(''); await app.settle();
+    app.message().onChangeText('After class'); await app.settle();
+    app.setOffline(false); app.press('Refresh offers'); await app.settle();
+    assert.match(app.content(), /Your new offer was saved/);
+    app.confirmWithdrawal(); app.mutations[0].resolve(); await app.settle();
+    assert.equal(app.message().value, 'After class');
+    pass('confirming a renewal after a failed refresh preserves newer history edits');
   }
   {
     const app = harness();

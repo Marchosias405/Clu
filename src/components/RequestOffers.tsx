@@ -12,6 +12,28 @@ import RequestOfferPanel from './RequestOfferPanel';
 
 type Props = { request?: CampusRequest; requestId?: string; manualRefresh?: number; ratingsRevision?: number; onChanged?: (reloadOffers?: boolean) => Promise<void> };
 type OfferTerms = { round: number; points: number };
+type OfferDraft = { text: string };
+type DraftSubmission = {
+  matches: (row: RequestOffer) => boolean;
+  clear: () => void;
+  observedId?: string;
+  returnedId?: string;
+};
+type PendingDraft = React.RefObject<DraftSubmission | null>;
+
+// A duplicate write can return an existing ID without saving the note. A
+// replacement list can also see the saved row before the write returns.
+function reconcileDraft(pending: PendingDraft, rows?: RequestOffer[]) {
+  const submission = pending.current;
+  if (!submission) return;
+  const match = rows?.find(submission.matches);
+  if (match) submission.observedId = match.id;
+  if (submission.returnedId && submission.returnedId === submission.observedId) {
+    pending.current = null;
+    submission.clear();
+  }
+}
+
 const offerDisclosure = 'The poster will see your name, major, year, reliability rating and whether you’ve verified your SFU email, even if your profile is hidden.';
 const labels = { pending: 'Pending', accepted: 'Accepted', rejected: 'Not selected', withdrawn: 'Withdrawn' };
 
@@ -29,15 +51,17 @@ function mergeOfferPage(previous: RequestOffer[], page: RequestOffer[]) {
 // and its pending confirmations need to restart when a team changes.
 export default function RequestOffers(props: Props) {
   // Each edit gets a distinct object, even if the helper retypes the same text.
-  const [offerDraft, setOfferDraft] = useState<{ text: string } | null>(null);
-  useFocusEffect(useCallback(() => { setOfferDraft(null); }, []));
+  const [offerDraft, setOfferDraft] = useState<OfferDraft | null>(null);
+  const pendingDraft = useRef<DraftSubmission | null>(null);
+  useFocusEffect(useCallback(() => { pendingDraft.current = null; setOfferDraft(null); }, []));
   return <OfferList {...props} key={`${props.request?.status}:${props.request?.teamRevision}`}
-    offerDraft={offerDraft?.text ?? ''} setOfferDraft={text => setOfferDraft({ text })}
+    pendingDraft={pendingDraft} offerDraft={offerDraft?.text ?? ''}
+    setOfferDraft={text => { pendingDraft.current = null; setOfferDraft({ text }); }}
     clearSubmittedDraft={() => setOfferDraft(current => current === offerDraft ? null : current)} />;
 }
 
-function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0, onChanged, offerDraft, setOfferDraft, clearSubmittedDraft }: Props & {
-  offerDraft: string; setOfferDraft: (text: string) => void; clearSubmittedDraft: () => void;
+function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0, onChanged, pendingDraft, offerDraft, setOfferDraft, clearSubmittedDraft }: Props & {
+  pendingDraft: PendingDraft; offerDraft: string; setOfferDraft: (text: string) => void; clearSubmittedDraft: () => void;
 }) {
   const confirmAction = useConfirmation();
   const { user } = useAuth();
@@ -51,7 +75,7 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [renewMessages, setRenewMessages] = useState<Record<string, string>>({});
+  const [renewMessages, setRenewMessages] = useState<Record<string, OfferDraft>>({});
   const [savingOperation, setSavingOperation] = useState<{ scope: string; epoch: number } | null>(null);
   const generation = useRef(0);
   const busy = useRef(false);
@@ -71,6 +95,7 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
     try {
       const result = await loadOfferPage(userId, requestId ?? null, append ? offset.current : 0);
       if (ticket !== generation.current || currentScope.current !== scope || !active.current) return false;
+      reconcileDraft(pendingDraft, result.items);
       setLoadedScope(scope);
       setItems(previous => append ? mergeOfferPage(previous, result.items) : result.items);
       offset.current = result.nextOffset; setHasMore(result.hasMore); setError('');
@@ -81,7 +106,7 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
     } finally {
       if (ticket === generation.current) { busy.current = false; setLoading(false); }
     }
-  }, [userId, requestId, scope]);
+  }, [userId, requestId, scope, pendingDraft]);
 
   useFocusEffect(useCallback(() => {
     active.current = true;
@@ -121,25 +146,48 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
     }
     const operation = { scope, epoch };
     mutation.current = operation; setSavingOperation(operation); setNotice(''); setError('');
+    const target = requestId ?? offer?.request_id;
+    const submission: DraftSubmission | null = target && (action === 'create' || action === 'renew') ? {
+      matches: row => row.request_id === target && row.offering_user_id === userId &&
+        row.offer_round === terms.round && row.request_offer_round === terms.round && row.request_points === terms.points &&
+        (row.status === 'pending' || row.status === 'accepted') && row.message === (offerMessage.trim() || null),
+      clear: () => {
+        if (request) clearSubmittedDraft();
+        else if (offer) {
+          const submitted = renewMessages[offer.id];
+          setRenewMessages(previous => {
+            if (!submitted || previous[offer.id] !== submitted) return previous;
+            const remaining = { ...previous };
+            delete remaining[offer.id];
+            return remaining;
+          });
+          setNotice('Your new offer was saved. Its current status is shown below.');
+        }
+      },
+    } : null;
+    if (submission) pendingDraft.current = submission;
     let committed = false;
     try {
+      let returnedId: string | undefined;
       if (action === 'renew' && offer) {
         const sameRoundWithdrawal = offer.status === 'withdrawn' && offer.offer_round === terms.round;
-        await renewOffer(userId, offer.id, terms.round, offerMessage, terms.points, sameRoundWithdrawal);
+        returnedId = await renewOffer(userId, offer.id, terms.round, offerMessage, terms.points, sameRoundWithdrawal);
       } else if ((action === 'withdrawn' || action === 'rejected' || action === 'accepted') && offer) await decideOffer(userId, offer.id, action, terms.round, terms.points);
-      else if (action === 'create' && requestId) await submitOffer(userId, requestId, offerMessage, terms.round, terms.points);
+      else if (action === 'create' && requestId) returnedId = await submitOffer(userId, requestId, offerMessage, terms.round, terms.points);
       else if (request && (action === 'add' || action === 'replace' || action === 'remove' || action === 'complete' || action === 'leave')) {
         await changeRequestTeam(userId, request, action, offer?.id, replaceId);
       } else return;
       committed = true;
       invalidate();
-      // A save can finish after a team revision has replaced this list.
-      if (request && (action === 'create' || action === 'renew')) clearSubmittedDraft();
-      if (active.current && currentScope.current === scope && focusEpoch.current === epoch) {
-        if (offer) setRenewMessages(previous => ({ ...previous, [offer.id]: '' }));
-        if (!request) setNotice(action === 'renew' ? 'Your new offer was saved. Its current status is shown below.' : action === 'create' ? 'Your offer was saved. Its current status is shown below.' : 'Your decision was saved.');
+      if (!request && active.current && currentScope.current === scope && focusEpoch.current === epoch) {
+        setNotice(submission ? 'Check your offer in the list for its latest status.' : 'Your decision was saved.');
+      }
+      if (submission && pendingDraft.current === submission) {
+        submission.returnedId = returnedId;
+        reconcileDraft(pendingDraft);
       }
     } catch (failure) {
+      if (pendingDraft.current === submission) pendingDraft.current = null;
       if (active.current && currentScope.current === scope && focusEpoch.current === epoch) setError(offerError(failure, action));
     } finally {
       if (mutation.current === operation) {
@@ -178,7 +226,7 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
   const confirmOffer = (offer: RequestOffer) => {
     const epoch = focusEpoch.current;
     const terms = { round: offer.request_offer_round, points: offer.request_points };
-    const offerMessage = renewMessages[offer.id] ?? '';
+    const offerMessage = renewMessages[offer.id]?.text ?? '';
     confirmAction('Confirm offer again?', `Offer to help for ${terms.points} points? Points transfer after the poster confirms completion.`, 'Cancel',
       { text: 'Confirm offer', onPress: () => { void perform('renew', terms, epoch, offer, offerMessage); } },
     );
@@ -233,7 +281,8 @@ function OfferList({ request, requestId, manualRefresh = 0, ratingsRevision = 0,
           {canRenew && <>
             <Text style={styles.text}>{offerDisclosure}</Text>
             <Text style={styles.label}>New message (optional)</Text>
-            <TextInput accessibilityLabel={`New offer message for ${offer.request_title}`} style={styles.input} multiline maxLength={1000} value={renewMessages[offer.id] ?? ''} editable={!saving} onChangeText={value => setRenewMessages(previous => ({ ...previous, [offer.id]: value }))} placeholder="Confirm you are available to help" textAlignVertical="top" />
+            <TextInput accessibilityLabel={`New offer message for ${offer.request_title}`} style={styles.input} multiline maxLength={1000} value={renewMessages[offer.id]?.text ?? ''} editable={!saving}
+              onChangeText={text => setRenewMessages(previous => ({ ...previous, [offer.id]: { text } }))} placeholder="Confirm you are available to help" textAlignVertical="top" />
             <Pressable accessibilityRole="button" disabled={!ready} style={[styles.primary, !ready && styles.disabled]} onPress={() => confirmOffer(offer)}><Text style={styles.primaryText}>Offer again</Text></Pressable>
           </>}
           {!requestId && (open || offer.status === 'accepted' || offer.has_assignment_history) && <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.push({ pathname: '/requests/[id]', params: { id: offer.request_id } })}><Text style={styles.secondaryText}>View request</Text></Pressable>}

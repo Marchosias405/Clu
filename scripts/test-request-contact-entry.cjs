@@ -579,11 +579,58 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
       note().onChangeText(''); await app.settle();
       note().onChangeText(sam.message); await app.settle();
     }
-    app.writes[0].resolve(); await app.settle();
+    app.writes[0].resolve(SAM_OFFER); await app.settle();
     assert.equal(note().value, retyped ? sam.message : '');
     assert.equal(app.writes.length, 2);
   }
   pass('a late offer response clears only the submitted draft, even when a new note repeats its text');
+  {
+    const rows = [];
+    const app = harness('offers', { props: { request: team }, rows });
+    const note = () => app.nodes().find(node => node.type === 'TextInput').props;
+    await app.settle();
+    app.press('Offer help');
+    const draft = '  Free after my lab  ';
+    note().onChangeText(draft); await app.settle();
+    // Another device offered and withdrew while this composer was open.
+    rows.push({ ...sam, status: 'withdrawn' });
+    app.press('Confirm offer');
+    app.writes[0].resolve(SAM_OFFER); await app.settle();
+    assert.equal(app.writes.length, 1, 'never submit again automatically');
+    app.press('Offer again');
+    assert.equal(note().value, draft, 'an existing offer ID does not confirm the new note');
+    app.press('Confirm offer');
+    assert.deepEqual(app.writes[1].args, ['renew', A, SAM_OFFER, 1, draft, 30, true]);
+    rows[0] = { ...sam, id: 'replacement', message: draft.trim() };
+    app.writes[1].resolve('replacement'); await app.settle();
+    app.press('Withdraw offer'); app.confirm('Withdraw');
+    rows[0] = { ...rows[0], status: 'withdrawn' };
+    app.writes[2].resolve(); await app.settle();
+    app.press('Offer again');
+    assert.equal(note().value, '', 'the confirmed re-offer cleared the submitted note');
+    pass('a stale create preserves the unsent note until an explicit re-offer saves it');
+  }
+  for (const mismatch of [
+    { status: 'withdrawn' }, { message: 'A different note' }, { id: 'another-action' },
+    { offer_round: 2 }, { request_offer_round: 2 }, { request_points: 50 },
+    { offering_user_id: C }, { request_id: C },
+  ]) {
+    const rows = [];
+    const app = harness('offers', { props: { request: team }, rows });
+    const note = () => app.nodes().find(node => node.type === 'TextInput').props;
+    await app.settle();
+    app.press('Offer help');
+    note().onChangeText(sam.message); await app.settle();
+    app.press('Confirm offer');
+    rows.push({ ...sam, ...mismatch });
+    app.writes[0].resolve(SAM_OFFER); await app.settle();
+    rows[0] = { ...sam, status: 'withdrawn' };
+    app.updateProps({ manualRefresh: 1 }); await app.settle();
+    app.press('Offer again');
+    assert.equal(note().value, sam.message, 'unexpected confirmation for ' + JSON.stringify(mismatch));
+    assert.equal(app.writes.length, 1);
+  }
+  pass('withdrawn or mismatched offer rows cannot acknowledge the current draft');
   for (const [action, name, button, confirm, offer, outgoing] of [
     ['complete', null, 'Confirm completion', 'Confirm and transfer'],
     ['replace', 'Sam Lee', 'Replace Kai', 'Replace helper', SAM_OFFER, KAI_OFFER],
@@ -664,7 +711,7 @@ async function ready(app) { app.reads.at(-1).resolve(identity(app.reads.at(-1).a
     app.press('Confirm offer');
     assert.deepEqual(app.writes[0].args, ['submit', A, REQUEST, sam.message, 1, 30]);
     rows.push(sam);
-    app.writes[0].resolve(); await app.settle();
+    app.writes[0].resolve(SAM_OFFER); await app.settle();
     assert.match(app.content(), /Your offer is pending/);
     assert.doesNotMatch(app.content(), /Offer help|Offer again/);
     app.press('Withdraw offer'); app.confirm('Keep as is');
