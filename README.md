@@ -56,7 +56,7 @@ In v50, sign out, scroll down on either sign-in or account creation and tap **Ex
 
 | Layer | Technology and role |
 | --- | --- |
-| Android and web | [Expo SDK 54, React 19, React Native 0.81, React Native Web and TypeScript](package.json). Expo Router handles navigation and Reanimated supports motion. |
+| Android and web | [Expo SDK 54 (54.0.38), React 19, React Native 0.81, React Native Web and TypeScript](package.json). Expo Router handles navigation and Reanimated supports motion. |
 | Backend | Supabase Auth, PostgreSQL with row-level security, Realtime, Storage and [Edge Functions](supabase/functions). [Migrations](supabase/migrations) version the database changes. |
 | Email and notifications | Resend delivers verification and recovery mail. Expo Notifications and the [Android push worker](supabase/functions/android-push) deliver alerts through Expo and Firebase Cloud Messaging. |
 | Course data | The [catalog worker](scripts/catalog-worker.cjs) collects published SFU offerings. Admins review changes before publishing. Optional weekly fetches are separate from approval. |
@@ -116,9 +116,9 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | v42 Preview | Added [verification badges](supabase/migrations/20261227051922_request_verification_badges.sql) and [profile bios](supabase/migrations/20261227061400_optional_profile_bio.sql). Later changes added [offer notices](supabase/migrations/20261227061405_offer_badge_notice.sql), [older client compatibility](supabase/migrations/20261227064831_legacy_request_compatibility.sql) and [versioned badge readers](supabase/migrations/20261227085244_request_badge_endpoints.sql). |
 | v49 Pixel 7 and web | **11 of 19 passed**. These covered installation, demo privacy and messaging, browser registration, SFU verification, course reviews, anonymity and a real first message. Eight checks carried forward. |
 | v50 Pixel 7 | **13 of 13 main checks passed**, including all **8** carryovers. **2 of 2 optional checks passed**. Zero failed or waiting. All 19 original cases are covered across v49 and v50. |
-| Android Production 1.0.0 (2) | Signed for Google Play. Verified the Production backend, Firebase registration, upload certificate, target API 36, permissions and 16 KB alignment of the 64-bit libraries. The bundle still needs testing on a phone. |
+| First Production bundle, 1.0.0 (2) | Signed for Google Play. Verified the Production backend, Firebase registration, upload certificate, target API 36, permissions and 16 KB alignment of the 64-bit libraries. Repeat these checks for each replacement bundle. |
 | Production database | 1,530 assertions in 25 local SQL suites passed. Production retained its student records. The final request reader permission check passed. |
-| Google Play | All 11 setup tasks are complete. Google processed build 2 and saved the draft. The release still needs a tester list and Google review. |
+| Google Play | All 11 setup tasks are complete. Google processed the first bundle and saved a Canada-only draft. Verify the active version code in Play Console before testing. The release still needs a tester list and Google review. |
 | v50 web | The hosted sign-in handoff and cancellation paths returned to the v50 callback in simulated tests. Full Google and Discord account sign-ins still need confirmation. |
 
 <details>
@@ -155,11 +155,11 @@ SHA-256  8820d0c383e8de7caee688ce8aa1adfeb6127a5634a3f4334db658ca6c2d8049
 - [x] Register the Production Android app, set up its upload key and connect its Firebase Cloud Messaging sender. Keep Preview credentials separate.
 - [ ] Verify SFU mail, account recovery, cleanup and rollback on Production. Confirm the next scheduled course refresh before publishing any catalog updates.
 - [x] Validate the signed Production bundle and check the final manifest for the advertising ID and overlay permissions. Both are absent.
-- [ ] On a fresh Play install, test the dedicated reviewer sign-in and **Explore demo** separately. Decline the community rules, sign in again and accept. Check account switching, profile privacy, badges, messages, background alerts and both wallets.
+- [ ] Confirm the Play version code matches the candidate before testing. On a fresh Play install, test the dedicated reviewer sign-in and **Explore demo** separately. Decline the community rules, sign in again and accept. Check account switching, profile privacy, badges, messages, background alerts and both wallets.
 - [ ] Confirm an authorized Production moderator can review and resolve a test report. Compare the store images with the release candidate.
 - [x] Save restricted reviewer access, audience ages 16–17 and 18+, and [child safety standards](https://joinclu.app/privacy/#safety) in the Google Play draft.
 - [x] Compare the approved Data safety answers with the signed Android bundle and save them in Play Console. Recheck the [privacy and terms guide](docs/privacy-and-terms-review.md) if data practices change.
-- [x] Upload Production 1.0.0 (2) to the Canadian closed testing track and save the release notes as a draft.
+- [x] Upload the first Production bundle (version code 2) and save the closed testing draft for Canada.
 - [ ] Collect Google Play account emails privately from all testers, including the owner. Confirm each account uses Canada as its Play country. Assign the tester list and send the release for review. After approval, distribute the opt-in link privately. Keep at least 12 testers opted in continuously for 14 days, collect feedback and [apply for production access](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
 
 ## Manual phone tests
