@@ -1,0 +1,9 @@
+{
+  "name": "@clu/expo-cli-glob",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.cjs",
+  "dependencies": {
+    "glob-reader": "npm:glob@15.0.21"
+  }
+}

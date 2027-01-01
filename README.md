@@ -310,7 +310,7 @@ Open the [web pilot](https://clu--pilot.expo.app/) in your browser. For phone-sp
 
 See the [backend design](docs/backend-plan.md) and [Preview release guide](docs/preview-deployment.md). Group conversations and creator-made quests are deferred.
 
-Use Node 22 and npm. Configure a disposable local Supabase project using the [local setup instructions](docs/backend-setup.md#start-local-supabase). Keep real credentials out of source control. Run these checks from the repository root.
+Use npm and Node 22.24.0 to match EAS. Configure a disposable local Supabase project using the [local setup instructions](docs/backend-setup.md#start-local-supabase). Keep real credentials out of source control. Run these checks from the repository root.
 
 ```sh
 npm ci
@@ -320,6 +320,8 @@ npm run test:auth-ui
 npm run test:auth-runtime
 node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs scripts/release/preview-reader-proof.test.cjs scripts/test-build-dependencies.cjs
 ```
+
+Run `npm audit` after dependency updates. The Expo SDK 54 adapters for [file matching](vendor/expo-cli-glob/README.md) and [archive extraction](vendor/expo-cli-tar/README.md) keep the CLI compatible with patched packages. Use `node --test scripts/release/client-bundles.test.cjs` to check Android and web exports offline.
 
 Use `npm run web` or `npm run android` for development. The [security guide](SECURITY.md) covers local fixtures and temporary account cleanup. See the [social provider setup](docs/social-sign-in.md) for callback configuration.
 

@@ -46,6 +46,25 @@ test('Expo CLI receives input failures instead of reporting a successful extract
   await assert.rejects(extractNpmTarballAsync(stream, { cwd: output(t) }), /interrupted fixture/);
 });
 
+test('Expo CLI can stop at the first glob match, finish an empty walk and list every match', async t => {
+  const adapter = createRequire(cli.resolve('glob'));
+  const reader = adapter('glob-reader/package.json');
+  assert.equal(adapter('./package.json').name, '@clu/expo-cli-glob');
+  assert.equal(reader.name, 'glob');
+  assert.equal(require('../vendor/expo-cli-glob/package.json').dependencies['glob-reader'], `npm:glob@${reader.version}`);
+
+  // Exercise the installed CLI, including the abort it sends after the first match.
+  const { anyMatchAsync, everyMatchAsync } = cli('./build/src/utils/glob.js');
+  const cwd = output(t);
+  const files = ['one.tsx', 'two.tsx'];
+  for (const file of files) fs.writeFileSync(path.join(cwd, file), '');
+  const first = await anyMatchAsync('*.tsx', { cwd });
+  assert.equal(first.length, 1);
+  assert.ok(files.includes(first[0]));
+  assert.deepEqual(await anyMatchAsync('*.missing', { cwd }), []);
+  assert.deepEqual((await everyMatchAsync('*.tsx', { cwd })).sort(), files);
+});
+
 test('Expo Metro reads the icon, processes CSS and finds the application routes', () => {
   const { getAssetSize } = expo('@expo/metro/metro/Assets');
   const icon = require('../app.json').expo.icon;
