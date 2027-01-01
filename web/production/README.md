@@ -19,6 +19,8 @@ node node_modules/expo/bin/cli export --platform web --output-dir web/production
 if ($LASTEXITCODE) { throw 'Web export failed' }
 ```
 
+Metro writes package assets under `/assets/vendor/` for this export. Check the generated Ionicons font and navigation images are present there. Keep the Firebase dependency exclusion in place. On the deployed site, verify the font response matches the local font bytes. The HTML fallback for a missing font can also return HTTP 200. Open Explore demo and check the Profile icons and chevrons on desktop and mobile.
+
 ## Publish
 
 1. Check that the exported JavaScript uses the Production Supabase origin and its public key. Keep source maps, local settings and credentials outside the upload.

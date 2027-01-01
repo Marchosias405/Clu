@@ -421,6 +421,33 @@ test('Firebase uses a guarded Production export while the Preview pilot keeps it
   assert.equal(headers['Strict-Transport-Security'], 'max-age=31536000');
 });
 
+test('Firebase exports keep icon fonts and navigation images outside ignored dependency folders', () => {
+  const path = require('node:path');
+  const plugin = require.resolve('./release/web-asset-path.cjs');
+  const assetPath = require(plugin);
+  for (const prefix of ['/assets', '/assets?export_path=/assets']) {
+    for (const source of ['@expo/vector-icons/Fonts/Ionicons.ttf', '@react-navigation/elements/back-icon.png']) {
+      const asset = { httpServerLocation: prefix + '/node_modules/' + path.posix.dirname(source), name: path.posix.basename(source) };
+      const mapped = assetPath(asset);
+      assert.equal(mapped.httpServerLocation + '/' + mapped.name, prefix + '/vendor/' + source);
+    }
+    const own = { httpServerLocation: prefix + '/src/assets/images' };
+    assert.deepEqual(assetPath(own), own);
+  }
+  const { hosting } = require('../web/production/firebase.json');
+  assert.ok(hosting.ignore.includes('**/node_modules/**'));
+  function plugins(productionWeb) {
+    const program = "const config = require('./metro.config.js');" +
+      "process.stdout.write(JSON.stringify(config.transformer.assetPlugins ?? []));";
+    return JSON.parse(execFileSync(process.execPath, ['-e', program], {
+      env: { ...process.env, CLU_WEB_PRODUCTION: productionWeb, EXPO_NO_DOTENV: '1' },
+      windowsHide: true, encoding: 'utf8',
+    }));
+  }
+  assert.ok(plugins('1').includes(plugin));
+  assert.ok(!plugins('0').includes(plugin));
+});
+
 test('only Production uses the Play package and its matching Firebase client and server', t => {
   const path = require('node:path');
   const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clu-play-'));
