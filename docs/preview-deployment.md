@@ -183,7 +183,7 @@ See [private support procedures for existing accounts and conversations](preview
 
 The [public Clu landing page](https://joinclu.app/) is served from the separate `gh-pages` branch. Check that branch before publishing. It carries its own artwork, course guides and site verification files. Do not replace it with the app repository’s generated export.
 
-Both landing exports read the public iOS progress count from Production. Student sign-in and course links still open the web pilot. When rotating the public counter key, update the published site, `web/landing/landing.js` and the public key fingerprint in `scripts/test-public-client-security.cjs` together.
+Both public landing exports use the Production iOS count and direct students to [Clu on the web](https://app.joinclu.app/). Keep the signup, sign-in, course search and review links on that origin. Verify the course search form and its Content Security Policy together before publishing. When rotating the public counter key, update the published site, `web/landing/landing.js` and the public key fingerprint in `scripts/test-public-client-security.cjs` together.
 
 The [Expo landing page](https://clu.expo.app/) and SFU course guides live at the root of Expo Hosting. These commands publish the Expo copy.
 
@@ -194,7 +194,7 @@ eas deploy --export-dir .expo/clu-landing --environment preview --prod
 
 Use only the landing export for the root domain. Once the Android listing is public on Google Play, add `--play-store` to the build command to enable its install link.
 
-Open the [Clu web pilot](https://clu--pilot.expo.app) in Safari or another browser. Sign in with an Android Preview account to see the same profile, courses and conversations. To check a shared link, open [Courses](https://clu--pilot.expo.app/courses) while signed out, sign in and refresh. Both steps should land on Courses.
+For private testing, open the [Clu web pilot](https://clu--pilot.expo.app) in Safari or another browser. Keep this address out of public signup links. Sign in with an Android Preview account to see the same profile, courses and conversations. To check a shared link, open [Courses](https://clu--pilot.expo.app/courses) while signed out, sign in and refresh. Both steps should land on Courses.
 
 Use the same three public Preview environment variables as Android. Run
 `npm run web:pilot` to export the site and check the compiled backend and route

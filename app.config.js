@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const { checkPublicConfig, checkGoogleServicesFile } = require('./scripts/public-client-config.cjs');
-const { playPackage, checkPlayBuild } = require('./scripts/release/play-config.cjs');
+const { playPackage, checkPlayBuild, productionOrigin } = require('./scripts/release/play-config.cjs');
 
 module.exports = ({ config }) => {
   checkPublicConfig(process.env);
@@ -10,6 +10,12 @@ module.exports = ({ config }) => {
     throw new Error('Production and non-production build settings cannot be mixed.');
   }
   const production = profile === 'production' || environment === 'production';
+  // Firebase Hosting serves one entry point for concrete student, request and chat links.
+  if (process.env.CLU_WEB_PRODUCTION === '1' && (process.env.CLU_WEB_PILOT === '1' ||
+    environment !== 'production' || process.env.EXPO_PUBLIC_SUPABASE_URL !== productionOrigin ||
+    !process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim())) {
+    throw new Error('The public web app requires Clu Production only.');
+  }
   const androidPackage = production ? playPackage : config.android?.package;
   // Local config resolution and the offline bundle fixtures have no EAS file variables.
   if (production && process.env.EAS_BUILD === 'true' && process.env.EAS_BUILD_PLATFORM === 'android') {
@@ -25,7 +31,9 @@ module.exports = ({ config }) => {
     ...config,
     // Expo Hosting uses the server route manifest to match concrete student,
     // request and conversation URLs to their dynamic route templates.
-    web: process.env.CLU_WEB_PILOT === '1' ? { ...config.web, output: 'server' } : config.web,
+    web: process.env.CLU_WEB_PILOT === '1'
+      ? { ...config.web, output: 'server' }
+      : process.env.CLU_WEB_PRODUCTION === '1' ? { ...config.web, output: 'single' } : config.web,
     android: {
       ...config.android,
       package: androidPackage,

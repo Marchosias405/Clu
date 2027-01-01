@@ -296,7 +296,7 @@ test('web routes refuse framing and keep callback URLs out of referrers', () => 
   assert.match(headers['Content-Security-Policy'], /(?:^|;)\s*frame-ancestors 'none'\s*(?:;|$)/);
 });
 
-test('both public landing exports use the Production count and keep student links on the pilot', t => {
+test('both public landing exports use Production for the counter, student links and course search', t => {
   const path = require('node:path');
   const { createHash } = require('node:crypto');
   const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clu-landing-'));
@@ -313,8 +313,20 @@ test('both public landing exports use the Production count and keep student link
     const html = read(pages ? 'index.html' : 'server/index.html');
     const js = read(pages ? 'landing.js' : 'client/landing.js');
     assert.equal(html.match(/connect-src ([^;"]+)/)?.[1], endpoint);
-    assert.ok(html.includes('form-action https://clu--pilot.expo.app'));
-    assert.ok(html.includes('href="https://clu--pilot.expo.app/sign-up"'));
+    const app = 'https://app.joinclu.app';
+    assert.equal(html.match(/form-action ([^;"]+)/)?.[1], app);
+    assert.doesNotMatch(html, /clu--|\{\{appOrigin\}\}/);
+    for (const route of ['/sign-up', '/sign-in', '/courses', '/requests']) {
+      assert.ok(html.includes(`href="${app}${route}"`), route);
+    }
+    assert.ok(html.includes(`action="${app}/courses/reviews" method="get"`));
+    for (const { code } of require('../web/landing/courses.json')) {
+      const slug = code.toLowerCase().replace(' ', '-');
+      const guide = read(pages ? `sfu-course-reviews/${slug}/index.html` : `server/sfu-course-reviews/${slug}.html`);
+      assert.ok(guide.includes(`href="${app}/courses/review-directory"`));
+      assert.ok(guide.includes(`href="${app}/courses/reviews?${new URLSearchParams({ code })}"`));
+      assert.doesNotMatch(guide, /clu--/);
+    }
     assert.ok(js.includes(`const endpoint = '${endpoint}'`));
     // Pin the public joinclu.app key alongside its project. Rotate them together.
     const key = js.match(/sb_publishable_[\w-]+/)?.[0];
@@ -332,6 +344,7 @@ test('both public landing exports use the Production count and keep student link
     if (!pages) {
       const { headers } = JSON.parse(read('server/_expo/routes.json'));
       assert.ok(headers['Content-Security-Policy'].includes("frame-ancestors 'none'"));
+      assert.equal(headers['Content-Security-Policy'].match(/form-action ([^;]+)/)?.[1], app);
     }
   }
 });
@@ -373,6 +386,39 @@ test('release builds require an HTTPS origin; local development can use the emul
   for (const origin of ['http://localhost.example.org', 'http://10.example.org', 'https://name:pw@example.org', 'https://example.org/?key=fixture']) {
     assert.throws(() => checkPublicConfig({ ...config, EXPO_PUBLIC_SUPABASE_URL: origin }));
   }
+});
+
+test('Firebase uses a guarded Production export while the Preview pilot keeps its server routes', () => {
+  function web(env) {
+    const program = "const config = require('./app.config.js')({ config: require('./app.json').expo });" +
+      "process.stdout.write(JSON.stringify(config.web || {}));";
+    return JSON.parse(execFileSync(process.execPath, ['-e', program], {
+      env: { SystemRoot: process.env.SystemRoot || '', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    }));
+  }
+  const production = {
+    CLU_WEB_PRODUCTION: '1', EXPO_PUBLIC_APP_ENV: 'production',
+    EXPO_PUBLIC_SUPABASE_URL: 'https://ncinkovzwdwkxphkohzl.supabase.co',
+    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture',
+  };
+  assert.equal(web(production).output, 'single');
+  assert.equal(web({ ...preview, CLU_WEB_PILOT: '1' }).output, 'server');
+  for (const conflict of [
+    { CLU_WEB_PILOT: '1' }, { EXPO_PUBLIC_APP_ENV: 'preview' },
+    { EXPO_PUBLIC_SUPABASE_URL: preview.EXPO_PUBLIC_SUPABASE_URL },
+    { EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '' },
+  ]) assert.throws(() => web({ ...production, ...conflict }), /requires Clu Production/);
+  const { hosting } = require('../web/production/firebase.json');
+  assert.equal(hosting.site, 'clu-production-518910');
+  assert.equal(hosting.public, 'public');
+  assert.deepEqual(hosting.rewrites, [{ source: '**', destination: '/index.html' }]);
+  assert.ok(hosting.ignore.includes('**/*.map'));
+  const headers = Object.fromEntries(hosting.headers.find(item => item.source === '**').headers
+    .map(({ key, value }) => [key, value]));
+  const router = require('../app.json').expo.plugins.find(item => item[0] === 'expo-router');
+  for (const [name, value] of Object.entries(router[1].headers)) assert.equal(headers[name], value, name);
+  assert.equal(headers['Cache-Control'], 'no-store');
+  assert.equal(headers['Strict-Transport-Security'], 'max-age=31536000');
 });
 
 test('only Production uses the Play package and its matching Firebase client and server', t => {

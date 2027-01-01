@@ -98,7 +98,7 @@ const countLabel = document.getElementById('launch-count');
 if (countLabel) {
   const progress = document.getElementById('launch-progress');
   const status = document.getElementById('launch-status');
-  // Match the public joinclu.app counter, independently of the Preview sign-in links.
+  // Count verified students from the same Production project as the public web app.
   const endpoint = 'https://ncinkovzwdwkxphkohzl.supabase.co/rest/v1/rpc/ios_launch_count';
   const publishableKey = 'sb_publishable_YZhm7A_Q44YXMNF5asnMnQ_oiroOFU5';
   let pending = false;
