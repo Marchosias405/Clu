@@ -10,4 +10,13 @@ const publicSettings = Object.keys(process.env)
   .map(name => [name, process.env[name]]);
 const digest = createHash('sha256').update(JSON.stringify(publicSettings)).digest('hex');
 config.cacheVersion = (config.cacheVersion || '') + '-' + digest;
+
+// Keep Expo's generated web assets out of the dependency paths ignored by Hosting.
+if (process.env.CLU_WEB_PRODUCTION === '1') {
+  config.transformer.assetPlugins = [
+    ...(config.transformer.assetPlugins ?? []),
+    require.resolve('./scripts/release/web-asset-path.cjs'),
+  ];
+  config.cacheVersion += '-firebase-vendor-v2';
+}
 module.exports = config;

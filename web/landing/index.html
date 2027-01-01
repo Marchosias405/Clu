@@ -1,13 +1,13 @@
 <header class="mast frame">
   <a class="brand" href="/" aria-label="Clu home"><img src="/assets/clu.png" alt="" width="44" height="44"><span>Clu</span></a>
   <nav aria-label="Main navigation"><a href="#course-reviews">Course Reviews</a><a href="#classmates">Find classmates</a><a href="#requests">Campus requests</a></nav>
-  <a class="utility" href="https://clu--pilot.expo.app/">Open web app</a>
+  <a class="utility" href="{{appOrigin}}/sign-in">Sign in</a>
 </header>
 <main id="main">
   <section class="hero" data-side="give" aria-labelledby="intro">
     <div class="hero-inner frame">
       <div class="hero-copy">
-        <span class="pilot-line">Now piloting</span>
+        <span class="pilot-line">For SFU students</span>
         <h1 id="intro">
           <span data-copy="give" aria-hidden="false">Lend <em>a hand.</em></span>
           <span data-copy="get" aria-hidden="true">Ask <em>for one.</em></span>
@@ -16,7 +16,7 @@
           <p data-copy="give" aria-hidden="false">Earn points helping a classmate carry their project to the studio.</p>
           <p data-copy="get" aria-hidden="true">Spend your points on a second pair of eyes for your essay.</p>
         </div>
-        <div class="hero-actions"><a class="button primary" href="https://clu--pilot.expo.app/sign-up">Join Clu</a><a class="text-link" href="#requests">How requests work</a></div>
+        <div class="hero-actions"><a class="button primary" href="{{appOrigin}}/sign-up">Join Clu</a><a class="text-link" href="#requests">How requests work</a></div>
       </div>
       <figure class="hero-art">
         <img src="/assets/hero-give-still.webp" alt="Clu’s raccoon and blue eagle share a high-five." fetchpriority="high">
@@ -32,7 +32,7 @@
     <div class="frame launch-layout">
       <div class="launch-copy">
         <h2 id="launch-heading">Clu for <em>iPhone.</em></h2>
-        <p>We’ll launch our iOS app when 500 students verify their SFU email on Clu.</p>
+        <p>We’ll launch Clu for iPhone when 500 students verify their SFU email. You count once, whether you confirm an SFU address at signup or verify one later.</p>
       </div>
       <div class="launch-display">
         <img class="dango-buddy" src="/assets/dango-raccoon.webp" width="539" height="560" alt="Clu’s starry-eyed raccoon watches the counter while nibbling pink, white and green dango.">
@@ -56,7 +56,7 @@
         </picture>
         <h2 id="course-heading">Course Reviews</h2>
         <p>See how heavy the workload felt, which grades students reported, and what they’d do differently. Reviews are anonymous.</p>
-        <form class="lookup" action="https://clu--pilot.expo.app/courses/reviews" method="get">
+        <form class="lookup" action="{{appOrigin}}/courses/reviews" method="get">
           <label for="course">Jump to a course</label>
           <div><input id="course" type="text" name="code" placeholder="e.g. CMPT 120" pattern="[A-Za-z]{2,5} *[0-9]{3}[A-Za-z]?" title="Enter a course code such as CMPT 120" required maxlength="18" autocapitalize="characters" autocomplete="off" spellcheck="false"><button type="submit">Go</button></div>
         </form>
@@ -82,7 +82,7 @@
         </picture>
         <h2 id="friends-heading">Find a friend<br><em>in your class.</em></h2>
         <p>Add your course to find classmates who share your interests. A familiar face from lecture or a shared love of photography can be a reason to say hi.</p>
-        <a class="text-link" href="https://clu--pilot.expo.app/courses">Find my classmates</a>
+        <a class="text-link" href="{{appOrigin}}/courses">Find my classmates</a>
       </div>
       <figure class="screen">
         <figcaption>Classmates <span>Fictional student profiles</span></figcaption>
@@ -103,9 +103,8 @@
         </picture>
         <h2 id="requests-heading">Help is the <em>currency.</em></h2>
         <p>Verify your SFU email to get <strong>100 welcome points</strong>. You can use them to post your first request before you’ve helped anyone else.</p>
-        <p>Need a second pair of eyes on a Python loop, or a hand picking up club supplies? Post a request and choose how many points to offer. When you confirm the work is done, those points go to the student who helped. They can spend them on a favour from someone else.</p>
-        <p>We’re testing requests with SFU students first. Our plan is for each university to have its own portal, with one shared request board where students can trade help across campuses.</p>
-        <a class="text-link" href="https://clu--pilot.expo.app/requests">Browse campus requests</a>
+        <p>Need a hand picking up club supplies? Set a deadline, choose how many people you need and offer points per person. Clu reserves the points as you choose helpers and transfers them when you confirm the work is done.</p>
+        <a class="text-link" href="{{appOrigin}}/requests">Browse campus requests</a>
       </div>
       <figure class="screen">
         <figcaption>Campus requests <span>Fictional postings</span></figcaption>

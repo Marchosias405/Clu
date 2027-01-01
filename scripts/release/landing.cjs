@@ -1,5 +1,5 @@
 /* global __dirname */
-// Build a public, indexable site separately from the signed-in Expo web pilot.
+// Build a public, indexable site separately from the signed-in web app.
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 const path = require('node:path');
@@ -8,11 +8,11 @@ const courses = require('../../web/landing/courses.json');
 
 const githubPages = process.argv.includes('--github-pages');
 const origin = githubPages ? 'https://joinclu.app' : 'https://clu.expo.app';
-const pilot = 'https://clu--pilot.expo.app';
+const appOrigin = 'https://app.joinclu.app';
 const countUrl = 'https://ncinkovzwdwkxphkohzl.supabase.co/rest/v1/rpc/ios_launch_count';
-const publicPagePolicy = `default-src 'none'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src ${countUrl}; form-action ${pilot}`;
+const publicPagePolicy = `default-src 'none'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src ${countUrl}; form-action ${appOrigin}`;
 const privacyMeta = `<meta http-equiv="Content-Security-Policy" content="${publicPagePolicy}"><meta name="referrer" content="no-referrer">`;
-const directory = pilot + '/courses/review-directory';
+const directory = appOrigin + '/courses/review-directory';
 const source = path.resolve(__dirname, '../../web/landing');
 const output = path.resolve(__dirname, '../../.expo', githubPages ? 'clu-pages' : 'clu-landing');
 const assetsRoot = githubPages ? output : path.join(output, 'client');
@@ -79,12 +79,13 @@ ${home ? `<script defer src="${assetUrls['landing.js']}"></script>` : ''}
 }
 
 const home = fs.readFileSync(path.join(source, 'index.html'), 'utf8')
+  .replaceAll('{{appOrigin}}', appOrigin)
   .replace('{{courseLinks}}', courses.map(({code, title}) => `<li><a href="${guidePath(code)}"><b>${escape(code)}</b><span>${escape(title)}</span><i aria-hidden="true"></i></a></li>`).join('\n'));
 page({ route: '/', title: 'Clu | Connecting students through social currency', description: 'Earn points helping a classmate, then spend them on a favour from someone else. Meet classmates, read course reviews, and exchange help on campus with Clu.', body: home });
 for (const course of courses) {
   const [subject, number] = course.code.toLowerCase().split(' ');
   const official = 'https://www.sfu.ca/students/calendar/2026/fall/courses/' + subject + '/' + number + '.html';
-  const appUrl = pilot + '/courses/reviews?' + new URLSearchParams({ code: course.code });
+  const appUrl = appOrigin + '/courses/reviews?' + new URLSearchParams({ code: course.code });
   const body = `<header class="mast frame"><a class="brand" href="/" aria-label="Clu home"><img src="/assets/clu.png" width="44" height="44" alt=""><span>Clu</span></a><a class="utility" href="${directory}">All course reviews</a></header>
 <main id="main" class="guide frame"><a class="back" href="/#course-reviews">Back to the course guide</a>
 <h1>${course.code} <em>Course Reviews</em></h1>

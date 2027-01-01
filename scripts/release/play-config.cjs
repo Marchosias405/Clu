@@ -15,4 +15,4 @@ function checkPlayBuild(env) {
   }
 }
 
-module.exports = { playPackage, checkPlayBuild };
+module.exports = { playPackage, checkPlayBuild, productionOrigin };
