@@ -44,7 +44,7 @@
       return;
     }
     // Skip URLs carrying query data or unrecognized fragments entirely.
-    if (loaded || location.search || !/^(?:#(?:main|features|points|privacy|top|course-reviews|requests|classmates|ios-launch|get-clu))?$/.test(location.hash)) return;
+    if (loaded || location.search || !/^(?:#(?:main|features|points|privacy|top|course-reviews|requests|classmates|beta|ios-launch|get-clu))?$/.test(location.hash)) return;
     loaded = true;
     window.dataLayer = window.dataLayer || [];
     function gtag() { window.dataLayer.push(arguments); }
