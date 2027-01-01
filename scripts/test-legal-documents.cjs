@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '..');
 const nodes = n => n == null || typeof n !== 'object' ? [] : Array.isArray(n) ? n.flatMap(nodes) : [n, ...nodes(n.props?.children)];
 const text = n => n == null || typeof n === 'boolean' ? '' : Array.isArray(n) ? n.map(text).join('') : typeof n === 'object' ? text(n.props?.children) : String(n);
 
-function harness(screen = 'sign-up', params = {}, { privacyEmail, mailAppAvailable = true } = {}) {
+function harness(screen = 'sign-up', params = {}, { privacyEmail, mailAppAvailable = true, appEnvironment = 'preview' } = {}) {
   const modules = new Map(), instances = new Map(), calls = [], scrolls = [];
   let current, tree, dismissals = 0, allowed = false;
   const element = (type, props, key) => ({ type, key, props: props ?? {} });
@@ -40,7 +40,7 @@ function harness(screen = 'sign-up', params = {}, { privacyEmail, mailAppAvailab
     '@/lib/motionPreference': { useMotionAllowed: () => allowed },
     '@/components/motion': { MotionPressable: 'Pressable' },
     'expo-router': { useLocalSearchParams: () => params, useRouter: () => ({ push: value => calls.push(['push', value]), replace: value => calls.push(['replace', value]) }) },
-    '@/lib/env': { env: { appEnvironment: 'preview' } },
+    '@/lib/env': { env: { appEnvironment } },
     '@/context/AuthContext': { useAuth: () => ({
       signIn: async (...args) => { calls.push(['signIn', ...args]); return null; },
       signUp: async (...args) => { calls.push(['signUp', ...args]); return { verificationRequired: true }; },
@@ -163,6 +163,51 @@ test('privacy contact opens a draft from sign-in or Profile with only the config
   }
 });
 
+test('Production privacy opens only published links on request from signup, sign-in and Profile', async () => {
+  for (const screen of ['sign-up', 'sign-in', 'links']) {
+    const h = harness(screen, { variant: 'profile' }, { appEnvironment: 'production', privacyEmail: 'preview@example.test' });
+    if (screen !== 'links') h.fill('student@example.com', 'private@example.test');
+    h.press('Privacy Policy');
+    assert.doesNotMatch(text(h.modal()), /draft|preview|web pilot|For testing only|private@example/i);
+    assert.ok(nodes(h.modal()).some(n => n.props?.selectable && text(n) === 'support@joinclu.app'));
+    assert.deepEqual(h.calls, []);
+    await h.button('Open Clu privacy policy').onPress();
+    await h.button('Account deletion instructions').onPress();
+    await h.button('Email the privacy team').onPress();
+    assert.deepEqual(h.calls, [
+      ['openURL', 'https://joinclu.app/privacy/'],
+      ['openURL', 'https://joinclu.app/delete-account/'],
+      ['openURL', 'mailto:support@joinclu.app?subject=Clu%20privacy%20request'],
+    ]);
+    h.press('Read Terms');
+    assert.doesNotMatch(text(h.modal()), /draft|For testing only|Preview/i);
+    assert.match(text(h.modal()), /public nudity and non-newsworthy graphic violence/);
+    assert.match(text(h.modal()), /child sexual abuse and exploitation/);
+    assert.match(text(h.modal()), /support@joinclu\.app/);
+    assert.match(text(h.modal()), /Moderation and appeals/);
+    h.press('Read Privacy Policy');
+    h.button('Open Clu privacy policy');
+    h.back();
+    assert.equal(h.modal(), undefined);
+    if (screen !== 'links') assert.equal(h.input('student@example.com').value, 'private@example.test');
+  }
+});
+
+test('Production privacy keeps a selectable fallback for the last requested page when a browser cannot open', async () => {
+  const h = harness('sign-in', {}, { appEnvironment: 'production', mailAppAvailable: false });
+  h.press('Privacy Policy');
+  for (const [label, url] of [
+    ['Open Clu privacy policy', 'https://joinclu.app/privacy/'],
+    ['Account deletion instructions', 'https://joinclu.app/delete-account/'],
+  ]) {
+    await h.button(label).onPress();
+    h.render();
+    assert.match(text(h.modal()), /Copy the link below/);
+    const links = nodes(h.modal()).filter(n => n.props?.selectable && text(n).startsWith('https://'));
+    assert.deepEqual(links.map(text), [url]);
+  }
+});
+
 test('missing or malformed settings cannot redirect privacy requests away from published support', async () => {
   for (const privacyEmail of [undefined, ' ', 'not-an-address', 'a@example.test,b@example.test', 'a@example.test?bcc=b@example.test']) {
     const h = harness('sign-in', {}, { privacyEmail });
@@ -246,4 +291,124 @@ test('the regulator link only opens on request and has a readable fallback', asy
   h.render();
   assert.deepEqual(h.calls.at(-1), ['openURL', 'https://www.oipc.bc.ca/for-the-public/how-do-i-request-a-review/']);
   assert.doesNotMatch(text(h.modal()), /make-a-complaint/);
+});
+
+function agreementHarness() {
+  const data = new Map(), writes = [], reads = [];
+  const env = { appEnvironment: 'production', supabaseUrl: 'https://owned.example' };
+  const auth = { session: { user: { id: 'A' } }, signOut: async () => null };
+  const storage = {
+    async getItem(k) { reads.push(k); return data.get(k) ?? null; },
+    async setItem(k, v) { writes.push([k, v]); data.set(k, v); },
+  };
+  let owner, slots, index;
+  const jsx = (type, props, key) => ({ type, props, key });
+  const hooks = {
+    useState(value) { const s = slots[index++] ??= { value }; return [s.value, next => { s.value = next; }]; },
+    useRef(value) { return slots[index++] ??= { current: value }; },
+    useEffect(fn) { slots[index++] ??= { cleanup: fn() }; },
+  };
+  const mocks = {
+    react: hooks, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
+    'expo-status-bar': { StatusBar: 'StatusBar' }, 'react-native': { ScrollView: 'ScrollView', Text: 'Text', View: 'View' },
+    '@react-native-async-storage/async-storage': { default: storage }, '@/lib/env': { env },
+    '@/content/legalDocuments': { COMMUNITY_RULES_VERSION: '2' },
+    '@/context/AccountDeletionProvider': { DeleteAccountButton: 'Delete' }, '@/context/AuthContext': { useAuth: () => auth },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+    './LegalLinks': { default: 'Legal' }, './LoadingState': { LoadingState: 'Loading' },
+    './ModerationShell': { moderationStyles: {}, ModerationButton: 'Button' },
+  };
+  const file = path.join(root, 'src/components/CommunityRulesGate.tsx');
+  const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), {fileName: file,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(source, { exports, require(name) { assert.ok(name in mocks, name); return mocks[name]; } });
+  function render() {
+    const node = exports.default({ children: 'Private content' });
+    if (node.key !== owner) {
+      slots?.forEach(s => s.cleanup?.());
+      slots = [];
+      owner = node.key;
+    }
+    index = 0;
+    return typeof node.type === 'function' ? node.type(node.props) : node;
+  }
+  const press = label => nodes(render()).find(n => n.props?.title === label).props.onPress();
+  const settle = async () => { await new Promise(setImmediate); return render(); };
+  return { env, auth, data, storage, reads, writes, render, press, settle };
+}
+
+test('the agreement applies only to signed-in Production sessions outside recovery', () => {
+  const h = agreementHarness();
+  for (const mode of ['development', 'preview']) {
+    h.env.appEnvironment = mode;
+    assert.equal(text(h.render()), 'Private content');
+  }
+  h.env.appEnvironment = 'production';
+  for (const flag of ['isPasswordRecovery', 'isRestoringSession', 'restorationError']) {
+    h.auth[flag] = true;
+    assert.equal(text(h.render()), 'Private content');
+    h.auth[flag] = false;
+  }
+  h.auth.session = null;
+  assert.equal(text(h.render()), 'Private content');
+  assert.deepEqual(h.reads, []);
+});
+
+test('the exact version is required per account, including when switching mid-read', async () => {
+  const h = agreementHarness();
+  assert.equal(h.render().type, 'Loading');
+  const first = await h.settle();
+  assert.ok(nodes(first).some(n => n.type === 'Legal'));
+  assert.ok(nodes(first).some(n => n.type === 'Delete'));
+  h.press('Agree and continue');
+  assert.equal(text(await h.settle()), 'Private content');
+  assert.deepEqual(h.writes, [['campusclutch:https://owned.example:a:community-rules', '2']]);
+  const read = h.storage.getItem;
+  let release;
+  h.storage.getItem = () => new Promise(resolve => { release = resolve; });
+  h.auth.session.user.id = 'B';
+  assert.equal(h.render().type, 'Loading');
+  h.storage.getItem = read;
+  h.data.set('campusclutch:https://owned.example:c:community-rules', '1');
+  h.auth.session.user.id = 'C';
+  assert.equal(h.render().type, 'Loading');
+  release('2');
+  assert.match(text(await h.settle()), /community rules/);
+  h.auth.session.user.id = 'A';
+  assert.equal(h.render().type, 'Loading');
+  assert.equal(text(await h.settle()), 'Private content');
+});
+
+test('storage errors leave content gated, decline signs out without granting consent', async () => {
+  const h = agreementHarness();
+  h.storage.getItem = h.storage.setItem = async () => { throw Error('private error'); };
+  let calls = 0;
+  h.auth.signOut = async () => ++calls === 1 ? Error('private error') : null;
+  h.render(); await h.settle();
+  h.press('Agree and continue');
+  assert.match(text(await h.settle()), /Couldn’t save/);
+  h.press('Decline and sign out');
+  assert.match(text(await h.settle()), /Couldn’t sign out/);
+  h.press('Decline and sign out');
+  await h.settle();
+  assert.equal(calls, 2);
+  assert.doesNotMatch(text(h.render()), /private error|Private content/);
+  assert.deepEqual(h.writes, []);
+});
+
+test('acceptance in flight cannot authorize another account or write twice', async () => {
+  const h = agreementHarness();
+  let finish, writes = 0;
+  h.storage.setItem = () => new Promise(resolve => { writes++; finish = resolve; });
+  h.render(); await h.settle();
+  h.press('Agree and continue');
+  h.press('Agree and continue');
+  assert.equal(writes, 1);
+  assert.doesNotMatch(text(h.render()), /Private content/);
+  h.auth.session.user.id = 'new-account';
+  h.render();
+  finish();
+  assert.match(text(await h.settle()), /community rules/);
 });

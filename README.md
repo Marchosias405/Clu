@@ -2,15 +2,15 @@
 
 <a href="https://joinclu.app/"><img align="right" src="web/landing/assets/reading-raccoon.webp" width="96" alt="Clu’s raccoon reading a book"></a>
 
-Find classmates, compare course reviews and trade help for points. Clu is piloting at Simon Fraser University.
+**[Visit joinclu.app](https://joinclu.app/)** · [Join the web pilot](https://clu--pilot.expo.app/sign-up) · [Sign in](https://clu--pilot.expo.app/sign-in) · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory)
 
-**[Join Clu](https://clu--pilot.expo.app/sign-up)** (web pilot) · [Sign in](https://clu--pilot.expo.app/sign-in) · [Browse course reviews](https://clu--pilot.expo.app/courses/review-directory) · [Visit joinclu.app](https://joinclu.app/)
+Find classmates at Simon Fraser University, compare courses and trade help for points. Need a second pair of eyes on a Python loop or a hand picking up club supplies? Post a request with a reward or earn points by helping another student.
 
-The [web pilot](https://clu--pilot.expo.app/) and Android Preview share accounts, messages and points. Use the same login on both. Production accounts and points are separate.
+**Android Preview v50** passed all 13 main checks and both optional checks on a Pixel 7. Google Play closed testing is in preparation. The web pilot works in a browser, including on iPhone.
 
-**Can’t finish a request on an older Android build?** [Sign in to the web pilot](https://clu--pilot.expo.app/sign-in) with the same account. Posters can complete or cancel under **Requests → My requests**. Helpers can leave under **My offers → View request**. If the pilot is down, ask the release owner for the [verified backup link](docs/preview-deployment.md#keep-a-second-way-to-reach-accepted-requests).
+The web pilot and Android Preview share accounts, messages and points. Production is separate. The pilot and the [v50 web test](https://clu--u9xiw7gbhp.expo.app/sign-in) can run different versions.
 
-[Android Preview v42](#android-preview-v42) · [Project milestones](#project-milestones) · [Release status](#release-status) · [Remaining tests](#manual-phone-tests) · [Developer setup](#develop-and-verify)
+[Main screens](#inside-clu) · [Tech stack](#tech-stack) · [Security](#security-and-privacy) · [Edge cases](#edge-cases) · [All 15 phases](#project-milestones) · [Test results](#release-status) · [Launch checklist](#whats-left-before-launch) · [Developer setup](#develop-and-verify)
 
 ## Inside Clu
 
@@ -30,33 +30,69 @@ The [web pilot](https://clu--pilot.expo.app/) and Android Preview share accounts
 
 Screens captured from the web app at phone size with fictional students, reviews and requests. Select an image to enlarge it.
 
-## What’s complete
+## What students can do
 
-| Area | Available in Android Preview v42 and the web pilot |
+| Screen | Actions in Preview |
 | --- | --- |
-| Accounts | Sign up with email, Google or Discord. Add an authenticator and a separate [backup email](docs/account-security.md#add-a-backup-email). Students who joined through Google or Discord can confirm Clu account deletion with that provider. |
-| Profiles | Add an optional 150-character bio, interests, a photo and social links. Choose whether classmates can see your profile. A blue badge indicates SFU verification. |
-| Courses | Read anonymous reviews with the author’s major when available. Open classmates from Home or reviews from Courses. Current courses stay visible through the break until the next term starts in Vancouver. |
-| Requests | Post Delivery, Event help, Study help or Other in two steps. Set the number of helpers, points per person and expiry. Replace a helper or accept more offers before expiry. A withdrawn offer can be submitted again. |
-| Points and ratings | Accepting a helper reserves their share. Completing the job pays the selected helpers. New individual ratings count immediately. The number beside a score counts distinct raters. |
-| Messaging | Chat with a request poster before offering help. Tap a name or avatar to open the profile available to you. Classmate messaging requires SFU verification. The inbox shows unread counts and Android supports push alerts. |
-| Leaderboard | The top 50 show points and major. Names start hidden. Sharing your name does not change your profile visibility. |
-| Privacy and safety | Full classmate profiles require a verified viewer and both students sharing their profiles. Students can block, report and appeal. Admins can [correct warnings and suspensions](docs/admin-profile-reviews.md) and [review course imports](docs/admin-course-catalog.md). |
+| Home | Open a course to see classmates. Current courses stay on Home through the break until the next term starts in Vancouver. |
+| Courses | Search official offerings, compare student-reported workload and difficulty, and read anonymous reviews. Reviews can show the author’s major. SFU verification is required to write one. |
+| Requests | Select **Delivery**, **Event help**, **Study help** or **Other**. Describe the task and location, then choose helpers needed, points per person and expiry. Delivery uses pickup and drop-off locations. |
+| Offers | Message the poster before offering. The offer note appears on the offer card. Posters can add or replace helpers, see reliability scores and distinct rater counts, and receive more offers until expiry. |
+| Messages and alerts | Open the available profile from a conversation, block or report a student, see unread counts and manage Android notifications. |
+| Profile | Add a photo, major, year, interests, an optional 150-character bio and optional social links. Control classmate visibility separately from leaderboard identity. |
+| Requests → Leaderboard | View the top 50 by points. An anonymous entry shows **Anonymous User**, major and points. A named entry can still have a private profile. |
 
-Verify your SFU email to receive **100 starting points**. An eligible inviter earns **50 points** once the invited student verifies. See **Profile → Your points** for the transactions.
+**How points work.** Eligible students receive **100 starting points** when they verify an SFU email, so they can post before helping anyone. An eligible inviter earns **50 points** once the invited student verifies. Selecting a helper reserves that helper’s share. Completion transfers the points. See **Profile → Your points** for the ledger.
 
 <img src="docs/images/clu-referral-banner.png" width="620" alt="Clu’s raccoon holding a 50-point referral banner">
 
 [Join Clu](https://joinclu.app/) tracks progress toward iPhone launch at **500 verified SFU students**. The counter uses Production accounts. It includes students who confirm an SFU sign-up address and those who verify an SFU address later. Preview activity stays separate.
 
+## Try a fictional student account
+
+In v50, sign out, scroll down on either sign-in or account creation and tap **Explore demo**. Try classmates, course reviews, requests, points, messages and reports with sample data. **Exit demo** resets the session. No SFU email or password is needed. See the [demo walkthrough](docs/student-demo.md).
+
+## Tech stack
+
+| Layer | Technology and role |
+| --- | --- |
+| Android and web | [Expo SDK 54, React 19, React Native 0.81, React Native Web and TypeScript](package.json). Expo Router handles navigation and Reanimated supports motion. |
+| Backend | Supabase Auth, PostgreSQL with row-level security, Realtime, Storage and [Edge Functions](supabase/functions). [Migrations](supabase/migrations) version the database changes. |
+| Email and notifications | Resend delivers verification and recovery mail. Expo Notifications and the [Android push worker](supabase/functions/android-push) deliver alerts through Expo and Firebase Cloud Messaging. |
+| Course data | The [catalog worker](scripts/catalog-worker.cjs) collects published SFU offerings. Admins review changes before publishing. Optional weekly fetches are separate from approval. |
+| Delivery | The [public site](https://joinclu.app/) runs on GitHub Pages. Expo hosts the web pilot. Android uses Gradle for local APKs and EAS build profiles for distribution. |
+| Verification | GitHub Actions, ESLint, TypeScript, Node tests, Python concurrency checks, Playwright and pgTAP against disposable local Supabase services. |
+
+## Security and privacy
+
+- **Sign-in.** [Google and Discord](docs/social-sign-in.md) use PKCE. Each web origin needs its exact social callback. The [two-step verification guide](docs/account-security.md) covers authenticator setup and [backup email](docs/account-security.md#add-a-backup-email). SFU verification establishes student status separately.
+- **Session storage.** [Native sessions](src/lib/credentialStorage.native.ts) use encrypted storage with keys in Expo SecureStore. The [web client](src/lib/credentialStorage.ts) encrypts session records in IndexedDB. Server-only credentials stay out of app bundles.
+- **Student privacy.** Database policies and server functions limit roster, chat and staff access. Full classmate profiles require a verified viewer and both students sharing their profiles. A verification badge indicates student status without showing the email address.
+- **Moderation.** Students can block, report and appeal. Admins can [review profiles, issue warnings and correct suspensions](docs/admin-profile-reviews.md). The server restricts [course catalog changes](docs/admin-course-catalog.md) to admins.
+- **Database changes.** Follow the [hosted database guard](AGENTS.md) and [installation and verification guide](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database). Review the exact project, SQL, affected records and recovery plan before seeking approval.
+- **Get help.** Read the [privacy policy](https://joinclu.app/privacy/), [request account deletion](https://joinclu.app/delete-account/) or [report a security issue privately](SECURITY.md). Keep credentials, codes, sign-in URLs and student details out of public issues.
+
+## Edge cases
+
+| Situation | Clu’s response |
+| --- | --- |
+| A student hides their profile | Their classmate card keeps major and year without their name. When a hidden student starts a new classmate conversation, opening and cancelling the draft keeps names hidden. Sending the first message reveals the two names while the profile stays hidden. |
+| A helper withdraws or edits an offer | The helper can offer again. Refreshing preserves a newer draft, and only one current offer per helper and request can be active. |
+| An accepted post expires | New offers close. Existing work can still finish. Cancellation releases outstanding holds, and a departing helper’s share is released. [Recovery steps](docs/preview-deployment.md#request-teams-and-rollbacks) cover older clients. |
+| Someone rates first or changes tabs during a save | A new individual rating can appear without the other person submitting one. Refresh checks saved state. The number beside the score counts distinct raters. Older private ratings retain their original rules. |
+| A student changes the phone clock or resumes a suspended app | Clu checks server time for deadlines and uses Vancouver dates for terms. It rechecks pending saves, invitation validity and time-limited account actions when the app resumes. |
+| A student cannot use an authenticator | A verified, separate backup inbox can give eligible students temporary access. Sensitive changes still require the authenticator. Reused or expired recovery codes cannot reset a password. |
+| A social login has no Clu password | The student can verify with a linked provider before confirming deletion. Cancelling or choosing a different account leaves the original account intact. A pending deletion can be checked with its receipt. |
+| A course is missing or a semester was entered incorrectly | Students see **Course not found**. Admins can correct an unused semester, fetch again and inspect the proposed changes before publication. |
+
 ## Project milestones
 
-Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. Phase 15 is still in progress, with [device checks](#manual-phone-tests) and [launch work](#whats-left-before-launch) remaining.
+Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. Phase 15 covers Production verification and the [Google Play launch checklist](#whats-left-before-launch).
 
-| Phase | What we built and verified |
+| Phase | What we built |
 | --- | --- |
 | **1. Build setup** | Linked Expo to EAS and configured development, Preview and Production build profiles. |
-| **2. Android Preview** | Built and installed a signed APK that runs without a development server. Verified that v42 uses the same signing certificate as v41. |
+| **2. Android Preview** | Built and installed a signed APK that runs without a development server. The v50 install and demo check passed on a Pixel 7. |
 | **3. Backend design** | Mapped student workflows to [Postgres tables and access rules](docs/backend-plan.md) for profiles, courses, requests, messages and points. |
 | **4. Environments** | Set up local Supabase and separate Development, Preview and Production projects. Android Preview and the web pilot share the Preview database. |
 | **5. Authentication** | Added email, Google and Discord sign-in, session restoration, cross-device password reset, authenticator protection and [backup email recovery](docs/account-security.md). |
@@ -67,131 +103,179 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | **10. Messaging** | Added real-time private chats, request conversations, read receipts, unread counts and profile access from the chat header. |
 | **11. Notifications** | Connected the in-app inbox and Android push alerts to messages and offers. Confirmed background message delivery on a phone. |
 | **12. Automated tests** | Added [continuous integration](.github/workflows/ci.yml) for app behavior, database permissions, two-student browser flows and security checks. Tested competing offers and points transfers. |
-| **13. Accessibility and usability** | Improved large-text layouts, keyboard handling, loading states, reduced motion, confirmation dialogs and Android Back navigation. TalkBack checks remain open. |
-| **14. Privacy and moderation** | Added blocking, reporting, appeals, account deletion, [admin corrections](docs/admin-profile-reviews.md) and in-app privacy and terms drafts. |
-| **15. Release preparation** **(in progress)** | Published [Join Clu](https://joinclu.app/) and the [web pilot](https://clu--pilot.expo.app/), built the [Preview deployment workflow](docs/preview-deployment.md) and completed the v38 friend test. Google Play closed testing is pending. |
+| **13. Accessibility and usability** | Improved large-text layouts, keyboard handling, loading states, reduced motion, confirmation dialogs and Android Back navigation. TalkBack coverage remains separate from the v50 results. |
+| **14. Privacy and moderation** | Added blocking, reporting, appeals, account deletion, [admin corrections](docs/admin-profile-reviews.md) and account recovery safeguards. |
+| **15. Release preparation** **(in progress)** | Published [Join Clu](https://joinclu.app/) and the [web pilot](https://clu--pilot.expo.app/), built the [Preview deployment workflow](docs/preview-deployment.md) and tested the fictional reviewer demo. The Android v50 checklist passed. Production verification and the Play closed track remain. |
 
 ## Release status
 
-| Version | Evidence |
+| Test run | Recorded outcome |
 | --- | --- |
-| Preview v38 | The three-person test passed on Pixel 7, Samsung Android and web. Feedback from that session led to the changes below. |
-| Preview v42 | A local Android APK and the web pilot are available. The APK signature matches v41. Preview includes the [request badges](supabase/migrations/20261227051922_request_verification_badges.sql) and [profile bio](supabase/migrations/20261227061400_optional_profile_bio.sql) migrations. The [ten deferred migrations](scripts/release/preview.cjs) stay separate. |
-| [PR #57](https://github.com/Marchosias405/Clu/pull/57) | [Follow-up checks](https://github.com/Marchosias405/Clu/pull/57/checks) cover the profile timer, legacy draft dates, [team recovery](docs/preview-deployment.md#verify-the-fallback-before-relying-on-it) and [offer badge privacy](docs/preview-deployment.md#offer-badges-during-a-partial-deployment). Local testing passed 4,729 database assertions and 44 release checks. Rollout and device testing remain. |
-| Production | A separate Supabase project, sign-in providers, email delivery and SFU verification are configured. The Production test APK received an SFU code. Recheck the release candidate against Production before Google Play closed testing. |
+| v38 friend test | Pixel 7, Samsung Android and web passed the three-person checklist. |
+| v42 Preview | Added [verification badges](supabase/migrations/20261227051922_request_verification_badges.sql) and [profile bios](supabase/migrations/20261227061400_optional_profile_bio.sql). Later changes added [offer notices](supabase/migrations/20261227061405_offer_badge_notice.sql), [older client compatibility](supabase/migrations/20261227064831_legacy_request_compatibility.sql) and [versioned badge readers](supabase/migrations/20261227085244_request_badge_endpoints.sql). |
+| v49 Pixel 7 and web | **11 of 19 passed**. These covered installation, demo privacy and messaging, browser registration, SFU verification, course reviews, anonymity and a real first message. Eight checks carried forward. |
+| v50 Pixel 7 | **13 of 13 main checks passed**, including all **8** carryovers. **2 of 2 optional checks passed**. Zero failed or waiting. All 19 original cases are covered across v49 and v50. |
+| v50 web | The hosted sign-in handoff and cancellation paths returned to the v50 callback in simulated tests. Full Google and Discord account sign-ins still need confirmation. |
+
+<details>
+<summary>Pixel 7 v50 results by test ID</summary>
+
+| Passed | Test IDs |
+| --- | --- |
+| Install, new offer note, reserve and cancel, refresh rating, reset demo | UP50, DRAFT50, HOLD50, RATE50, RESET50 |
+| Sign-in, account switch and notification settings | SIGN50, ACCOUNT50, PUSH50 |
+| Message retry, background alert, re-offer and completion | RETRY50, ALERT50, OFFER50, FINISH50 |
+| Report queue instructions | MOD50 |
+| Optional social signup and deletion verification timers | INVITE50, TIME50 |
+
+</details>
+
+## Android Preview v50
+
+**Clu-Preview-v50.apk** · 1.0.0 (50) · ARM64 · Pixel 7
+
+Use the separately shared Preview APK. Choose **Update** over an existing compatible install. Stop on a signing conflict. The [v50 web test](https://clu--u9xiw7gbhp.expo.app/sign-up) works without an APK. The APK and browser sessions are separate from Google Play closed testing.
+
+```text
+SHA-256  8820d0c383e8de7caee688ce8aa1adfeb6127a5634a3f4334db658ca6c2d8049
+```
+
+**Can’t finish a request on an older Android build?** Sign in to the [web pilot](https://clu--pilot.expo.app/sign-in) with the same Preview account. Posters can complete or cancel under **Requests → My requests**. Helpers can leave under **My offers → View request**. If the pilot is down, ask the release owner for the [verified backup link](docs/preview-deployment.md#keep-a-second-way-to-reach-accepted-requests) before retrying a transfer.
 
 ## What’s left before launch
 
-- [ ] Finish the [manual phone tests](#manual-phone-tests) on Android and web. Record the version, device and result for each check. Carry earlier passes forward only as history.
-- [ ] Review [PR #57](https://github.com/Marchosias405/Clu/pull/57). Obtain separate [database approval](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database) for the [offer notice](supabase/migrations/20261227061405_offer_badge_notice.sql), [legacy client compatibility](supabase/migrations/20261227064831_legacy_request_compatibility.sql) and [versioned badge endpoints](supabase/migrations/20261227085244_request_badge_endpoints.sql) migrations before applying them to Preview.
-- [ ] Run a fresh [SFU delivery check](docs/preview-deployment.md#sfu-verification-before-promotion). Test the updated web pilot and a locally signed APK together. Keep a [team-capable client](docs/preview-deployment.md#request-teams-and-rollbacks) available while any helpers have points reserved.
-- [ ] Review the Production migration plan independently. Verify sign-in, recovery, email delivery, the SFU catalog worker, retention and cleanup, backup restoration and rollback on the intended release environment.
-- [ ] Finalize the [privacy policy and terms](docs/privacy-and-terms-review.md), operator and support contacts, audience, store listing and Google Play disclosures. Verify monitoring and support procedures.
-- [ ] Complete security and device checks before the Expo cloud build. Distribute the Production build through the Google Play closed track, collect tester feedback and confirm production access before public release.
-
-## Android Preview v42
-
-If an older app can’t finish an accepted request, [open the web pilot](https://clu--pilot.expo.app/sign-in) with the same Preview account. Under **Requests**, posters can complete or cancel a job in **My requests**. Helpers can leave a job in **My offers**. This applies even with one helper. If the pilot is unavailable, contact support before trying to transfer points again. See [pilot recovery](docs/preview-deployment.md#restore-an-approved-web-pilot).
-
-**Clu-Preview-v42.apk** · 1.0.0 (42) · ARM64 · Pixel 7
-
-Use the separately shared APK for Preview. If you already have v41, choose **Update** to keep your session and data. Stop if Android reports a signing conflict. The [web pilot](https://clu--pilot.expo.app/) works without an APK.
-
-```text
-SHA-256  d407f807b1759116bbe1e7326f627c78d2dfa51e8021a6d1250b140d93688531
-```
+- [x] Complete the v49 and v50 Preview phone checklist. Keep results tied to the tested build.
+- [ ] Confirm Google sign-in in Edge and iPhone Safari, then Discord in a browser. Follow the [web checks below](#manual-phone-tests).
+- [ ] Review [PR #57](https://github.com/Marchosias405/Clu/pull/57) and its [checks](https://github.com/Marchosias405/Clu/pull/57/checks). Compare the candidate with the tested source, including Play configuration and legal links.
+- [ ] Compare Production migrations and functions with the intended release. Keep [deferred migrations](scripts/release/preview.cjs) separate. Review the rollout plan and obtain any required approvals before applying changes. Verify [SFU delivery](docs/preview-deployment.md#sfu-verification-before-promotion), recovery, the catalog worker, cleanup and rollback.
+- [ ] Check the signed Production app bundle, package, permissions, Firebase configuration, account recovery, notification delivery, profile privacy and both wallets. Test the demo and the dedicated reviewer login on a fresh install.
+- [ ] Confirm reviewer access, target audience, Data safety, [privacy and terms](docs/privacy-and-terms-review.md), student safety standards and moderation procedures. Check the store images against the release candidate.
+- [ ] Distribute the approved bundle through the Google Play closed track, collect feedback and confirm eligibility for production access before public release.
 
 ## Manual phone tests
 
+**Web sign-in on v50.** Open [Sign in](https://clu--u9xiw7gbhp.expo.app/sign-in) in the named browser. Start a fresh attempt and finish in the same tab. Confirm that the correct Preview profile opens, refresh and check the session again. If it fails, share the browser and error text privately. Keep the return URL and codes private.
+
+- [ ] **Edge** — Continue with Google. Check that the browser returns to Clu instead of localhost.
+- [ ] **iPhone Safari** — Open the link directly in Safari and repeat with a Google account you control.
+- [ ] **Discord** — Sign out, use Continue with Discord and verify the linked profile.
+
+The checks in the following sections are a regression reference for matching builds and test fixtures. The [v50 score](#release-status) counts only the cases in the reported run.
+
 Use disposable accounts you control. Use public meeting locations and test points. Keep passwords, codes, QR images, email addresses and support references out of screenshots and reports. Mark a check **Waiting** if a required device, date or fixture is unavailable.
 
-### Android and web on v42
+<details>
+<summary>Android, web and request regression checks</summary>
 
-- [ ] **Upgrade.** Record the current account and points, update in place and reopen twice. Check the same profile, messages, balance and history. A clean install leaves the upgrade check open.
-- [ ] **Dialogs and navigation.** Add a course and cancel a request action. Confirm Clu’s own dialogs appear and cancellation leaves the request unchanged. Open Delete account twice. Android Back and **Keep my account** should both return to Profile and clear the form.
-- [ ] **Server time.** Advance the phone clock two hours and then one day. Reopen Clu each time. Check access, course dates and Vancouver deadlines. Restore automatic time before testing authenticator codes.
-- [ ] **Bios and badges.** Save a 150-character bio, check it on web, then clear it. Check hidden and blocked profiles. Compare verified and unverified posters and helpers. Badges must never reveal an email.
-- [ ] **Policies.** Open Privacy and Terms from sign-in and Profile on both clients. Check the text, navigation and support links.
+### Android and web
+
+- **Upgrade.** Record the current account and points, update in place and reopen twice. Check the same profile, messages, balance and history. A clean install leaves the upgrade check open.
+- **Dialogs and navigation.** Add a course and cancel a request action. Confirm Clu’s own dialogs appear and cancellation leaves the request unchanged. Open Delete account twice. Android Back and **Keep my account** should both return to Profile and clear the form.
+- **Server time.** Advance the phone clock two hours and then one day. Reopen Clu each time. Check access, course dates and Vancouver deadlines. Restore automatic time before testing authenticator codes.
+- **Bios and badges.** Save a 150-character bio, check it on web, then clear it. Check hidden and blocked profiles. Compare verified and unverified posters and helpers. Badges must never reveal an email.
+- **Policies.** Open Privacy and Terms from sign-in and Profile on both clients. Check the text, navigation and support links.
 
 ### Requests with friends
 
 Use one poster and two helpers on separate Preview accounts. Compare wallets before and after each decision.
 
-- [ ] **Post and edit.** Start a delivery without a campus, use Back and restore the draft. Confirm both locations, two helpers, points per person and expiry. Try Event help, Study help and Other. Check that Delivery includes older pickups. A fourth active post should be refused.
-- [ ] **Offers and chat.** Message the poster, open the permitted profile, then withdraw and offer again with a new note. Check that one current offer remains, the old acceptance fails and private chats stay separate. Change the reward and require fresh agreement.
-- [ ] **Team changes.** Select one helper and check the other can still offer. Add, remove and replace a helper, then have one leave. Check that each reservation moves or releases once. Also check decline, cancellation and archive.
-- [ ] **Payment and ratings.** Complete a two-helper job and compare all three histories. Each helper receives their share once. Have one person rate first and check the recipient’s score. Repeat with the same rater on a different job and confirm the distinct rater count stays the same.
-- [ ] **Expiry.** Leave one accepted job and one open post until the Vancouver deadline. Check that new offers stop and accepted work can still be completed.
+- **Post and edit.** Start a delivery without a campus, use Back and restore the draft. Confirm both locations, two helpers, points per person and expiry. Try Event help, Study help and Other. Check that Delivery includes older pickups. A fourth active post should be refused.
+- **Offers and chat.** Message the poster, open the permitted profile, then withdraw and offer again with a new note. Check that one current offer remains, the old acceptance fails and private chats stay separate. Change the reward and require fresh agreement.
+- **Team changes.** Select one helper and check the other can still offer. Add, remove and replace a helper, then have one leave. Check that each reservation moves or releases once. Also check decline, cancellation and archive.
+- **Payment and ratings.** Complete a two-helper job and compare all three histories. Each helper receives their share once. Have one person rate first and check the recipient’s score. Repeat with the same rater on a different job and confirm the distinct rater count stays the same.
+- **Expiry.** Leave one accepted job and one open post until the Vancouver deadline. Check that new offers stop and accepted work can still be completed.
 
-### After PR #57 reaches Preview
+### Compatibility across versions
 
-- [ ] **Disclosure.** Compare an offer from v42 with one submitted after the new SFU notice. Check the offer list and contact view. Only the disclosed submission should show the helper’s badge. A missing badge does not indicate verification status. Confirm a failed submission keeps its note.
-- [ ] **Compatibility.** Withdraw a resubmitted offer from an older client after refreshing. A stale withdrawal must fail. Older rating screens should wait for both submissions. A new client should show individually published scores and keep pending legacy ratings private. Verify that a session awaiting its second factor cannot load either view.
-- [ ] **Sign-in and clocks.** Finish Google and Discord sign-in on web. Reopen a saved session during a clock-service outage. Keep Edit Profile open as server time returns. Check the visibility switch unlocks at the four-hour deadline without refreshing. Change device time zones and reopen a draft. Known Vancouver dates and unchanged server deadlines must stay intact. If an older Android draft lacks a reliable date, check that Clu asks you to choose it and keeps your other edits after reopening.
+- **Disclosure.** Compare an offer from v42 with one submitted after the new SFU notice. Check the offer list and contact view. Only the disclosed submission should show the helper’s badge. A missing badge does not indicate verification status. Confirm a failed submission keeps its note.
+- **Compatibility.** Withdraw a resubmitted offer from an older client after refreshing. A stale withdrawal must fail. Older rating screens should wait for both submissions. A new client should show individually published scores and keep pending legacy ratings private. Verify that a session awaiting its second factor cannot load either view.
+- **Sign-in and clocks.** Finish Google and Discord sign-in on web. Reopen a saved session during a clock-service outage. Keep Edit Profile open as server time returns. Check the visibility switch unlocks at the four-hour deadline without refreshing. Change device time zones and reopen a draft. Known Vancouver dates and unchanged server deadlines must stay intact. If an older Android draft lacks a reliable date, check that Clu asks you to choose it and keeps your other edits after reopening.
+
+</details>
+
+<details>
+<summary>Accounts, recovery and privacy checks</summary>
 
 ### Account protection and recovery
 
 Use a disposable student account with a working authenticator. Keep the original authenticator entry until each test is complete. Follow the [full recovery walkthrough](docs/account-security.md#recovery-phone-checks) on Android and web. Record whether each message arrived in Inbox, Spam or neither.
 
-- [ ] **TWO, MFA13.** Sign in on two devices. Enroll on one and check that the other stops receiving private activity until challenged. After verification, confirm the enabled status, backup options and removal controls on both devices.
-- [ ] **MFA4.** Use [Forgot Password](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) on an enrolled account. The authenticator must succeed before the new password can be saved. Try the new login and recheck protection.
-- [ ] **MFA7, MFA8.** Under **Profile → Two-step verification**, add a different backup email. Reject a linked sign-in address. Verify the new address, interrupt delivery and retry. Replace it and check that a stale screen cannot remove the replacement.
-- [ ] **MFA10, MFA10W, MFA15.** Sign out everywhere. Choose **Use my backup email** and enter the latest code in that session. Repeat on web with a fresh code. Separately check the verified SFU fallback on an eligible account without a custom backup. Use TalkBack to check the invalid-address error.
-- [ ] **MFA9, MFA11.** Reject mismatched, expired, replaced, reused and cross-session codes. Check the inactive-backup notice and staff restrictions. A support reference alone must leave the account locked. Stop on any rate limit.
-- [ ] **MFA12, MFA12b.** Check ordinary access, protected settings, password changes and deletion during temporary access. Try signing out. On a separate session wait eight hours and confirm access ends.
-- [ ] **MFA6, OFF, MFA6W.** Remove the backup email and confirm the authenticator still works. On Android and web, cancel authenticator removal and try a wrong code before confirming with a valid one. Interrupt removal, reconnect and check the status before retrying. Verify sign-in, notifications and re-enrollment. A backup email needs fresh verification after re-enrollment.
+- **TWO, MFA13.** Sign in on two devices. Enroll on one and check that the other stops receiving private activity until challenged. After verification, confirm the enabled status, backup options and removal controls on both devices.
+- **MFA4.** Use [Forgot Password](https://clu--account.expo.app/udbijakeasbvoycjyghe/reset-password.html) on an enrolled account. The authenticator must succeed before the new password can be saved. Try the new login and recheck protection.
+- **MFA7, MFA8.** Under **Profile → Two-step verification**, add a different backup email. Reject a linked sign-in address. Verify the new address, interrupt delivery and retry. Replace it and check that a stale screen cannot remove the replacement.
+- **MFA10, MFA10W, MFA15.** Sign out everywhere. Choose **Use my backup email** and enter the latest code in that session. Repeat on web with a fresh code. Separately check the verified SFU fallback on an eligible account without a custom backup. Use TalkBack to check the invalid-address error.
+- **MFA9, MFA11.** Reject mismatched, expired, replaced, reused and cross-session codes. Check the inactive-backup notice and staff restrictions. A support reference alone must leave the account locked. Stop on any rate limit.
+- **MFA12, MFA12b.** Check ordinary access, protected settings, password changes and deletion during temporary access. Try signing out. On a separate session wait eight hours and confirm access ends.
+- **MFA6, OFF, MFA6W.** Remove the backup email and confirm the authenticator still works. On Android and web, cancel authenticator removal and try a wrong code before confirming with a valid one. Interrupt removal, reconnect and check the status before retrying. Verify sign-in, notifications and re-enrollment. A backup email needs fresh verification after re-enrollment.
 
 ### Classmates and privacy
 
 Use an unverified student U and an eligible classmate A. For break access, use students who joined by the last exam day.
 
-- [ ] **B1 · Open Classmates as U.** Check for **Classmate** cards without profile, message, block or report actions. Reviews allow reading and prompt for verification before writing.
-- [ ] **B2–3 · Try a restricted link and empty chat.** Open a saved profile link and an empty classmate-only conversation before any request contact. Expect verification and Back controls on the link. The avatar opens only the thread.
+- **B1 · Open Classmates as U.** Check for **Classmate** cards without profile, message, block or report actions. Reviews allow reading and prompt for verification before writing.
+- **B2–3 · Try a restricted link and empty chat.** Open a saved profile link and an empty classmate-only conversation before any request contact. Expect verification and Back controls on the link. The avatar opens only the thread.
 
-### Match or retest the v18 results
+### Matching historical v18 results
 
-Match each of these four IDs to an original **Show results** entry or retest. The v18 run recorded 28 of 46 passes, including five in verification and rewards and four in additional checks without individual IDs. Those nine remain unidentified and may overlap later passes.
+Use original **Show results** entries when comparing v18 against later test runs. The v18 run recorded 28 of 46 passes, including five in verification and rewards and four in additional checks without individual IDs. Those nine remain unidentified and may overlap later passes.
 
-- [ ] **L9 · T2 · Return after four hours.** After A’s sharing deadline, hide A and save an unrelated edit from an older screen. With both board names visible, verify A stays hidden and both students see only name, major and points. Check Back sizing and the new hold when sharing again.
-- [ ] **S2 · Check the Inbox key prompt.** On a spare login, space verification requests over a minute apart. If prompted, use the recent 32-character Inbox key. A fresh 10-character verification code is still required. Stop on a limit.
-- [ ] **D1 · Navigate with TalkBack.** Check labels, badges, focus and Back through sign-in, classmates, messages and requests. Restore the original setting.
-- [ ] **D2 · Tap background alerts.** Check each DM and offer alert opens the correct destination. Disable alerts, sign out and switch accounts. Expect no new alerts for the old account or leftover private data.
+- **L9 · T2 · Return after four hours.** After A’s sharing deadline, hide A and save an unrelated edit from an older screen. With both board names visible, verify A stays hidden and both students see only name, major and points. Check Back sizing and the new hold when sharing again.
+- **S2 · Check the Inbox key prompt.** On a spare login, space verification requests over a minute apart. If prompted, use the recent 32-character Inbox key. A fresh 10-character verification code is still required. Stop on a limit.
+- **D1 · Navigate with TalkBack.** Check labels, badges, focus and Back through sign-in, classmates, messages and requests. Restore the original setting.
+- **D2 · Tap background alerts.** Check each DM and offer alert opens the correct destination. Disable alerts, sign out and switch accounts. Expect no new alerts for the old account or leftover private data.
+
+</details>
 
 ### Admin profile reviews
 
+<details>
+<summary>Admin-only and two-admin checks</summary>
+
+
 Use [Admin tools](docs/admin-profile-reviews.md) on disposable students and reports only. For A5, A6 and A10, use two existing authorized admins on separate devices. Leave them waiting if a second admin is unavailable.
 
-- [ ] **A7 · Correct a warning.** Reject a blank note, issue one warning with a single letter and choose **Correct a mistake → Lower warning count**. Check one notice per action, the original count and unchanged points.
-- [ ] **A8 · Remove a suspension.** Test direct and third-warning seven-day suspensions separately. **Remove suspension** leaves warning counts intact. Access returns only if no other suspension applies.
-- [ ] **A9 · Resolve and reopen.** Move a report between **Unresolved** and **Resolved** without a note or penalty. Warn from the open report, resolve it and correct that warning there. Other actions remain intact and students have no admin controls.
-- [ ] **A5 · Confirm the same second warning.** Have both admins confirm from one warning. Expect two in total, one new notice and a refresh for the stale admin. Preview the next suspension and cancel.
-- [ ] **A6 · Compare simultaneous decisions.** Preview a report warning, then issue warning two from the profile. The older confirmation must require review. Repeat with two different reports. Check for no duplicate notice or suspension.
-- [ ] **A10 · Correct during an appeal.** Preview an appeal decision. Have the other admin remove that warning. Try to finish the original decision and refresh. Check one correction, one notice and no second decision.
-- [ ] **A11 · Overlapping suspensions.** Correct the warning behind one suspension. Check that the unrelated suspension remains and the student gets the right notice.
-- [ ] **A12 · Clock difference.** On a test device with a fast clock, check that the server determines whether a suspension is still active and can be removed.
-- [ ] **A13 · Interrupted warning.** Interrupt a short-note save and retry the same action. Check the student receives one warning and one notice. Never send another warning just to check the first.
+- **A7 · Correct a warning.** Reject a blank note, issue one warning with a single letter and choose **Correct a mistake → Lower warning count**. Check one notice per action, the original count and unchanged points.
+- **A8 · Remove a suspension.** Test direct and third-warning seven-day suspensions separately. **Remove suspension** leaves warning counts intact. Access returns only if no other suspension applies.
+- **A9 · Resolve and reopen.** Move a report between **Unresolved** and **Resolved** without a note or penalty. Warn from the open report, resolve it and correct that warning there. Other actions remain intact and students have no admin controls.
+- **A5 · Confirm the same second warning.** Have both admins confirm from one warning. Expect two in total, one new notice and a refresh for the stale admin. Preview the next suspension and cancel.
+- **A6 · Compare simultaneous decisions.** Preview a report warning, then issue warning two from the profile. The older confirmation must require review. Repeat with two different reports. Check for no duplicate notice or suspension.
+- **A10 · Correct during an appeal.** Preview an appeal decision. Have the other admin remove that warning. Try to finish the original decision and refresh. Check one correction, one notice and no second decision.
+- **A11 · Overlapping suspensions.** Correct the warning behind one suspension. Check that the unrelated suspension remains and the student gets the right notice.
+- **A12 · Clock difference.** On a test device with a fast clock, check that the server determines whether a suspension is still active and can be removed.
+- **A13 · Interrupted warning.** Interrupt a short-note save and retry the same action. Check the student receives one warning and one notice. Never send another warning just to check the first.
+
+</details>
 
 ### Course catalog
 
-- [ ] **C10 · Check unlisted reviews.** Use authorized test reviews absent from the catalog and its history. Search as author and peer, then clear the search. Only the author sees **Your unlisted reviews**. Delete one test entry on Android and verify on web, then reverse with another entry.
-- [ ] **C10a · Check an older client.** On a spare device, search a retained code in an older build. Only the author sees their delete-only entries. Verify no editing, public scores or unrelated removals. Keep the current build on the Pixel.
-- [ ] **FETCH · Check the Preview worker.** Confirm the deployed revision and advancing heartbeat. Use only a designated test term with weekly refresh off and no open job. Fetch, review and discard that test fetch alone.
+<details>
+<summary>Course import, review and term checks</summary>
+
+
+- **C10 · Check unlisted reviews.** Use authorized test reviews absent from the catalog and its history. Search as author and peer, then clear the search. Only the author sees **Your unlisted reviews**. Delete one test entry on Android and verify on web, then reverse with another entry.
+- **C10a · Check an older client.** On a spare device, search a retained code in an older build. Only the author sees their delete-only entries. Verify no editing, public scores or unrelated removals. Keep the current build on the Pixel.
+- **FETCH · Check the Preview worker.** Confirm the deployed revision and advancing heartbeat. Use only a designated test term with weekly refresh off and no open job. Fetch, review and discard that test fetch alone.
 
 For **C2–C4** use an [isolated disposable catalog and worker](docs/admin-course-catalog.md). Never publish these tests to shared Preview.
 
-- [ ] **C2 · Validate settings.** Reject invalid dates, overlaps and duplicates. Save valid dates and a refresh preference and reopen to check them.
-- [ ] **C3 · Review and discard.** Fetch from SFU, leave and return. Compare added, changed and missing counts with the lists. Discard and check existing offerings, enrollments and reviews stay unchanged.
-- [ ] **C4 · Publish once.** Confirm unacknowledged gaps prevent approval. Approve in the disposable catalog and check each change appears once. Retain enrollments, reviews and courses missing from the fetch.
+- **C2 · Validate settings.** Reject invalid dates, overlaps and duplicates. Save valid dates and a refresh preference and reopen to check them.
+- **C3 · Review and discard.** Fetch from SFU, leave and return. Compare added, changed and missing counts with the lists. Discard and check existing offerings, enrollments and reviews stay unchanged.
+- **C4 · Publish once.** Confirm unacknowledged gaps prevent approval. Approve in the disposable catalog and check each change appears once. Retain enrollments, reviews and courses missing from the fetch.
 
 ### Term change
 
-- [ ] **ROLL26 · Observe the Spring changeover.** On January 5, 2027 in Vancouver, compare students with and without Spring courses. Keep automatic time on. Check within a minute, resume and reopen. Fall moves to Previous Terms, its roster closes and Spring becomes current. If missed, wait for the next real boundary.
+- **Term change.** Spring 2027 opened early for testing on December 28, 2026 in Vancouver. At the next scheduled term boundary, check Home and Courses on both sides of the change. Verify the previous roster closes, the new term becomes current and the right students see classmates. Repeat after resuming and reopening.
+
+</details>
+
+<details>
+<summary>Earlier phone test records</summary>
 
 ### Previously recorded results
 
 | Physical build | Passed IDs |
 | --- | --- |
-| v38 · Three-person test | Pixel 7, Samsung Android and web passed the friend checklist. The revised request and profile flows need their own retest. |
+| v38 · Three-person test | Pixel 7, Samsung Android and web passed the friend checklist. See v49 and v50 above for follow-ups. |
 | v31 · 3 passed | UP31, INT, LABEL26 |
 | v27 · 21 passed | UP26, L2a, L11, L5, TERM26, HOME26, ROSTER26, B5–6, L4, S3, S3b, S4, S5, L1–3, L8, L10, L6–7, T1, A4, 19, D3 |
 | v21 · 5 passed | UP21, QR21, KEY21, MFA2, A3 |
@@ -199,9 +283,7 @@ For **C2–C4** use an [isolated disposable catalog and worker](docs/admin-cours
 
 The v18 report identified **P1, P6** (install and deletion receipt), **M6, P5, P5b, INV** (signup, social links and invite), **C7, C5–6, C9, POST** (catalog, retry and request), **P2, B4** (invited student and request contact), **PAY, R1** (10-point transfer and password reset) and **P7, P8, P10, P11** (social deletion). **33** passed again on v20. **19** passed on v27. Keep those results tied to their tested builds.
 
-## Try a fictional student account
-
-In a build that includes the [student demo](docs/student-demo.md), scroll down on either sign-in or account creation and tap **Explore demo**. Try classmates, course reviews, requests, points, messages and reports with sample data. **Exit demo** resets the session. No SFU email or password is needed.
+</details>
 
 ## Local web test
 
@@ -212,19 +294,24 @@ In a build that includes the [student demo](docs/student-demo.md), scroll down o
 
 ## Test Clu on Windows
 
-Open the [web pilot](https://clu--pilot.expo.app/) in your browser. For phone-specific tests, install the separately shared [Android Preview APK](#android-preview-v42) on an Android device.
+Open the [web pilot](https://clu--pilot.expo.app/) in your browser. For phone-specific tests, install the separately shared [Android Preview APK](#android-preview-v50) on an Android device.
 
 ## Develop and verify
 
-Clu uses Expo, React Native, TypeScript and Supabase Postgres. See the [backend design](docs/backend-plan.md) and [Preview release guide](docs/preview-deployment.md). Group conversations and creator-made quests are deferred.
+See the [backend design](docs/backend-plan.md) and [Preview release guide](docs/preview-deployment.md). Group conversations and creator-made quests are deferred.
 
-Use Node 22.24.0 and npm. In the source checkout, run these checks.
+Use Node 22 and npm. Configure a disposable local Supabase project using the [local setup instructions](docs/backend-setup.md#start-local-supabase). Keep real credentials out of source control. Run these checks from the repository root.
 
 ```sh
 npm ci
 npm run check
-node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs scripts/test-build-dependencies.cjs
+npm run security:check
+npm run test:auth-ui
+npm run test:auth-runtime
+node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs scripts/release/preview-reader-proof.test.cjs scripts/test-build-dependencies.cjs
 ```
+
+Use `npm run web` or `npm run android` for development. The [security guide](SECURITY.md) covers local fixtures and temporary account cleanup. See the [social provider setup](docs/social-sign-in.md) for callback configuration.
 
 The [CI workflow](.github/workflows/ci.yml) runs on pull requests regardless of the target branch. Before merging into `main`, update the branch, resolve review conversations and pass both required GitHub Actions checks.
 

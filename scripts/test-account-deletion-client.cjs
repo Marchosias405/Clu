@@ -78,7 +78,12 @@ function harness() {
  const requestKey=`campusclutch:request-draft:v1:${backend}:${userId}:new`;
  const targetKey=`campusclutch:report-draft:v1:${encodeURIComponent(backend)}:${other}:student:${userId}`;
  h.storage.set(requestKey,'own request');h.storage.set(targetKey,'other student reporting this user');
- await h.api.clearDeletedAccountDrafts(userId);assert.equal(h.storage.has(requestKey),false);assert.equal(h.storage.get(targetKey),'other student reporting this user');assert.equal(h.storage.has(ownKey),false);assert.equal(h.storage.get(otherKey),'other draft');assert.equal(h.storage.get('unrelated'),'value');
+ const agreementKey=`campusclutch:${backend}:${userId}:community-rules`;
+ const otherAgreement=agreementKey.replace(userId,other);
+ h.storage.set(agreementKey,'1'); h.storage.set(otherAgreement,'1');
+ await h.api.clearDeletedAccountDrafts(userId);
+ assert.equal(h.storage.has(agreementKey),false);assert.equal(h.storage.get(otherAgreement),'1');
+ assert.equal(h.storage.has(requestKey),false);assert.equal(h.storage.get(targetKey),'other student reporting this user');assert.equal(h.storage.has(ownKey),false);assert.equal(h.storage.get(otherKey),'other draft');assert.equal(h.storage.get('unrelated'),'value');
  assert.equal(await h.api.clearDeletionReceipt({...saved,id:other}),false);await h.api.clearDeletionReceipt(saved);assert.equal(await h.api.readDeletionReceipt(),null);
  h=harness();saved=null;h.state.begin={accepted:false,blockers:['staff_access']};await assert.rejects(run,/admin handover/);assert.equal(rejected,true);assert.equal(h.storage.size,0);
  assert.equal(h.timers.size,0,'No pending timeout after blocker response');

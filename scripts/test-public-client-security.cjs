@@ -301,7 +301,7 @@ test('both public landing exports use the Production count and keep student link
   const { createHash } = require('node:crypto');
   const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clu-landing-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
-  for (const entry of ['app.json', 'scripts/release/landing.cjs', 'web/landing', 'src/assets/images/tab-raccoons']) {
+  for (const entry of ['scripts/release/play-config.cjs', 'scripts/release/landing.cjs', 'web/landing', 'src/assets/images/tab-raccoons']) {
     fs.cpSync(entry, path.join(temp, entry), { recursive: true });
   }
   const endpoint = 'https://ncinkovzwdwkxphkohzl.supabase.co/rest/v1/rpc/ios_launch_count';
@@ -324,6 +324,11 @@ test('both public landing exports use the Production count and keep student link
     assert.match(js, /credentials: 'omit'/);
     assert.match(js, /redirect: 'error'/);
     assert.match(js, /referrerPolicy: 'no-referrer'/);
+    assert.ok(html.includes('Google Play release pending'));
+    assert.ok(!html.includes('play.google.com/store/apps/details'));
+    execFileSync(process.execPath, ['scripts/release/landing.cjs', ...args, '--play-store'], { cwd: temp });
+    const released = read(pages ? 'index.html' : 'server/index.html');
+    assert.ok(released.includes('href="https://play.google.com/store/apps/details?id=com.marchosias405.clu"'));
     if (!pages) {
       const { headers } = JSON.parse(read('server/_expo/routes.json'));
       assert.ok(headers['Content-Security-Policy'].includes("frame-ancestors 'none'"));
@@ -368,6 +373,55 @@ test('release builds require an HTTPS origin; local development can use the emul
   for (const origin of ['http://localhost.example.org', 'http://10.example.org', 'https://name:pw@example.org', 'https://example.org/?key=fixture']) {
     assert.throws(() => checkPublicConfig({ ...config, EXPO_PUBLIC_SUPABASE_URL: origin }));
   }
+});
+
+test('only Production uses the Play package and its matching Firebase client and server', t => {
+  const path = require('node:path');
+  const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clu-play-'));
+  const file = path.join(folder, 'google-services.json');
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const previewId = require('../app.json').expo.android.package;
+  const productionId = 'com.marchosias405.clu';
+  assert.notEqual(previewId, productionId);
+  function firebase(id) {
+    fs.writeFileSync(file, JSON.stringify({ client: [{ client_info: { android_client_info: { package_name: id } } }] }));
+  }
+  function resolve(env) {
+    const program = "const config = require('./app.config.js')({ config: require('./app.json').expo });" +
+      "process.stdout.write(JSON.stringify(config.android));";
+    return JSON.parse(execFileSync(process.execPath, ['-e', program], {
+      env: { SystemRoot: process.env.SystemRoot || '', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    }));
+  }
+  const build = {
+    ...require('../eas.json').build.production.env,
+    EAS_BUILD: 'true', EAS_BUILD_PLATFORM: 'android', EAS_BUILD_PROFILE: 'production',
+    EXPO_PUBLIC_SUPABASE_URL: 'https://ncinkovzwdwkxphkohzl.supabase.co',
+    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', GOOGLE_SERVICES_JSON: file,
+  };
+  firebase(previewId);
+  assert.equal(resolve({ ...preview, EAS_BUILD_PLATFORM: 'android', EAS_BUILD_PROFILE: 'preview',
+    GOOGLE_SERVICES_JSON: file }).package, previewId);
+  const local = resolve({ EXPO_PUBLIC_APP_ENV: 'production' });
+  assert.equal(local.package, productionId);
+  assert.equal(local.googleServicesFile, undefined);
+  const offline = resolve({ ...build, EAS_BUILD: '', GOOGLE_SERVICES_JSON: '',
+    EXPO_PUBLIC_SUPABASE_URL: 'https://clu-android.invalid' });
+  assert.equal(offline.package, productionId);
+  assert.equal(offline.googleServicesFile, undefined);
+  assert.throws(() => resolve(build), /Firebase Android client configuration/);
+  firebase(productionId);
+  const android = resolve(build);
+  assert.equal(android.package, productionId);
+  assert.ok(android.blockedPermissions.includes('android.permission.SYSTEM_ALERT_WINDOW'));
+  assert.ok(android.blockedPermissions.includes('android.permission.READ_MEDIA_IMAGES'));
+  assert.ok(!resolve(preview).blockedPermissions.includes('android.permission.SYSTEM_ALERT_WINDOW'));
+  assert.equal(resolve(build).googleServicesFile, file);
+  assert.throws(() => resolve({ ...build, EAS_BUILD_PROFILE: 'preview' }), /cannot be mixed/);
+  assert.throws(() => resolve({ ...build, EXPO_PUBLIC_APP_ENV: 'preview' }), /cannot be mixed/);
+  assert.throws(() => resolve({ ...build, EXPO_PUBLIC_SUPABASE_URL: preview.EXPO_PUBLIC_SUPABASE_URL }), /Clu Production/);
+  assert.throws(() => resolve({ ...build, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '' }), /Clu Production/);
+  assert.throws(() => resolve({ ...build, GOOGLE_SERVICES_JSON: file + '.missing' }), /Production Firebase/);
 });
 
 test('Firebase configuration must identify the Android app rather than a service account', t => {

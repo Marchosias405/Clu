@@ -122,7 +122,15 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
       ] },
     ],
   },
-  terms: {
+  terms: terms(false),
+};
+
+// Bump this when the Production rules require fresh agreement.
+export const COMMUNITY_RULES_VERSION = '1';
+export const productionTerms = terms(true);
+
+function terms(production: boolean): LegalDocument {
+  return {
     title: 'Terms',
     introduction: 'Clu helps students find classmates, review courses and arrange help for points. Clu is an independent student project. SFU does not run the app.',
     sections: [
@@ -168,6 +176,7 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
       ] },
       { title: 'Safety and reporting', shortcut: 'Report', paragraphs: [
         'No threats, bullying, discrimination, scams, spam, sexual harassment or sharing someone’s private information without permission.',
+        ...(production ? ['Clu prohibits public nudity and non-newsworthy graphic violence.'] : []),
         'Clu prohibits child sexual abuse and exploitation, including grooming and abuse material.',
         'Report child safety concerns immediately. Never download, forward or attach abusive images.',
         'Do not scrape profiles, bypass access controls or manipulate reviews, referrals or points.',
@@ -188,8 +197,8 @@ export const legalDocuments: Record<LegalDocumentId, LegalDocument> = {
         'After resolving accepted jobs, use Profile → Delete account. See the Privacy Policy for what can remain, including messages and point records.',
         'For support, include the feature, approximate date, device and desired outcome. Leave out private chats, passwords and codes.',
         'For a safety concern, describe where it happened. You do not need to contact the other person first.',
-        'The date on this draft shows when we updated it. Reading it does not record acceptance.',
+        ...(production ? [] : ['The date on this draft shows when we updated it. Reading it does not record acceptance.']),
       ] },
     ],
-  },
-};
+  };
+}

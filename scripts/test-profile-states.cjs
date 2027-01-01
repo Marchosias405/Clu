@@ -639,6 +639,7 @@ function rootProfile(profile, auth) {
     '@/context/NotificationsContext': { NotificationsProvider: 'Notifications' },
     '@/context/UnreadMessagesContext': { UnreadMessagesProvider: 'Unread' },
     '@/lib/useAndroidPush': { useAndroidPush() {} }, '@/lib/messagingFeatures': { GROUP_MESSAGING_ENABLED: false },
+    '@/components/CommunityRulesGate': { default: 'CommunityRulesGate', __esModule: true },
     '@/components/AccountStandingGate': { default: 'AccountStandingGate', __esModule: true },
     '@/components/MfaGate': { default: 'MfaGate', __esModule: true },
     '@/components/SharedWebLink': { default: 'SharedWebLink', __esModule: true },

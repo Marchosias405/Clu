@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 const path = require('node:path');
-const packageConfig = require('../../app.json');
+const { playPackage } = require('./play-config.cjs');
 const courses = require('../../web/landing/courses.json');
 
 const githubPages = process.argv.includes('--github-pages');
@@ -17,7 +17,7 @@ const source = path.resolve(__dirname, '../../web/landing');
 const output = path.resolve(__dirname, '../../.expo', githubPages ? 'clu-pages' : 'clu-landing');
 const assetsRoot = githubPages ? output : path.join(output, 'client');
 const pagesRoot = githubPages ? output : path.join(output, 'server');
-const playUrl = 'https://play.google.com/store/apps/details?id=' + packageConfig.expo.android.package;
+const playUrl = 'https://play.google.com/store/apps/details?id=' + playPackage;
 const playIsLive = process.argv.includes('--play-store');
 const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const guidePath = code => '/sfu-course-reviews/' + code.toLowerCase().replace(' ', '-');

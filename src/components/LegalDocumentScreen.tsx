@@ -3,19 +3,31 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { env } from '@/lib/env';
 import { useMotionAllowed } from '@/lib/motionPreference';
 import {
-  LEGAL_DRAFT_DATE, LEGAL_DRAFT_NOTICE, privacyGuides, legalDocuments, privacyEmail, supportEmail, type LegalDocumentId,
+  LEGAL_DRAFT_DATE, LEGAL_DRAFT_NOTICE, privacyGuides, legalDocuments, productionTerms, privacyEmail, supportEmail, type LegalDocument, type LegalDocumentId,
 } from '@/content/legalDocuments';
 import ScreenHeader from './ScreenHeader';
 import ProfileActionRow from './ProfileActionRow';
+
+const publishedPrivacy: LegalDocument = {
+  title: legalDocuments.privacy.title,
+  introduction: 'Read how Marchosias uses your information, what other students can see and what happens when you leave Clu.',
+  sections: [{
+    title: 'Privacy questions', contact: 'privacy',
+    paragraphs: ['Contact us about your information or to request account deletion. Keep passwords and verification codes private.'],
+  }],
+};
 
 export default function LegalDocumentScreen({ documentId, onClose, onDocument }: {
   documentId: LegalDocumentId;
   onClose(): void;
   onDocument(id: LegalDocumentId): void;
 }) {
-  const document = legalDocuments[documentId];
+  const production = env.appEnvironment === 'production';
+  const showPolicyLinks = production && documentId === 'privacy';
+  const document = production ? (showPolicyLinks ? publishedPrivacy : productionTerms) : legalDocuments[documentId];
   const other = documentId === 'privacy' ? 'terms' : 'privacy';
   const insets = useSafeAreaInsets();
   const motionAllowed = useMotionAllowed();
@@ -51,13 +63,22 @@ export default function LegalDocumentScreen({ documentId, onClose, onDocument }:
     </ScreenHeader>
     <ScrollView ref={scroll} style={styles.scroll} contentContainerStyle={[styles.content,
       { paddingBottom: Math.max(insets.bottom + 24, 40) }]} showsVerticalScrollIndicator>
-      <View style={styles.notice}>
+      {!production && <View style={styles.notice}>
         <Text style={styles.noticeTitle}>Preview draft</Text>
         <Text style={styles.noticeText}>{LEGAL_DRAFT_NOTICE}</Text>
         <Text style={styles.version}>Updated {LEGAL_DRAFT_DATE}</Text>
-      </View>
+      </View>}
       <Text style={styles.introduction}>{document.introduction}</Text>
-      <View style={styles.shortcuts}>
+      {showPolicyLinks ? <View style={styles.section}>
+        <ProfileActionRow label="Open Clu privacy policy" icon="open-outline"
+          onPress={() => openGuide('https://joinclu.app/privacy/')} />
+        <ProfileActionRow label="Account deletion instructions" icon="open-outline"
+          onPress={() => openGuide('https://joinclu.app/delete-account/')} />
+        {failedLink && <View>
+          <Text accessibilityLiveRegion="polite" style={styles.body}>Couldn’t open your browser. Copy the link below.</Text>
+          <Text selectable style={styles.body}>{failedLink}</Text>
+        </View>}
+      </View> : <View style={styles.shortcuts}>
         {document.sections.map(({ title, shortcut }) => shortcut && (
           <Pressable key={title} accessibilityRole="button" accessibilityLabel={`Jump to ${title}`}
             style={({ pressed }) => [styles.shortcut, pressed && styles.pressed]}
@@ -68,10 +89,10 @@ export default function LegalDocumentScreen({ documentId, onClose, onDocument }:
             <Text style={styles.shortcutLabel}>{shortcut}</Text>
           </Pressable>
         ))}
-      </View>
+      </View>}
       {document.sections.map(section => {
         const privacy = section.contact === 'privacy';
-        const address = privacy ? privacyEmail : supportEmail;
+        const address = privacy && !production ? privacyEmail : supportEmail;
         return <View key={section.title} style={styles.section}
           onLayout={event => { positions.current.set(section.title, event.nativeEvent.layout.y); }}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>

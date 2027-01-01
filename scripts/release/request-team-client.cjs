@@ -38,7 +38,12 @@ function isOfferId(node) {
 // into a return immediately before dispatch. Match only those two shapes.
 function hasTeamSelectors(call, action, checker) {
   const binding = checker.getSymbolAtLocation(action)?.valueDeclaration;
-  const statement = ts.isAwaitExpression(call.parent) ? call.parent.parent : call.parent;
+  // Android Metro lowers async functions to generators. Accept only a direct
+  // yield in that function, never yield*, an assigned value or a nested call.
+  const parent = call.parent;
+  const yielded = ts.isYieldExpression(parent) && !parent.asteriskToken &&
+    ts.findAncestor(parent, ts.isFunctionLike)?.asteriskToken;
+  const statement = ts.isAwaitExpression(parent) || yielded ? parent.parent : parent;
   if (!binding || !ts.isExpressionStatement(statement)) return false;
   const block = statement.parent;
   if (!ts.isBlock(block)) return false;

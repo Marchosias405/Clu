@@ -26,6 +26,7 @@ import { useAndroidPush } from "@/lib/useAndroidPush";
 import { GROUP_MESSAGING_ENABLED } from "@/lib/messagingFeatures";
 import { AccountDeletionProvider } from "@/context/AccountDeletionProvider";
 import AccountStandingGate from "@/components/AccountStandingGate";
+import CommunityRulesGate from "@/components/CommunityRulesGate";
 import MfaGate from "@/components/MfaGate";
 import SharedWebLink from "@/components/SharedWebLink";
 
@@ -45,7 +46,7 @@ export default function RootLayout() {
           {demo ? <StudentDemo session={demo}>{campus}</StudentDemo> : (
             <AuthProvider>
               <AccountDeletionProvider><MfaGate><AccountStandingGate>
-                {campus}
+                <CommunityRulesGate>{campus}</CommunityRulesGate>
               </AccountStandingGate></MfaGate></AccountDeletionProvider>
             </AuthProvider>
           )}

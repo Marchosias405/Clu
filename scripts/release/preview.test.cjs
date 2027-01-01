@@ -65,6 +65,17 @@ test('both team selectors must guard the dynamic dispatch in source and Metro ou
   assert.throws(() => checkBundle('function select(a) { (0,m.changeRequestTeam)(u,r,a,id); }'), /team support/);
 });
 
+test('Android Metro dispatch must yield the guarded team call with the selected offer ID', () => {
+  const dispatch = "function* select(e,o){if(!n||'add'!==e&&'replace'!==e&&'remove'!==e&&'complete'!==e&&'leave'!==e)return;yield(0,y.changeRequestTeam)(H,n,e,o?.id,u)}";
+  const verify = body => checkTeamClient({ 'entry-android.js': teamFixture.replace(dispatchFixture, body) });
+  verify(dispatch);
+  for (const [old, next] of [
+    ["&&'complete'!==e", ''], ["&&'leave'!==e", ''], ["'leave'!==e", "'leave'!==o"],
+    ['n,e,o?.id', 'n,o,o?.id'], ['o?.id', 'undefined'], ['o?.id', 'o?.name'],
+    ['yield', 'yield*'], ['yield', 'const untrusted=yield'], ['yield', 'return yield'],
+  ]) assert.throws(() => verify(dispatch.replace(old, next)), /team support/);
+});
+
 test('team actions share a callback binding across nested panel handlers', () => {
   const verify = panel => checkTeamClient({ 'entry-minified.js': teamFixture.replace(panelFixture, panel) });
   verify("function panel({team:t}) { return [() => t('complete'), () => () => t('leave', offer)]; }");
