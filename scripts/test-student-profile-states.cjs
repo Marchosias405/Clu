@@ -45,8 +45,9 @@ test('a real student displays profile, signed avatar, active and shared interest
   assert.equal(app.elements().find(node => node.type === 'LoadingSkeleton')?.props.label, 'Loading student profile');
   assert.equal(app.elements().some(node => node.type === 'BlockStudentControl'), false);
   assert.deepEqual(app.detailReads, []);
-  lookup.resolve({ ...student, avatarPath: 'student/avatar.jpg' });
+  lookup.resolve({ ...student, bio: 'I paint landscapes', avatarPath: 'student/avatar.jpg' });
   await app.settle();
+  assert.match(app.content(), /I paint landscapes/);
   for (const label of ['Sam Lee', 'Computing', '2nd year', 'Music (In common)', 'Robotics', 'student.art']) {
     assert.ok(app.content().includes(label), label);
   }
@@ -104,8 +105,9 @@ test('invalid routes, signed-out visits and inaccessible profiles cannot fetch p
 });
 
 test('an unverified viewer sees verification without safety actions on a shared profile link', async () => {
-  const app = screen({ isVerified: false });
+  const app = screen({ isVerified: false, read: async () => ({ ...student, bio: 'Private intro' }) });
   await app.settle();
+  assert.doesNotMatch(app.content(), /Private intro/);
   assert.deepEqual(app.reads, []);
   assert.deepEqual(app.detailReads, []);
   assert.match(app.content(), /Classmate preview/);
@@ -152,6 +154,37 @@ test('a profile response arriving after sign-out or navigation never starts foll
     assert.doesNotMatch(app.content(), /Sam Lee/);
     assert.match(app.content(), transition === 'sign-out' ? /Student not found/ : /Next student/);
   }
+});
+
+test('late social links and an avatar cannot restore a profile after a fresh access denial', async () => {
+  const pendingAvatar = deferred();
+  let visible = true;
+  const app = screen({
+    read: async () => visible ? { ...student, bio: 'Private intro', avatarPath: 'student/photo' } : null,
+    social: async () => ({ instagram: { value: 'student.art', isVisible: true } }),
+    avatar: () => pendingAvatar.promise,
+  });
+  await app.settle();
+  assert.ok(app.detailReads.some(([kind]) => kind === 'avatar'));
+  app.appState('background');
+  visible = false;
+  app.appState('active');
+  await app.settle();
+  assert.deepEqual(app.reads, [STUDENT, STUDENT]);
+  assert.match(app.content(), /Student not found/);
+  pendingAvatar.resolve('https://example.invalid/old-photo');
+  await app.settle();
+  assert.match(app.content(), /Student not found/);
+  assert.doesNotMatch(app.content(), /Sam Lee|Private intro|student\.art|Message|Report student/);
+  assert.equal(app.images().length, 0);
+
+  app.appState('background');
+  visible = true;
+  app.appState('active');
+  await app.settle();
+  assert.equal(app.reads.length, 3);
+  assert.match(app.content(), /Sam Lee/);
+  assert.equal(app.button('Message').props.disabled, false);
 });
 
 test('losing access while backgrounded removes formerly visible names, social links and message actions on return', async () => {

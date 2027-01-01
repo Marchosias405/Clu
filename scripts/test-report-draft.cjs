@@ -54,6 +54,18 @@ async function ready(f, reason = 'spam', details = '  Repeated invitations.  ') 
 let checks = 0;
 async function test(name, run) { await run(); checks++; console.log('PASS ' + name); }
 (async () => {
+  await test('course review reports need no note when a specific reason is selected', async () => {
+    for (const details of ['', '   ']) {
+      const f = fixture('course_review');
+      const model = f.create(); await model.restore(); model.setReason('spam');
+      if (details) model.setDetails(details);
+      await model.submit();
+      assert.equal(f.state.sends.length, 1);
+      assert.equal(f.state.sends[0].attempt.targetType, 'course_review');
+      assert.equal(f.state.sends[0].attempt.details, '');
+      assert.deepEqual(plain(model.getState().receipt), f.receipt);
+    }
+  });
   await test('drafts persist across recreation and are isolated by backend, account and target', async () => {
     const f = fixture(); const first = await ready(f); first.dispose();
     const restored = f.create(); await restored.restore();

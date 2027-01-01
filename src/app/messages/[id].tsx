@@ -1,10 +1,11 @@
+import { useConfirmation } from '@/context/ConfirmationProvider';
 import { LoadingSkeleton } from '@/components/LoadingState';
 import { Ionicons } from '@expo/vector-icons';
 import { privateDrafts } from '../../lib/privateDrafts';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ActivityIndicator, Alert, AppState, FlatList, KeyboardAvoidingView, Platform,
+  ActivityIndicator, AppState, FlatList, KeyboardAvoidingView, Platform,
   Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewToken,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,7 +18,7 @@ import { useProfile } from '../../context/ProfileContext';
 import { useSfuVerification } from '../../context/SfuVerificationContext';
 import { useUnreadMessages } from '../../context/UnreadMessagesContext';
 import { env } from '../../lib/env';
-import { getConversationProfileTarget, getConversationThreadPresentation, getMessageSenderLabel } from '../../lib/groupMessagingUi';
+import { getConversationProfileTarget, getConversationStudentReportTarget, getConversationThreadPresentation, getMessageSenderLabel } from '../../lib/groupMessagingUi';
 import { loadConversationSummary, loadMessagePage, loadMessageReadReceipts, markConversationRead, messagingError, sendMessage } from '../../lib/messages';
 import { compareSequences, createMessageThread, isConversationId } from '../../lib/messageThread';
 import { GROUP_MESSAGING_ENABLED } from '../../lib/messagingFeatures';
@@ -56,6 +57,7 @@ function Unavailable({ signedOut }: { signedOut: boolean }) {
 }
 
 function MessageThread({ userId, conversationId }: { userId: string; conversationId: string }) {
+  const confirmAction = useConfirmation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { refreshUnread, subscribeMessages } = useUnreadMessages();
@@ -86,9 +88,13 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
   const [newMessages, setNewMessages] = useState(false);
   const viewabilityConfig = useRef({ viewAreaCoveragePercentThreshold: 60, minimumViewTime: 500 }).current;
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken<ConversationMessage>[] }) => {
-    const sequences = viewableItems.filter(item => item.isViewable && item.item.sender_id !== userId).map(item => item.item.sequence);
-    visibleSequence.current = sequences.sort((a, b) => compareSequences(b, a))[0] ?? null;
-    if (visibleSequence.current) void model.observe(visibleSequence.current);
+    let newest: string | null = null;
+    for (const { item, isViewable } of viewableItems) {
+      if (!isViewable || item.sender_id === userId) continue;
+      if (!newest || compareSequences(item.sequence, newest) > 0) newest = item.sequence;
+    }
+    visibleSequence.current = newest;
+    if (newest) void model.observe(newest);
   }).current;
 
   const updateActivity = useCallback(() => {
@@ -120,6 +126,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
     previousNewest.current = newest?.id;
   }, [state.messages, userId]);
 
+  const time = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const presentation = state.summary ? getConversationThreadPresentation(state.summary) : null;
   const name = presentation?.title ?? 'Conversation';
   const initials = name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
@@ -133,8 +140,7 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
     && state.summary.other_profile_id.toLowerCase() !== userId.toLowerCase()
     ? state.summary.other_profile_id : null;
   const profileTarget = peerId ? getConversationProfileTarget(state.summary, verification.isVerified) : null;
-  const showSafetyButton = !!peerId && profileTarget?.pathname !== '/students/[id]' && state.summary?.type === 'direct'
-    && (state.summary.is_request_chat || state.summary.blocked_by_me || compareSequences(state.summary.last_message_sequence ?? '0', '0') > 0);
+  const reportTarget = peerId ? getConversationStudentReportTarget(state.summary, userId, conversationId) : null;
   const openPeerProfile = () => {
     if (!focused.current || !foreground.current || !profileTarget || model.getSnapshot().summary !== state.summary) return;
     router.push(profileTarget);
@@ -154,11 +160,10 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
   </>;
   const count = Array.from(state.pending?.body ?? state.draft.trim()).length;
   const send = () => { if (canSend) void model.send(); };
-  const discard = () => Alert.alert('Discard this saved attempt?',
-    'The message may already have been delivered. Discarding removes this draft and its retry ID from this device; it does not delete a sent message. Refresh or retry first to check its status.', [
-      { text: 'Keep message', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => { if (focused.current && foreground.current) void model.discardPending(); } },
-    ]);
+  const discard = () => confirmAction('Discard this saved attempt?',
+    'The message may already have been delivered. Discarding removes this draft and its retry ID from this device; it does not delete a sent message. Refresh or retry first to check its status.', 'Keep message',
+    { text: 'Discard', style: 'destructive', onPress: () => { if (focused.current && foreground.current) void model.discardPending(); } },
+  );
 
   // Also gate the shared route: an old conversation link must not reopen a
   // group while its dedicated screens are deferred.
@@ -175,7 +180,8 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
         disabled={!active} style={styles.headerIdentity} onPress={openPeerProfile}>
         {identity}
       </Pressable> : <View style={styles.headerIdentity}>{identity}</View>}
-      {showSafetyButton && <Pressable accessibilityRole="button" accessibilityLabel="Conversation safety options"
+      {reportTarget && <Pressable accessibilityRole="button" accessibilityLabel="Conversation safety options"
+        accessibilityHint="Block or report this student"
         accessibilityState={{ disabled: !active, expanded: showSafety }} disabled={!active} hitSlop={10}
         style={styles.refresh} onPress={() => setShowSafety(value => !value)}>
         <Ionicons name="shield-outline" size={23} color="white" />
@@ -190,8 +196,11 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
       </Pressable>
     </ScreenHeader>
     <KeyboardAvoidingView nativeID="clu-chat-body" style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
-      {showSafety && peerId && showSafetyButton &&
-        <BlockStudentControl userId={userId} profileId={peerId} onChanged={model.invalidate} />}
+      {showSafety && peerId && reportTarget &&
+        <BlockStudentControl userId={userId} profileId={peerId} onChanged={model.invalidate} onReport={() => {
+          if (!focused.current || !foreground.current || model.getSnapshot().summary !== state.summary) return;
+          router.push(reportTarget);
+        }} />}
       {!!(state.error || state.readError || state.receiptError || state.storageError || state.sendError || state.pending || (state.summary && closed)) &&
         <ScrollView style={styles.feedback} keyboardShouldPersistTaps="handled" nestedScrollEnabled
           accessibilityLabel="Message status and recovery">
@@ -244,13 +253,9 @@ function MessageThread({ userId, conversationId }: { userId: string; conversatio
               <View style={[styles.bubble, mine ? styles.bubbleMe : styles.bubbleThem]}>
                 <Text selectable style={[styles.messageText, mine && styles.textMe]}>{item.body}</Text>
               </View>
-              <Text style={[styles.timeLabel, mine && styles.timeRight]}>{mine ? 'Sent ' : ''}{new Date(item.created_at).toLocaleString([], {
-                month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-              })}</Text>
+              <Text style={[styles.timeLabel, mine && styles.timeRight]}>{mine ? 'Sent ' : ''}{time.format(new Date(item.created_at))}</Text>
               {receipt?.is_read && <Text style={[styles.timeLabel, styles.timeRight]}>
-                Read{receipt.read_at ? ` ${new Date(receipt.read_at).toLocaleString([], {
-                  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-                })}` : ''}
+                Read{receipt.read_at ? ` ${time.format(new Date(receipt.read_at))}` : ''}
               </Text>}
               {canReportMessage(item, state.summary, userId, conversationId) && <Pressable
                 accessibilityRole="button" accessibilityLabel="Report message" testID={`report-message-${item.id}`}

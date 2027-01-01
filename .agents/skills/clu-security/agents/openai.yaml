@@ -1,0 +1,4 @@
+interface:
+  display_name: "Clu Security"
+  short_description: "Test Clu privacy and access controls and fix regressions"
+  default_prompt: "Use $clu-security to check privacy and access controls, fix confirmed regressions on this branch and retest."

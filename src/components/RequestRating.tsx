@@ -1,15 +1,23 @@
+import { useConfirmation } from '@/context/ConfirmationProvider';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { loadRequestRatingPage, ratingError, submitRequestRating, type AssignmentRatingContext } from '../lib/ratings';
 
-type Props = { requestId: string; requestRevision?: string; disabled?: boolean; onChanged?: () => Promise<void> };
+type Props = {
+  requestId: string;
+  requestRevision?: string;
+  historyRevision?: number;
+  disabled?: boolean;
+  onChanged?: (reloadHistory: boolean) => void;
+};
 type RatingHistory = { scope: string; items: AssignmentRatingContext[]; hasMore: boolean; offset: number };
 type Scoped<T> = { scope: string; value: T };
 
-export default function RequestRating({ requestId, requestRevision = '', disabled = false, onChanged }: Props) {
+export default function RequestRating({ requestId, requestRevision = '', historyRevision = 0, disabled = false, onChanged }: Props) {
+  const confirmAction = useConfirmation();
   const { user } = useAuth();
   const userId = user?.id;
   const scope = `${userId}:${requestId}`;
@@ -24,6 +32,8 @@ export default function RequestRating({ requestId, requestRevision = '', disable
   const focusEpoch = useRef(0);
   const generation = useRef(0);
   const busy = useRef<number | null>(null);
+  const checkedItems = useRef<AssignmentRatingContext[] | null>(null);
+  const pendingSubmit = useRef<(() => void) | null>(null);
   const mutation = useRef<{ scope: string; epoch: number } | null>(null);
   const current = useRef({ scope, loadScope, disabled, onChanged, history });
   current.current = { scope, loadScope, disabled, onChanged, history };
@@ -33,6 +43,7 @@ export default function RequestRating({ requestId, requestRevision = '', disable
     const ticket = ++generation.current;
     const previous = current.current.history?.scope === scope ? current.current.history : null;
     busy.current = ticket;
+    checkedItems.current = null;
     setLoadingScope(scope);
     try {
       // Keep older assignments visible on refresh, including any unsaved score selections.
@@ -49,6 +60,8 @@ export default function RequestRating({ requestId, requestRevision = '', disable
         offset = page.nextOffset;
         hasMore = page.hasMore;
       } while (hasMore && offset < target);
+      // An approved confirmation may resume before React renders this page.
+      checkedItems.current = items;
       setHistory({ scope, items, hasMore, offset });
       setFailure(null);
       return items;
@@ -56,8 +69,15 @@ export default function RequestRating({ requestId, requestRevision = '', disable
       if (active.current && current.current.loadScope === loadScope && ticket === generation.current) setFailure({ scope, value: ratingError(error) });
       return null;
     } finally {
-      if (busy.current === ticket) busy.current = null;
-      if (active.current && current.current.loadScope === loadScope && ticket === generation.current) setLoadingScope('');
+      if (busy.current === ticket) {
+        busy.current = null;
+        const submit = pendingSubmit.current;
+        pendingSubmit.current = null;
+        if (active.current && current.current.loadScope === loadScope && ticket === generation.current) {
+          setLoadingScope('');
+          if (checkedItems.current) submit?.();
+        }
+      }
     }
   }, [userId, requestId, scope, loadScope]);
   const latestRefresh = useRef(refresh);
@@ -66,9 +86,24 @@ export default function RequestRating({ requestId, requestRevision = '', disable
   useFocusEffect(useCallback(() => {
     active.current = true;
     ++focusEpoch.current;
+    setSavingScope(mutation.current?.scope ?? '');
     void refresh();
-    return () => { active.current = false; ++focusEpoch.current; ++generation.current; busy.current = null; };
+    return () => {
+      active.current = false; ++focusEpoch.current; ++generation.current;
+      busy.current = null; checkedItems.current = null; pendingSubmit.current = null;
+    };
   }, [refresh]));
+
+  // A previous tab's save retires stale reads without cancelling this
+  // form's confirmation or save. An in-flight save refreshes on settlement.
+  const lastHistoryRevision = useRef(historyRevision);
+  useFocusEffect(useCallback(() => {
+    if (lastHistoryRevision.current === historyRevision) return;
+    lastHistoryRevision.current = historyRevision;
+    if (mutation.current?.scope === scope) return;
+    busy.current = null;
+    void refresh();
+  }, [historyRevision, refresh, scope]));
 
   const visible = history?.scope === scope ? history : null;
   const error = failure?.scope === scope ? failure.value : '';
@@ -79,11 +114,23 @@ export default function RequestRating({ requestId, requestRevision = '', disable
 
   const perform = async (context: AssignmentRatingContext, chosenScore: number, epoch: number) => {
     const latest = current.current;
-    const latestContext = latest.history?.scope === scope
-      ? latest.history.items.find(item => item.offer_round === context.offer_round && item.counterparty_id === context.counterparty_id)
-      : null;
-    if (!userId || !active.current || latest.scope !== scope || latest.disabled || focusEpoch.current !== epoch
-      || busy.current !== null || mutation.current?.scope === scope || !latestContext || latestContext.my_score !== null) return;
+    if (!userId || !active.current || latest.loadScope !== loadScope || focusEpoch.current !== epoch
+      || mutation.current?.scope === scope) return;
+    if (busy.current !== null) {
+      pendingSubmit.current ??= () => { void perform(context, chosenScore, epoch); };
+      return;
+    }
+    const latestContext = checkedItems.current?.find(item => item.offer_round === context.offer_round
+      && item.counterparty_id === context.counterparty_id && item.outcome === context.outcome
+      && item.counterparty_role === context.counterparty_role);
+    if (!latestContext || latestContext.my_score !== null) return;
+    if (latest.disabled) {
+      setSaveFailure({ scope, value: {
+        round: context.offer_round,
+        message: 'The request is updating. Please submit your rating again when it finishes.',
+      } });
+      return;
+    }
     const operation = { scope, epoch };
     mutation.current = operation;
     setSavingScope(scope);
@@ -98,13 +145,17 @@ export default function RequestRating({ requestId, requestRevision = '', disable
       }
     } finally {
       if (mutation.current === operation) mutation.current = null;
-      if (current.current.scope === scope) setSavingScope('');
-      if (active.current && current.current.scope === scope) {
+      if (current.current.scope === scope) {
+        if (active.current) setSavingScope('');
         // A lost response can follow a successful save. Reconcile without losing an unsaved selection.
-        const reconciled = await latestRefresh.current();
+        const reconciled = active.current ? await latestRefresh.current() : null;
         const saved = reconciled?.some(item => item.offer_round === context.offer_round && item.my_score !== null);
-        if (saved) setSaveFailure(null);
-        if ((committed || saved) && active.current && current.current.scope === scope) await current.current.onChanged?.();
+        if (saved && active.current && current.current.scope === scope) setSaveFailure(null);
+        // Another tab can have stale scores even if the response never arrived.
+        // Only refresh history through the parent when this form is gone.
+        if (current.current.scope === scope && (committed || saved || !active.current)) {
+          current.current.onChanged?.(!active.current);
+        }
       }
     }
   };
@@ -114,10 +165,9 @@ export default function RequestRating({ requestId, requestRevision = '', disable
     if (!ready || !score || context.my_score !== null) return;
     const epoch = focusEpoch.current;
     const person = context.counterparty_display_name || `this ${context.counterparty_role}`;
-    Alert.alert('Submit your rating?', `Give ${person} ${score} out of 5 stars for the ${context.outcome} assignment (round ${context.offer_round})? You cannot change your rating after saving. Both scores become visible only after you have both rated this assignment.`, [
-      { text: 'Keep editing', style: 'cancel' },
+    confirmAction('Submit your rating?', `Give ${person} ${score} out of 5 stars for the ${context.outcome} assignment (round ${context.offer_round})? They’ll see your rating right away. You can’t change it later.`, 'Keep editing',
       { text: 'Submit rating', onPress: () => { void perform(context, score, epoch); } },
-    ]);
+    );
   };
 
   if (!userId || (visible && !visible.items.length && !error)) return null;
@@ -135,13 +185,14 @@ export default function RequestRating({ requestId, requestRevision = '', disable
         <Text style={styles.text}>Your experience with {context.counterparty_display_name || `the ${context.counterparty_role}`}.</Text>
         {context.outcome === 'cancelled' && <Text style={styles.text}>You can still rate each other after a cancelled job.</Text>}
         {!!actionError && <Text accessibilityRole="alert" style={styles.error}>{actionError}</Text>}
+        {context.received_score !== null && <Text style={styles.label}>Their rating of you: {context.received_score} out of 5 stars</Text>}
         {context.my_score !== null ? <>
           <Text style={styles.label}>Your rating: {context.my_score} out of 5 stars</Text>
-          {context.published && context.received_score !== null
-            ? <><Text style={styles.label}>Their rating of you: {context.received_score} out of 5 stars</Text><Text style={styles.text}>Both ratings now count toward reliability.</Text></>
-            : <Text style={styles.text}>Rating saved. Both scores stay private until the other person rates.</Text>}
+          <Text style={styles.text}>{context.published
+            ? 'Your rating now counts toward their reliability.'
+            : 'This rating is private until they rate you.'}</Text>
         </> : <>
-          <Text style={styles.text}>Both scores stay private until you both submit. Your saved rating cannot be changed.</Text>
+          <Text style={styles.text}>They’ll see your rating right away, even if they haven’t rated you. You can’t change it later.</Text>
           <View style={styles.stars}>
             {[1, 2, 3, 4, 5].map(value => <Pressable key={value} accessibilityRole="radio" accessibilityLabel={`Round ${context.offer_round}: ${value} out of 5 stars`} accessibilityState={{ checked: score === value, disabled: !canRate }} disabled={!canRate} style={[styles.star, !canRate && styles.disabled]} onPress={() => setSelections(previous => ({ scope, value: { ...(previous?.scope === scope ? previous.value : {}), [context.offer_round]: value } }))}>
               <Ionicons name={value <= score ? 'star' : 'star-outline'} size={32} color="#9B1C31" />

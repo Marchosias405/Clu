@@ -40,7 +40,7 @@ function harness(initial = {}) {
   let slots = [], focusEffects = new Set(), normalEffects = new Set(), effectQueue = [];
   let cursor = 0, dirty = true, focused = true, tree, currentKey;
   let userId = initial.userId === undefined ? A : initial.userId, routeId = initial.routeId ?? COURSE;
-  const events = new Set(), calls = [], opens = [], navigation = [], courseQueue = [], classmateQueue = [], avatarQueue = [];
+  const events = new Set(), calls = [], opens = [], sends = [], navigation = [], courseQueue = [], classmateQueue = [], avatarQueue = [];
   const state = { rows: [classmate(B)], completedProfile: true, currentCourse: true, isDiscoverable: true, ...initial };
   const equal = (left, right) => left?.length === right?.length && left.every((item, index) => Object.is(item, right[index]));
   const react = {
@@ -80,21 +80,40 @@ function harness(initial = {}) {
     if (slot.callback !== callback) effectQueue.push(() => { slot.cleanup?.(); slot.callback = callback; slot.cleanup = focused ? callback() : null; });
   }
   const AppState = { currentState: 'active', addEventListener: (_event, listener) => { events.add(listener); return { remove: () => events.delete(listener) }; } };
+  // Simulate the signed-in session outside the route's React lifecycle.
+  const introductions = new Map();
   const modules = {
+    '@/lib/privateDrafts': { privateDrafts: { introductionsFor(owner, course) {
+      const key = owner + ':' + course;
+      if (!introductions.has(key)) introductions.set(key, new Map());
+      return introductions.get(key);
+    } } },
     '@/components/CoursePage': { default: 'View', __esModule: true },
     '@/components/SfuVerificationBadge': { SfuVerificationBadge: 'SfuVerificationBadge' },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     react,
-    'react-native': { AppState, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text',
+    'react-native': { AppState, KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal', Platform: { OS: 'android' }, TextInput: 'TextInput', ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text',
       Image: 'Image', ScrollView: 'ScrollView', StyleSheet: { create: value => value } },
     'expo-router': { useFocusEffect, useRouter: () => ({ push: value => { navigation.push(value); blur(); }, back: () => blur() }),
       useLocalSearchParams: () => ({ courseId: routeId }) },
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
-    '@/context/SfuVerificationContext': { useSfuVerification: () => ({ isVerified: state.isVerified !== false, status: state.isVerified === false ? 'unverified' : 'verified' }) },
+    '@/context/SfuVerificationContext': { useSfuVerification: () => {
+      const status = state.verificationStatus ?? (state.isVerified === false ? 'unverified' : 'verified');
+      return { status, isVerified: status === 'verified' };
+    } },
     '@/context/ProfileContext': { useProfile: () => ({ profile: userId ? { id: state.profileId ?? userId, isDiscoverable: state.isDiscoverable,
       onboardingCompletedAt: state.completedProfile ? '2026-01-01T00:00:00Z' : null } : null }) },
-    '@/lib/messages': { startDirectConversation: (...args) => { const operation = deferred(); opens.push({ args, ...operation }); return operation.promise; } },
+    '@/lib/messages': {
+      findSentClassmateConversation: async (...args) => {
+        calls.push(['sent', ...args]);
+        if (state.lookupError) throw Error('unavailable');
+        if (args.length === 3 && args[2] !== state.sentClientMessageId) return null;
+        return state.sentChat ?? null;
+      },
+      startDirectConversation: (...args) => { const operation = deferred(); opens.push({ args, ...operation }); return operation.promise; },
+      sendMessage: (...args) => { const operation = deferred(); sends.push({ args, ...operation }); return operation.promise; },
+    },
     '@/lib/avatars': { getProfileAvatarSignedUrl: async avatarPath => { calls.push(['avatar', avatarPath]); return avatarQueue.length ? avatarQueue.shift().promise : null; } },
     '@/lib/courses': {
       getAcademicTerms: async () => [spring, state.break ? ended : fall],
@@ -108,7 +127,7 @@ function harness(initial = {}) {
   const clock = courseListFixture(modules['@/lib/courses'], state.break ? springStart - 1_000 : undefined);
   modules['@/lib/courseList'] = clock.exports;
   const exports = {};
-  vm.runInNewContext(compiled, { exports, require: name => {
+  vm.runInNewContext(compiled, { exports, crypto: require('node:crypto'), require: name => {
     if (!(name in modules)) throw Error('Unexpected import: ' + name); return modules[name];
   } });
   function reset() {
@@ -134,8 +153,10 @@ function harness(initial = {}) {
     assert.ok(found, 'Missing button ' + label); return found;
   }
   function press(label) { const found = button(label); assert.ok(!found.props.disabled); found.props.onPress(); render(); }
-  return { clock, settle, render, press, button, blur, focus, appState, state, calls, opens, navigation, courseQueue, classmateQueue, avatarQueue,
+  return { clock, settle, render, press, button, blur, focus, appState, state, calls, opens, sends, navigation, courseQueue, classmateQueue, avatarQueue,
     content: () => textOf(tree), allNodes: () => nodes(tree),
+    reopenCourse() { reset(); focused = true; dirty = true; render(); },
+    switchVerification: status => { state.verificationStatus = status; dirty = true; render(); },
     switchAccount: id => { userId = id; dirty = true; render(); },
     switchCourse: id => { routeId = id; dirty = true; render(); },
   };
@@ -153,6 +174,17 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(app.navigation[0].pathname, '/students/[id]');
     pass('Identified classmates display their own verification status and unknown status has no badge');
   }
+  {
+    const app = harness({ rows: [
+      classmate(C), classmate(B, { avatarPath: 'missing-avatar' }), classmate(A, { sharedInterestCount: 2 }),
+    ] });
+    const pending = deferred();
+    app.avatarQueue.push(pending); await app.settle();
+    pending.reject(Error('Photo unavailable')); await app.settle();
+    assert.match(app.content(), /Student a.*Student b.*Student c/s);
+    assert.equal(app.allNodes().some(node => node.type === 'Image'), false);
+    pass('A missing photo keeps classmates ordered by shared interests and then name');
+  }
   for (const [isDiscoverable, canViewProfile, isVerified] of [[false, true, true], [true, false, true], [true, true, false]]) {
     const app = harness({ isDiscoverable, isVerified, rows: [classmate(B, { canViewProfile, isSfuVerified: true, avatarPath: 'private/face.jpg' })] });
     await app.settle();
@@ -166,8 +198,11 @@ const pass = name => { checks++; console.log('PASS ' + name); };
     assert.equal(app.allNodes().some(node => /safety options/i.test(node.props.accessibilityLabel)), false);
     if (isVerified) {
       assert.equal(app.button('Message').props.accessibilityLabel, 'Message classmate');
-      app.press('Message');
-      assert.deepEqual(app.opens[0].args, [A, B]);
+      app.press('Message'); await app.settle();
+      assert.deepEqual(app.calls.at(-1), ['sent', A, B]);
+      assert.equal(app.opens.length + app.navigation.length, 0);
+      assert.match(app.content(), /Once you send a message/);
+      assert.doesNotMatch(app.content(), /Student b|View Profile/);
     } else {
       assert.equal(app.allNodes().some(node => node.props.accessibilityLabel === 'Message classmate'), false);
       app.press('Check SFU verification');
@@ -175,7 +210,316 @@ const pass = name => { checks++; console.log('PASS ' + name); };
       assert.equal(app.opens.length, 0);
     }
   }
-  pass('A hidden verified classmate can send, and an unverified classmate gets a verification action');
+  pass('Verified anonymous introductions stay private, and unverified classmates see verification');
+  {
+    const app = harness({ isDiscoverable: false, sentChat: CHAT });
+    await app.settle(); app.press('Message'); await app.settle();
+    assert.equal(app.opens.length, 0);
+    assert.equal(app.navigation.length, 1);
+    assert.equal(app.navigation[0].params.id, CHAT);
+    pass('A previous outgoing message to this classmate reopens that exact DM without a second introduction');
+  }
+  {
+    const app = harness({ isDiscoverable: false, lookupError: true });
+    await app.settle(); app.press('Message'); await app.settle();
+    assert.match(app.content(), /Unable to open this chat/);
+    assert.equal(app.navigation.length + app.opens.length, 0);
+    pass('A failed outbound check cannot fall back to opening an existing request thread');
+  }
+  async function introduction() {
+    const app = harness({ isDiscoverable: false });
+    await app.settle(); app.press('Message'); await app.settle();
+    const input = () => app.allNodes().find(node => node.type === 'TextInput');
+    const type = text => { input().props.onChangeText(text); app.render(); };
+    return { app, input, type };
+  }
+  {
+    const { app, type, input } = await introduction();
+    for (const body of ['', '  \t\n', '\u200b\u200d', 'x'.repeat(4001)]) {
+      type(body);
+      const button = app.button('Send');
+      assert.equal(button.props.disabled, true); button.props.onPress(); await app.settle();
+      assert.equal(app.opens.length, 0);
+    }
+    type('Hi 👋');
+    const stale = app.button('Send').props.onPress;
+    app.press('Cancel'); stale(); await app.settle();
+    assert.equal(input(), undefined);
+    assert.equal(app.opens.length + app.navigation.length + app.sends.length, 0);
+    app.press('Message'); await app.settle();
+    assert.equal(input().props.value, '');
+    assert.equal(input().props.editable, true);
+    pass('Empty, invisible, oversized and cancelled introductions never open or create a thread');
+  }
+  {
+    const { app, type, input } = await introduction();
+    type('Hello\u0000');
+    const send = app.button('Send');
+    assert.equal(send.props.disabled, true);
+    send.props.onPress(); await app.settle();
+    assert.equal(app.opens.length + app.sends.length, 0);
+    assert.equal(input().props.editable, true);
+    assert.match(app.content(), /unsupported character/);
+    type('Hello');
+    assert.doesNotMatch(app.content(), /unsupported character/);
+    app.press('Send'); await app.settle();
+    app.opens[0].resolve(CHAT); await app.settle();
+    assert.equal(app.sends.length, 1);
+    assert.equal(app.sends[0].args[1].body, 'Hello');
+    app.sends[0].resolve({}); await app.settle();
+    assert.equal(app.navigation[0].params.id, CHAT);
+    pass('A NUL in a first message stays editable until corrected and sends only the corrected text');
+  }
+  {
+    const { app, type } = await introduction();
+    type('Hi');
+    app.state.rows = [classmate(B, { profileId: null, displayName: 'Classmate', canViewProfile: false })];
+    app.press('Send'); await app.settle();
+    assert.equal(app.opens.length + app.navigation.length + app.sends.length, 0);
+    assert.match(app.content(), /no longer available/);
+    pass('A recipient who stopped sharing before Send cannot be contacted from a stale card');
+  }
+  {
+    const { app, type, input } = await introduction();
+    type('  Hi 👋  ');
+    const send = app.button('Send').props.onPress;
+    send(); send(); await app.settle();
+    assert.equal(app.opens.length, 1);
+    assert.deepEqual(app.opens[0].args, [A, B]);
+    app.opens[0].resolve(CHAT); await app.settle();
+    assert.equal(app.navigation.length, 0);
+    assert.equal(app.sends.length, 1);
+    const [actor, saved] = app.sends[0].args;
+    assert.equal(actor, A); assert.equal(saved.conversationId, CHAT); assert.equal(saved.body, 'Hi 👋');
+    app.sends[0].reject(Error('Student b')); await app.settle();
+    assert.equal(app.navigation.length, 0);
+    assert.doesNotMatch(app.content(), /Student b|View Profile/);
+    assert.equal(input().props.editable, false);
+    app.press('Retry'); await app.settle();
+    app.opens[1].resolve(CHAT); await app.settle();
+    assert.deepEqual(app.sends[1].args, app.sends[0].args);
+    app.sends[1].resolve({}); await app.settle();
+    assert.equal(app.navigation.length, 1); assert.equal(app.navigation[0].params.id, CHAT);
+    pass('A hidden viewer enters a reused DM only after a confirmed text, even across retry or double tap');
+  }
+  async function dispatchedIntroduction() {
+    const draft = await introduction();
+    const { app, type } = draft;
+    type('  Hello  '); app.press('Send'); await app.settle();
+    app.opens[0].resolve(CHAT); await app.settle();
+    assert.equal(app.sends.length, 1);
+    return draft;
+  }
+  for (const delivered of [true, false]) {
+    const { app } = await dispatchedIntroduction();
+    const { clientMessageId } = app.sends[0].args[1];
+    app.sends[0].reject(Error('lost acknowledgement')); await app.settle();
+    app.state.rows = [];
+    app.state.sentChat = CHAT;
+    app.state.sentClientMessageId = delivered ? clientMessageId : 'different-message';
+    const prior = app.calls.length;
+    app.press('Retry'); await app.settle();
+    assert.deepEqual(app.calls[prior], ['sent', A, B, clientMessageId]);
+    assert.equal(app.opens.length, 1);
+    assert.equal(app.sends.length, 1);
+    if (delivered) {
+      assert.equal(app.calls.length, prior + 1);
+      assert.equal(app.navigation[0].params.id, CHAT);
+      app.state.rows = [classmate(B)];
+      app.reopenCourse(); await app.settle();
+      app.press('Message'); await app.settle();
+      assert.deepEqual(app.calls.at(-1), ['sent', A, B]);
+    } else {
+      assert.deepEqual(app.calls[prior + 1], ['classmates', COURSE, A]);
+      assert.equal(app.navigation.length, 0);
+      assert.match(app.content(), /no longer available/);
+    }
+    pass(delivered
+      ? 'Retry confirms the exact delivery and clears the attempt after the recipient leaves'
+      : 'An unrelated receipt cannot resend or open a chat after the recipient leaves');
+  }
+  {
+    const { app } = await dispatchedIntroduction();
+    app.sends[0].reject(Error('lost acknowledgement')); await app.settle();
+    const lookup = deferred();
+    app.state.sentClientMessageId = app.sends[0].args[1].clientMessageId;
+    app.state.sentChat = lookup.promise;
+    app.press('Retry'); await app.settle();
+    app.switchAccount(C); await app.settle();
+    lookup.resolve(CHAT); await app.settle();
+    assert.equal(app.navigation.length, 0);
+    assert.equal(app.opens.length, 1);
+    assert.equal(app.sends.length, 1);
+    pass('A late Retry receipt never opens a chat in another account');
+  }
+  async function backgroundSend() {
+    const draft = await dispatchedIntroduction();
+    const { app, input } = draft;
+    app.appState('background'); await app.settle();
+    assert.equal(input(), undefined);
+    return draft;
+  }
+  for (const receipt of ['unrelated', 'matching']) {
+    const { app, input } = await dispatchedIntroduction();
+    const { clientMessageId } = app.sends[0].args[1];
+    assert.ok(clientMessageId);
+    app.blur();
+    if (receipt === 'matching') {
+      app.sends[0].reject(Error('lost acknowledgement')); await app.settle();
+    }
+    app.state.isDiscoverable = true;
+    app.state.sentChat = CHAT;
+    app.state.sentClientMessageId = receipt === 'matching' ? clientMessageId : 'another-outbound-id';
+    app.reopenCourse(); await app.settle();
+    assert.match(app.content(), /Student b/);
+    app.press('Message'); await app.settle();
+    assert.deepEqual(app.calls.at(-1), ['sent', A, B, clientMessageId]);
+    assert.equal(app.opens.length, 1);
+    assert.equal(app.sends.length, 1);
+    if (receipt === 'unrelated') {
+      app.sends[0].reject(Error('late failure')); await app.settle();
+      assert.equal(app.navigation.length, 0);
+      assert.equal(input().props.value, 'Hello');
+      assert.equal(input().props.editable, false);
+      app.press('Retry'); await app.settle();
+      app.opens[1].resolve(CHAT); await app.settle();
+      assert.deepEqual(app.sends[1].args, app.sends[0].args);
+      assert.equal(app.navigation.length, 0);
+      app.sends[1].resolve({}); await app.settle();
+    }
+    assert.equal(app.navigation.length, 1);
+    assert.equal(app.navigation[0].params.id, CHAT);
+    const previousOpens = app.opens.length;
+    app.reopenCourse(); await app.settle();
+    app.press('Message'); await app.settle();
+    assert.equal(app.opens.length, previousOpens + 1);
+    app.opens[previousOpens].resolve(CHAT); await app.settle();
+    assert.equal(app.navigation.length, 2);
+    assert.equal(app.sends.length, receipt === 'matching' ? 1 : 2);
+    pass(receipt === 'matching'
+      ? 'Enabling sharing confirms the exact introduction after a lost acknowledgement without resending'
+      : 'Enabling sharing keeps the original introduction retry despite a different outgoing message');
+  }
+  for (const transition of ['verification recovery', 'course re-entry']) {
+    const { app, input } = await dispatchedIntroduction();
+    if (transition === 'verification recovery') {
+      app.switchVerification('error'); await app.settle();
+      assert.equal(input(), undefined);
+      assert.doesNotMatch(app.content(), /Hello|Student b|View Profile/);
+      app.switchVerification('verified'); await app.settle();
+    } else {
+      app.appState('background'); await app.settle();
+      app.appState('active'); await app.settle();
+      app.reopenCourse(); await app.settle();
+    }
+    assert.equal(input(), undefined);
+    assert.doesNotMatch(app.content(), /Hello|Student b|View Profile/);
+    app.press('Message'); await app.settle();
+    assert.equal(input().props.value, 'Hello');
+    assert.equal(input().props.editable, false);
+    app.press('Retry'); await app.settle();
+    app.opens[1].resolve(CHAT); await app.settle();
+    assert.deepEqual(app.sends[1].args, app.sends[0].args);
+    app.sends[0].resolve({}); await app.settle();
+    assert.equal(app.navigation.length, 0);
+    app.sends[1].resolve({}); await app.settle();
+    assert.equal(app.navigation.length, 1);
+    assert.equal(app.navigation[0].params.id, CHAT);
+    pass('A dispatched retry keeps its ID and ignores stale navigation across ' + transition);
+  }
+  {
+    const { app, type, input } = await introduction();
+    type('Never sent');
+    app.reopenCourse(); await app.settle();
+    app.press('Message'); await app.settle();
+    assert.equal(input().props.value, '');
+    assert.equal(input().props.editable, true);
+    pass('Reopening a course discards text that was never sent');
+  }
+  for (const cancelAndReopen of [false, true]) {
+    const { app, input } = await backgroundSend();
+    app.appState('active'); await app.settle();
+    assert.equal(input(), undefined);
+    app.press('Message'); await app.settle();
+    if (cancelAndReopen) {
+      app.press('Cancel'); await app.settle();
+      assert.equal(input(), undefined);
+      assert.equal(app.navigation.length, 0);
+      app.press('Message'); await app.settle();
+    }
+    assert.equal(input().props.value, 'Hello');
+    assert.equal(input().props.editable, false);
+    app.press('Retry'); await app.settle();
+    app.opens[1].resolve(CHAT); await app.settle();
+    assert.deepEqual(app.sends[1].args, app.sends[0].args);
+    app.sends[0].resolve({}); await app.settle();
+    assert.equal(app.navigation.length, 0);
+    assert.equal(app.button('Sending…').props.disabled, true);
+    app.sends[1].resolve({}); await app.settle();
+    assert.equal(app.navigation.length, 1);
+    assert.equal(app.navigation[0].params.id, CHAT);
+    pass(cancelAndReopen
+      ? 'Closing and reopening a pending introduction preserves the original outbound ID and text'
+      : 'A foreground retry uses the same outbound ID and text even if the original send finishes late');
+  }
+  {
+    const { app, input } = await backgroundSend();
+    app.sends[0].reject(Error('lost acknowledgement')); await app.settle();
+    app.state.sentChat = CHAT;
+    app.state.sentClientMessageId = app.sends[0].args[1].clientMessageId;
+    app.appState('active'); await app.settle();
+    assert.equal(app.navigation.length, 0);
+    app.press('Message'); await app.settle();
+    assert.deepEqual(app.calls.at(-1), ['sent', A, B, app.state.sentClientMessageId]);
+    assert.equal(app.navigation[0].params.id, CHAT);
+    assert.equal(app.sends.length, 1);
+    assert.equal(input(), undefined);
+    pass('An already committed introduction reopens the chat without a repeat send after resume');
+  }
+  for (const change of ['peer', 'account', 'course']) {
+    const { app, input } = await backgroundSend();
+    if (change === 'peer') app.state.rows = [classmate(C)];
+    if (change === 'account') app.switchAccount(C);
+    if (change === 'course') app.switchCourse(COURSE2);
+    app.appState('active'); await app.settle();
+    app.press('Message'); await app.settle();
+    app.sends[0].reject(Error('old send')); await app.settle();
+    assert.equal(input().props.value, '');
+    assert.equal(input().props.editable, true);
+    assert.equal(app.navigation.length, 0);
+    pass('No unconfirmed message crosses a change of ' + change);
+  }
+  for (const transition of ['blur', 'background', 'account', 'course', 'verification']) {
+    const { app, type, input } = await introduction();
+    type('Hello'); app.press('Send'); await app.settle();
+    if (transition === 'blur') app.blur();
+    if (transition === 'background') app.appState('background');
+    if (transition === 'account') app.switchAccount(C);
+    if (transition === 'course') app.switchCourse(COURSE2);
+    if (transition === 'verification') {
+      app.switchVerification('error'); await app.settle();
+      app.switchVerification('verified'); await app.settle();
+      app.press('Message'); await app.settle();
+      assert.equal(input().props.value, '');
+      assert.equal(input().props.editable, true);
+    }
+    app.opens[0].resolve(CHAT); await app.settle();
+    assert.equal(app.sends.length + app.navigation.length, 0);
+    pass('A pending classmate introduction is invalidated after ' + transition);
+  }
+
+  for (const isVerified of [true, false]) {
+    const app = harness({ isVerified, rows: [classmate(B, {
+      profileId: null, canViewProfile: false, interests: [], sharedInterests: [], sharedInterestCount: 0,
+    })] });
+    await app.settle();
+    assert.match(app.content(), /Classmate.*Computing, 2nd year.*Enrolled in this course with you/s);
+    assert.doesNotMatch(app.content(), /Student b|No interests|View Profile|Your profile is hidden|Burnaby/);
+    assert.equal(app.allNodes().some(node => node.props.accessibilityLabel === 'Message classmate'), false);
+    const note = app.allNodes().find(node => node.type === 'View' && textOf(node) === 'Enrolled in this course with you');
+    assert.ok(note.props.style.some(style => style.marginBottom === 18));
+  }
+  pass('Hidden student cards show major and year with room below the enrollment note and no contact actions');
   for (const [isDiscoverable, canViewProfile, isVerified] of [[false, true, true], [true, false, true], [true, true, false]]) {
     const app = harness({ break: true, isDiscoverable, isVerified, rows: [classmate(B, { canViewProfile, avatarPath: 'private/face.jpg' })] });
     await app.settle();

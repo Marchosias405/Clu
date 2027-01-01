@@ -1,3 +1,4 @@
+import { SAMPLE_ID_PREFIX } from '../demo/types';
 import { type Href, useRootNavigationState, useRouter } from 'expo-router';
 import { useEffect } from 'react';
 
@@ -9,10 +10,11 @@ const lists = /^\/(?:requests|courses|messages|notifications|profile|courses\/(?
 
 function shareable(url: URL) {
   const path = url.pathname.replace(/\/$/, '');
-  if (detail.test(path)) return path;
+  if (detail.test(path)) return path.toLowerCase().includes('/' + SAMPLE_ID_PREFIX) ? null : path;
   if (!lists.test(path)) return null;
   const field = path === '/courses/classmates' ? 'courseId' : path === '/courses/reviews' ? 'code' : null;
   const value = field && url.searchParams.get(field);
+  if (field === 'courseId' && value?.toLowerCase().includes(SAMPLE_ID_PREFIX)) return null;
   return field && value ? path + '?' + new URLSearchParams({ [field]: value }) : path;
 }
 

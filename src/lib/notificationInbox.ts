@@ -93,7 +93,7 @@ export function createNotificationInbox(userId: string, overrides: Partial<Notif
         deps.loadPage(userId, { before }), deps.loadUnreadCount(userId),
       ]);
       if (!applicable()) return;
-      let fresh = page.items;
+      const fresh = page.items.slice();
       const priorHead = preserve && previous.items.length ? cursorFor(previous.items[0]) : null;
       const priorEnd = preserve && previous.items.length ? cursorFor(previous.items[previous.items.length - 1]) : null;
       // Refresh visible read states and bridge bursts before retaining an older cursor.
@@ -102,7 +102,7 @@ export function createNotificationInbox(userId: string, overrides: Partial<Notif
       while (priorEnd && page.hasMore && page.nextCursor && compare(page.nextCursor, priorEnd) < 0 && pages < 5) {
         page = await deps.loadPage(userId, { before: page.nextCursor });
         if (!applicable()) return;
-        fresh = [...fresh, ...page.items];
+        fresh.push(...page.items);
         ++pages;
       }
       let cursor = page.nextCursor;
@@ -111,8 +111,9 @@ export function createNotificationInbox(userId: string, overrides: Partial<Notif
       fresh.forEach(item => unique.set(item.id, item));
       if (priorHead && page.hasMore && cursor && compare(cursor, priorHead) >= 0) {
         // The fetched range has reached existing history, so it cannot skip intervening notices.
-        previous.items.filter(item => compare(cursorFor(item), cursor!) > 0)
-          .forEach(item => { if (!unique.has(item.id)) unique.set(item.id, item); });
+        for (const item of previous.items) {
+          if (!unique.has(item.id) && compare(cursorFor(item), cursor) > 0) unique.set(item.id, item);
+        }
         if (!previous.cursor || compare(previous.cursor, cursor) > 0) cursor = previous.cursor;
       }
       const items = [...unique.values()].sort((left, right) => compare(cursorFor(left), cursorFor(right)));

@@ -6,11 +6,11 @@ import { useAuth } from "@/context/AuthContext";
 import { useProfile } from "@/context/ProfileContext";
 import { useSfuVerification } from "@/context/SfuVerificationContext";
 import { SfuVerificationBadge } from "@/components/SfuVerificationBadge";
-import { getProfileAvatarSignedUrl } from "@/lib/avatars";
+import { useProfileAvatar } from "@/hooks/useProfileAvatar";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -40,13 +40,10 @@ const COLORS = {
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { signOut, user } = useAuth();
+  const { signOut, user, isDemo } = useAuth();
   const { profile } = useProfile();
   const { status: sfuStatus } = useSfuVerification();
-  const [avatarSignedUrl, setAvatarSignedUrl] = useState<string | null>(null);
-  const [isLoadingAvatar, setIsLoadingAvatar] = useState(
-    Boolean(profile?.avatarPath)
-  );
+  const { avatarSignedUrl, isLoadingAvatar } = useProfileAvatar(profile?.avatarPath);
 
   const displayName = profile?.displayName ?? "Student";
   const major = profile?.major ?? "Major not added";
@@ -57,47 +54,6 @@ export default function ProfileScreen() {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join("");
-
-  useEffect(() => {
-    let isActive = true;
-
-    const loadAvatar = async () => {
-      if (!profile?.avatarPath) {
-        if (isActive) {
-          setAvatarSignedUrl(null);
-          setIsLoadingAvatar(false);
-        }
-
-        return;
-      }
-
-      setIsLoadingAvatar(true);
-
-      try {
-        const signedUrl = await getProfileAvatarSignedUrl(
-          profile.avatarPath
-        );
-
-        if (isActive) {
-          setAvatarSignedUrl(signedUrl);
-        }
-      } catch {
-        if (isActive) {
-          setAvatarSignedUrl(null);
-        }
-      } finally {
-        if (isActive) {
-          setIsLoadingAvatar(false);
-        }
-      }
-    };
-
-    void loadAvatar();
-
-    return () => {
-      isActive = false;
-    };
-  }, [profile?.avatarPath]);
 
   const signingOut = useRef(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -173,6 +129,7 @@ export default function ProfileScreen() {
                 </View>
                 {sfuStatus === 'error' && <Text style={styles.statusNote}>SFU verification status unavailable</Text>}
                 <Text style={styles.profileMajor}>{major}</Text>
+                {!!profile?.bio && <Text style={styles.bio}>{profile.bio}</Text>}
 
                 <Text style={styles.visibilityText}>
                   {profile?.isDiscoverable
@@ -192,19 +149,21 @@ export default function ProfileScreen() {
             <View style={styles.accountSection}>
               <Text accessibilityRole="header" style={styles.accountHeading}>Your account</Text>
               <View style={styles.accountActions}>
+                {isDemo ? <Text style={styles.bio}>Sample student verified. Exit the demo to manage a real account.</Text> : <>
                 <ProfileActionRow label="SFU email verification" icon="school-outline"
                   onPress={() => router.push('/profile/verify-sfu')} />
                 <ProfileActionRow label="Two-step verification" icon="shield-checkmark-outline"
                   onPress={() => router.push('/profile/security' as any)} />
+                </>}
                 <ProfileActionRow label="Blocked students" icon="ban-outline"
                   onPress={() => router.push('/profile/blocked' as any)} />
                 <ProfileActionRow label="Account decisions & appeals" accessibilityLabel="Account decisions and appeals"
                   icon="document-text-outline" onPress={() => router.push('/profile/appeals' as any)} />
-                <DeleteAccountButton variant="profile" />
+                {!isDemo && <DeleteAccountButton variant="profile" />}
                 {signOutError ? (
                   <Text accessibilityLiveRegion="polite" style={styles.signOutError}>{signOutError}</Text>
                 ) : null}
-                <ProfileActionRow label="Log Out" icon="log-out-outline" chevron={false}
+                <ProfileActionRow label={isDemo ? "Exit demo" : "Log Out"} icon="log-out-outline" chevron={false}
                   busy={isSigningOut} onPress={() => { void handleSignOut(); }} />
               </View>
             </View>
@@ -322,6 +281,13 @@ const styles = StyleSheet.create({
     marginTop: 1,
     fontSize: 16,
     color: COLORS.mutedText,
+  },
+
+  bio: {
+    marginTop: 8,
+    fontSize: 15,
+    lineHeight: 21,
+    color: COLORS.textDark,
   },
 
   visibilityText: {

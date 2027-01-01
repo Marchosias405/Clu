@@ -21,6 +21,7 @@
     "production": {
       "node": "22.24.0",
       "environment": "production",
+      "env": { "EXPO_PUBLIC_APP_ENV": "production" },
       "autoIncrement": true
     }
   },

@@ -16,7 +16,7 @@ export function SfuVerificationBadge({ verified, compact = false }: Props) {
 }
 
 const styles = StyleSheet.create({
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
-  label: { color: '#635C5C', fontSize: 13, fontWeight: '600' },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0, maxWidth: '100%' },
+  label: { color: '#635C5C', fontSize: 13, fontWeight: '600', flexShrink: 1 },
   verified: { color: '#155996' },
 });

@@ -51,7 +51,7 @@ function ReportQueue({ userId, invalidate, canReviewAppeals }: { userId: string;
     <ModerationRegion area="context">
       <Text style={styles.heading}>Reports to review</Text>
       {canReviewAppeals && <ModerationButton title="Review appeals" onPress={() => router.push('/moderation/appeals' as Href)} />}
-      <Text style={styles.body}>Open a report to see what happened. Mark it resolved when you’re done.</Text>
+      <Text style={styles.body}>Reports you filed or that target you are hidden. If you’re involved in another report, leave it to another staff member.</Text>
     </ModerationRegion>
     <ModerationRegion area="records">
       <ModerationRegion area="toolbar">
@@ -74,7 +74,7 @@ function ReportQueue({ userId, invalidate, canReviewAppeals }: { userId: string;
         <Text testID="report-open" style={styles.buttonText}>Review report ›</Text>
       </Pressable>)}
       {busy ? <ActivityIndicator accessibilityLabel="Loading reports" color="#9B1C31" /> : null}
-      {!busy && !error && !rows.length ? <Text style={styles.body}>No {status} reports.</Text> : null}
+      {!busy && !error && !rows.length ? <Text style={styles.body}>No {status} reports for you to review.</Text> : null}
       {!busy && cursor ? <ModerationButton title="Load more reports" onPress={() => { if (!pending.current) void load(cursor); }} /> : null}
     </ModerationRegion>
   </ScrollView>;

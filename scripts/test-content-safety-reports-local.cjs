@@ -3,10 +3,9 @@
 // Only generated identities/course data are mutated; cleanup verifies all originals.
 const assert = require('node:assert/strict');
 const { randomUUID, randomBytes } = require('node:crypto');
-const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { createClient } = require('@supabase/supabase-js');
-const { createStudentFixture, cleanupStudentFixtures, localClientConfig } = require('./local-student-fixtures.cjs');
+const { createStudentFixture, cleanupStudentFixtures, localClientConfig, localSql: sql } = require('./local-student-fixtures.cjs');
 
 process.chdir(path.resolve(__dirname, '..'));
 const { url, key } = localClientConfig();
@@ -15,12 +14,6 @@ const courseId = randomUUID(), groupId = randomUUID(), groupMessageId = randomUU
 const courseCode = 'SAFETY ' + randomBytes(5).toString('hex').toUpperCase();
 let checks = 0;
 const pass = label => { checks++; console.log('PASS ' + label); };
-function sql(statement) {
-  return execFileSync('psql', ['-X', '-qAt', '-w', '-h', '127.0.0.1', '-p', '54322', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    input: statement, encoding: 'utf8', timeout: 30000, windowsHide: true,
-    env: { ...process.env, PGHOSTADDR: '127.0.0.1', PGPASSWORD: 'postgres', PGCONNECT_TIMEOUT: '5' },
-  }).trim();
-}
 function fingerprint(includeReports = true) {
   const tables = sql(`select schemaname||'.'||tablename from pg_tables
     where schemaname='public' or schemaname like '%\\_private' escape '\\'

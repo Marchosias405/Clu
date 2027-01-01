@@ -1,7 +1,10 @@
+import { serverNow } from '../lib/serverClock';
+import { campusPickerDay, campusEndOfDay } from '../lib/campusTime';
+import { useConfirmation } from '@/context/ConfirmationProvider';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useRequests } from '../context/RequestsContext';
 import { offerError, reopenRequest } from '../lib/offers';
@@ -11,10 +14,11 @@ type Props = { request: CampusRequest; disabled?: boolean; onChanged: () => Prom
 
 function initialDeadline(deadlineAt?: string) {
   const existing = new Date(deadlineAt ?? '');
-  const date = existing.getTime() > Date.now() ? existing : new Date();
-  if (!(existing.getTime() > Date.now())) date.setDate(date.getDate() + 1);
-  date.setHours(23, 59, 59, 999);
-  return date;
+  const now = serverNow();
+  if (existing.getTime() > now) return campusPickerDay(existing.getTime());
+  const tomorrow = campusPickerDay(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return tomorrow;
 }
 
 function dateInputValue(date: Date) {
@@ -22,6 +26,7 @@ function dateInputValue(date: Date) {
 }
 
 export default function ReopenRequest({ request, disabled = false, onChanged }: Props) {
+  const confirmAction = useConfirmation();
   const { user } = useAuth();
   const { invalidate } = useRequests();
   const userId = user?.id;
@@ -40,6 +45,7 @@ export default function ReopenRequest({ request, disabled = false, onChanged }: 
 
   useFocusEffect(useCallback(() => {
     active.current = true;
+    setSaving(mutation.current);
     return () => { active.current = false; };
   }, []));
 
@@ -64,13 +70,16 @@ export default function ReopenRequest({ request, disabled = false, onChanged }: 
       invalidate();
       if (active.current && current.current.scope === scope) {
         setNotice('Your request is open for new offers. Helpers can offer again.');
-        await current.current.onChanged();
       }
     } catch (failure) {
       if (active.current && current.current.scope === scope) setError(offerError(failure));
     } finally {
       mutation.current = false;
-      if (active.current && current.current.scope === scope) setSaving(false);
+      if (current.current.scope === scope) {
+        if (active.current) setSaving(false);
+        // The server can reopen the request even when the reply never arrives.
+        await current.current.onChanged();
+      }
     }
   };
 
@@ -83,25 +92,24 @@ export default function ReopenRequest({ request, disabled = false, onChanged }: 
       selectedDate = new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
       if (dateInputValue(selectedDate) !== dateText) { setError('Enter a valid deadline date.'); return; }
     }
-    selectedDate.setHours(23, 59, 59, 999);
-    if (selectedDate.getTime() <= Date.now()) { setError('Choose today or a future date for the new deadline.'); return; }
-    const deadlineIso = selectedDate.toISOString();
+    const expires = campusEndOfDay(selectedDate);
+    if (expires.getTime() <= serverNow()) { setError('Choose today or a future date for the new deadline.'); return; }
+    const deadlineIso = expires.toISOString();
     const dateLabel = selectedDate.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-    Alert.alert('Reopen for new offers?',
-      `Any accepted helper will no longer be selected, and reserved points will return to your available balance. You can both rate the cancelled assignment. All current offers will close. Every helper must offer again. The new deadline is the end of ${dateLabel}.`, [
-        { text: 'Keep as is', style: 'cancel' },
-        { text: 'Reopen request', style: 'destructive', onPress: () => { void perform(deadlineIso); } },
-      ]);
+    confirmAction('Reopen for new offers?',
+      `Any accepted helper will no longer be selected, and reserved points will return to your available balance. You can both rate the cancelled assignment. All current offers will close. Every helper must offer again. The new deadline is the end of ${dateLabel}.`, 'Keep as is',
+      { text: 'Reopen request', style: 'destructive', onPress: () => { void perform(deadlineIso); } },
+    );
   };
 
   if (!eligible) return null;
-  const earliestDate = new Date();
+  const earliestDate = campusPickerDay(serverNow());
   earliestDate.setHours(0, 0, 0, 0);
 
   return <View style={styles.section}>
-    <Text style={styles.heading}>Need to choose again?</Text>
-    <Text style={styles.text}>Reopening ends the current assignment and closes all offers. Helpers must offer again.</Text>
-    <Text style={styles.label}>New deadline (end of day)</Text>
+    <Text style={styles.heading}>{request.status === 'accepted' ? 'Choose another helper' : 'Reset offers'}</Text>
+    <Text style={styles.text}>{request.status === 'accepted' ? 'This ends the assignment and releases your points. ' : ''}All current offers will close. Helpers must offer again.</Text>
+    <Text style={styles.label}>New deadline (end of day in Vancouver)</Text>
     {Platform.OS === 'web' ? (
       <TextInput accessibilityLabel="New deadline in YYYY-MM-DD format" style={styles.dateInput} value={dateText} editable={!pending} onChangeText={value => { setDateText(value); setError(''); }} placeholder="YYYY-MM-DD" maxLength={10} />
     ) : (

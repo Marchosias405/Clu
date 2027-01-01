@@ -73,7 +73,7 @@ function harness(screen = 'add', initial = {}) {
     if (slot.callback !== callback) effectQueue.push(() => { slot.cleanup?.(); slot.callback = callback; slot.cleanup = focused ? callback() : null; });
   }
   const api = {
-    getAcademicTerms: async () => { calls.push(['terms']); return initial.terms ?? [fall, spring]; },
+    getAcademicTerms: async () => { calls.push(['terms']); return initial.terms ?? [spring, fall]; },
     getMyCourses: async id => {
       calls.push(['memberships', id]);
       return membershipQueue.length ? membershipQueue.shift().promise : memberships.get(id) ?? [];
@@ -90,17 +90,16 @@ function harness(screen = 'add', initial = {}) {
       item.units == null ? null : `${item.units} units`].filter(Boolean).join(separator),
   };
   const modules = {
+    '../../lib/serverClock': { serverNow: Date.now },
     '@/components/CoursePage': { default: 'View', __esModule: true },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/motion': require('./motion-test-mock.cjs'),
     react,
-    'react-native': { Platform: { OS: 'android' }, Alert: { alert(title, details, actions) {
-      if (initial.confirmAdd) initial.confirmAdd(title, details, actions);
-      else actions.find(action => action.text === 'Add course').onPress();
-    } }, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', FlatList: 'FlatList',
+    '@/context/ConfirmationProvider': { useConfirmation: () => initial.confirmAdd ?? ((title, details, cancel, action) => action.onPress()) },
+    'react-native': { Platform: { OS: 'android' }, ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', Text: 'Text', FlatList: 'FlatList',
       TextInput: 'TextInput', ScrollView: 'ScrollView', StyleSheet: { create: value => value } },
     '@react-navigation/native': { useFocusEffect },
-    'expo-router': { useRouter: () => ({ push: value => navigation.push(value), back: () => blur() }) },
+    'expo-router': { useLocalSearchParams: () => initial.params ?? {}, useRouter: () => ({ push: value => navigation.push(value), back: () => blur() }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     '@expo/vector-icons': { Ionicons: 'Ionicons', FontAwesome5: 'FontAwesome5' },
     '@/context/AuthContext': { useAuth: () => ({ user: userId ? { id: userId } : null }) },
@@ -177,9 +176,9 @@ async function ready(initial) { const app = harness('add', initial); await app.s
 (async () => {
   await test('course confirmation identifies the offering and cancel leaves memberships untouched', async () => {
     let confirm;
-    const app = await ready({ confirmAdd(title, details, actions) {
+    const app = await ready({ confirmAdd(title, details, cancel, action) {
       assert.match(title, /CMPT 120/); assert.match(details, /Fall 2026/);
-      assert.equal(actions[0].style, 'cancel'); confirm = actions[1].onPress;
+      assert.equal(cancel, 'Cancel'); assert.equal(action.text, 'Add course'); confirm = action.onPress;
     } });
     app.searches[0].resolve(page([course()])); await app.settle();
     app.press('Add CMPT 120'); assert.equal(app.joins.length, 0);
@@ -336,10 +335,46 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     app.query('Math'); oldRow.props.onPress(); oldAdd(); await app.settle();
     assert.equal(app.joins.length, 0); assert.equal(app.navigation.length, 0); assert.equal(app.allNodes().filter(node => node.props.accessibilityLabel?.startsWith('Add CMPT')).length, 0);
   });
+  await test('Add opens the closest term from the selected tab and explains unpublished offerings', async () => {
+    const summer = { id: 'summer', displayName: 'Summer 2027', year: 2027, season: 'summer', status: 'upcoming', startsOn: '2027-05-10' };
+    const terms = [{ ...summer, id: 'later', startsOn: '2027-09-01' }, summer, { ...spring, status: 'current' },
+      { ...fall, status: 'past' }, { ...fall, id: 'older', startsOn: '2026-05-11', status: 'past' }];
+    for (const [label, expected] of [['Upcoming', 'summer'], ['Previous Terms', 'fall'], ['Current Term', 'spring']]) {
+      const mine = harness('mine');
+      await mine.settle();
+      mine.press(label);
+      mine.press('Add a course');
+      const route = mine.navigation[0];
+      assert.equal(route.pathname, '/courses/add');
+      const app = await ready({ terms, params: route.params, now: '2027-02-01T12:00:00Z' });
+      assert.equal(app.searches[0].args[0].id, expected);
+      app.searches[0].resolve(page([]));
+      await app.settle();
+      assert.equal(app.content().includes('Summer 2027 courses haven’t been published'), expected === 'summer');
+    }
+    const stale = await ready({ terms: [fall], params: { period: 'upcoming' } });
+    assert.equal(stale.searches[0].args[0].id, fall.id);
+  });
+  await test('Add from Previous follows My Courses through the Spring break and Vancouver midnight', async () => {
+    const summer = { id: 'summer', displayName: 'Summer 2027', startsOn: '2027-05-10', status: 'upcoming' };
+    const start = courseListFixture.vancouverMidnight(summer.startsOn);
+    for (const [now, status, previous, current] of [
+      ['2027-04-26T12:00:00Z', 'current', 'fall', 'spring'],
+      ['2027-04-27T12:00:00Z', 'past', 'fall', 'spring'],
+      [start - 1, 'past', 'fall', 'spring'],
+      [start, 'past', 'spring', 'summer'], // The worker has not rolled statuses forward yet.
+    ]) {
+      const terms = [summer, { ...spring, startsOn: '2026-12-28', status }, { ...fall, status: 'past' }];
+      for (const [period, expected] of [['previous', previous], ['current', current]]) {
+        const app = await ready({ terms, params: { period }, now });
+        assert.equal(app.searches[0].args[0].id, expected, String(now) + ' ' + period);
+      }
+    }
+  });
   await test('a term break selects the nearest upcoming semester and labels new offerings dynamically', async () => {
-    const summer = { id: 'summer', displayName: 'Summer 2028', year: 2028, season: 'summer', status: 'upcoming' };
-    const later = { ...fall, id: 'later', displayName: 'Fall 2028', year: 2028, status: 'upcoming' };
-    const app = await ready({ terms: [later, summer, { ...spring, status: 'past' }] });
+    const summer = { id: 'summer', displayName: 'Summer 2028', year: 2028, season: 'summer', status: 'upcoming', startsOn: '2028-05-08' };
+    const later = { ...fall, id: 'later', displayName: 'Fall 2028', year: 2028, startsOn: '2028-09-06', status: 'upcoming' };
+    const app = await ready({ terms: [later, summer, { ...spring, status: 'past', startsOn: '2028-01-05' }], now: '2028-05-01T12:00:00Z' });
     assert.equal(app.searches[0].args[0].id, summer.id);
     assert.match(app.content(), /Summer 2028 undergraduate courses with 3\+ units/);
     app.press('Fall 2028'); app.advance();
@@ -367,9 +402,14 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     app.searches[1].reject(Error('offline')); await app.settle();
     assert.match(app.content(), /Introduction to Computing/);
     app.press('Retry course search'); assert.deepEqual(app.searches[2].args[2], cursor);
-    app.searches[2].resolve(page([course(), course('course-2', fall, { code: 'MATH 150' })])); await app.settle();
+    app.searches[2].resolve(page([
+      course('course-1', fall, { title: 'Repeated page boundary' }),
+      course('course-2', fall, { code: 'MATH 150', title: 'Calculus' }),
+      course('course-2', fall, { title: 'Repeated on same page' }),
+    ])); await app.settle();
     assert.equal(app.allNodes().filter(node => node.props.accessibilityLabel?.startsWith('Read reviews for ')).length, 2);
-    assert.doesNotMatch(app.content(), /Load more courses/);
+    assert.match(app.content(), /Introduction to Computing.*Calculus/s);
+    assert.doesNotMatch(app.content(), /Repeated|Load more courses/);
   });
   await test('an unfinished previous-term search cannot overwrite Spring results or cursor', async () => {
     const app = await ready(); app.press('Spring 2027'); app.advance();
@@ -424,6 +464,17 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     app.searches[1].resolve(page([course('b', fall, { title: 'Account B result' })])); await app.settle();
     app.searches[0].resolve(page([course('a', fall, { title: 'Old account result' })])); await app.settle();
     assert.match(app.content(), /Account B result/); assert.doesNotMatch(app.content(), /Old account result/);
+  });
+  await test('My Courses searches code, title and term within the selected list', async () => {
+    const app = harness('mine', { memberships: [course(), course('future', spring, { code: 'MATH 150' })] });
+    await app.settle();
+    for (const query of [' cmpt ', 'COMPUTING', 'Fall 2026']) {
+      app.query(query);
+      assert.match(app.content(), /CMPT 120/);
+      assert.doesNotMatch(app.content(), /MATH 150/);
+    }
+    app.query('math'); assert.match(app.content(), /Course not found/);
+    app.press('Upcoming'); assert.match(app.content(), /MATH 150/);
   });
   await test('My Courses shows persisted Upcoming memberships with metadata and no classmates action', async () => {
     const app = harness('mine', { memberships: [course('future', spring)] }); await app.settle(); app.press('Upcoming');
@@ -523,6 +574,25 @@ async function ready(initial) { const app = harness('add', initial); await app.s
     assert.doesNotMatch(app.content(), /MATH 151/);
     app.press('Current Term'); assert.match(app.content(), /MATH 151/); assert.doesNotMatch(app.content(), /CMPT 120/);
     app.press('Previous Terms'); assert.match(app.content(), /CMPT 120/); assert.doesNotMatch(app.content(), /Classmates/);
+    app.blur(); assert.equal(app.clock.subscriptions(), 0);
+  });
+  await test('My Courses refreshes once when clock calibration catches up after sleeping through Vancouver midnight', async () => {
+    const midnight = courseListFixture.vancouverMidnight(spring.startsOn);
+    const app = harness('mine', { now: midnight - 1_000, memberships: [
+      course('old'), course('new', spring, { code: 'MATH 151' }),
+    ] });
+    await app.settle();
+    const reads = () => app.calls.filter(call => call[0] === 'memberships').length;
+    app.clock.resume(midnight - 1_000); // The suspended timer has not caught up yet.
+    assert.equal(reads(), 1);
+    assert.match(app.content(), /CMPT 120/);
+    app.clock.calibrate(midnight); await app.settle();
+    assert.equal(reads(), 2, 'the new term should load without waiting for the interval');
+    assert.match(app.content(), /MATH 151/);
+    assert.doesNotMatch(app.content(), /CMPT 120/);
+    app.clock.calibrate(midnight + 1_000);
+    app.clock.tick(midnight + 60_000);
+    assert.equal(reads(), 2);
     app.blur(); assert.equal(app.clock.subscriptions(), 0);
   });
   await test('a skipped term prevents old personal enrollments from reappearing during the next break', async () => {

@@ -1,107 +1,67 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BackHandler, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MotionPressable as Pressable } from '@/components/motion';
-import { FontAwesome5, Ionicons } from "@expo/vector-icons";
-import DateTimePicker, {
-  DateTimePickerEvent,
-} from "@react-native-community/datetimepicker";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import RequestExpiry from '../../components/RequestExpiry';
+import RequestLandscape from '../../components/RequestLandscape';
+import RequestMascot from '../../components/RequestMascot';
+import ScreenHeader from '../../components/ScreenHeader';
+import { useAuth } from '../../context/AuthContext';
+import { useRequests } from '../../context/RequestsContext';
+import { campusEndOfDay, campusPickerDay } from '../../lib/campusTime';
 import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from "react-native";
-import { useAuth } from "../../context/AuthContext";
-import { loadRequest, requestError } from "../../lib/requests";
-import RequestLayout from "@/components/RequestLayout";
-import ScreenHeader from "../../components/ScreenHeader";
-import { useRequests } from "../../context/RequestsContext";
-import type { CampusRequest } from "../../types";
-import {
-  clearRequestDraft, emptyRequestForm, formFromRequest, readRequestDraft, requestDraftKey, saveRequestDraft,
-  type CampusName, type RequestFormValues, type RequestType,
-} from "../../lib/requestFormDraft";
+  clearRequestDraft, draftNeedsDeadlineConfirmation, emptyRequestForm, formFromRequest,
+  readRequestDraft, requestDraftKey, saveRequestDraft, type RequestFormValues, type RequestType,
+} from '../../lib/requestFormDraft';
+import { loadRequest, requestError } from '../../lib/requests';
+import { serverNow } from '../../lib/serverClock';
+import type { CampusRequest } from '../../types';
 
-type SubmissionState = "idle" | "submitting" | "success";
+const red = '#9B1C31';
+const ink = '#2B2525';
+const muted = '#6A5E5E';
+const line = '#EBDDDC';
+const kinds = {
+  Delivery: { label: 'Delivery', icon: 'cube-outline', category: 'DELIVERY' },
+  'Event Help': { label: 'Event help', icon: 'storefront-outline', category: 'EVENT HELP' },
+  'Study Help': { label: 'Study help', icon: 'book-outline', category: 'STUDY HELP' },
+  Other: { label: 'Other', icon: 'shapes-outline', category: 'OTHER' },
+  Pickup: { label: 'Delivery', icon: 'cube-outline', category: 'PICKUP' },
+} as const;
+const choices: RequestType[] = ['Delivery', 'Event Help', 'Study Help', 'Other'];
+type Problem = { field?: keyof RequestFormValues; message: string };
+const maxInt = 2147483647;
 
+function wholeNumber(text: string) {
+  const value = Number(text);
+  return /^\d+$/.test(text.trim()) && value >= 1 && value <= maxInt ? value : 0;
+}
 
-type ValidationField =
-  | "requestTitle"
-  | "campus"
-  | "roomLocation"
-  | "pickupLocation"
-  | "dropoffLocation"
-  | "eventName"
-  | "eventTask"
-  | "courseOrSubject"
-  | "studyTopic"
-  | "description"
-  | "deadline"
-  | "pointsOffered";
+function checkTask(f: RequestFormValues, route: boolean): Problem | undefined {
+  const validPlace = (place: string) => place.trim().length > 0 && place.trim().length <= 240;
+  if (!f.requestTitle.trim() || f.requestTitle.trim().length > 120) {
+    return { field: 'requestTitle', message: 'Enter a title of 1–120 characters.' };
+  }
+  if (route && !validPlace(f.pickupLocation)) return { field: 'pickupLocation', message: 'Enter a pickup location of 1–240 characters.' };
+  if (route && !validPlace(f.dropoffLocation)) return { field: 'dropoffLocation', message: 'Enter a destination of 1–240 characters.' };
+  if (!route && !validPlace(f.roomLocation)) return { field: 'roomLocation', message: 'Enter a location of 1–240 characters.' };
+  if (f.description.trim().length < 10 || f.description.trim().length > 4000) {
+    return { field: 'description', message: 'Description must contain 10–4000 characters.' };
+  }
+}
 
-type ValidationResult = {
-  field: ValidationField;
-  message: string;
-} | null;
-
-
-
-
-
-
-const campusOptions: CampusName[] = [
-  "Burnaby",
-  "Surrey",
-  "Vancouver",
-];
-
-
-const COLORS = {
-  primary: "#9B1C31",
-  darkRed: "#8F1428",
-  background: "#FFFFFF",
-  cardWhite: "#FFFFFF",
-  textDark: "#2B2525",
-  mutedText: "#6E6565",
-  border: "#EFE1E1",
-  inactiveGray: "#68636B",
-  safetyBox: "#FFF0F0",
-  coinGold: "#F4A62A",
-  softPink: "#FBECEC",
-};
-
-const requestTypes: {
-  id: RequestType;
-  label: string;
-  icon: string;
-}[] = [
-  {
-    id: "Delivery",
-    label: "Delivery",
-    icon: "truck",
-  },
-  {
-    id: "Pickup",
-    label: "Pickup",
-    icon: "shopping-bag",
-  },
-  {
-    id: "Event Help",
-    label: "Event Help",
-    icon: "hands-helping",
-  },
-  {
-    id: "Study Help",
-    label: "Study Help",
-    icon: "graduation-cap",
-  },
-];
-
-const weekDayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function expiryLabel(value: string) {
+  if (!value) return 'Choose date';
+  const date = campusPickerDay(Date.parse(value));
+  const currentYear = campusPickerDay(serverNow()).getFullYear();
+  return date.toLocaleDateString('en-US', {
+    weekday: 'short', month: 'short', day: 'numeric', year: date.getFullYear() === currentYear ? undefined : 'numeric',
+  });
+}
 
 export default function CreateRequestScreen() {
   const { user } = useAuth();
@@ -112,59 +72,52 @@ export default function CreateRequestScreen() {
 }
 
 function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
-  const { fontScale } = useWindowDimensions();
-  const fieldColumn = [styles.columnField, { flexBasis: 160 * Math.max(1, fontScale) }];
+  const { fontScale, width } = useWindowDimensions();
+  const stacked = width < 340 || fontScale > 1.25;
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { addRequest } = useRequests();
   const navigation = useNavigation();
   const storageKey = Platform.OS === 'android' ? requestDraftKey(userId, editId) : null;
-  const [editReady, setEditReady] = useState(!editId && !storageKey);
+  const [editReady, setEditReady] = useState(false);
   const [editRetry, setEditRetry] = useState(0);
-  const [editLoadError, setEditLoadError] = useState("");
-  const [urgent, setUrgent] = useState(false);
-  // Older request records and the save API still use a size. Preserve it when editing.
-  const originalItemSize = useRef<CampusRequest["itemSize"]>(undefined);
-  const originalDeadline = useRef<string | undefined>(undefined);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-
-
+  const [editLoadError, setEditLoadError] = useState('');
   const [form, setForm] = useState(emptyRequestForm);
-  const { selectedRequestType, requestTitle, campus, roomLocation, pickupLocation, dropoffLocation,
-    eventName, eventTask, courseOrSubject, studyTopic, description, pointsOffered, deadlineAt } = form;
-  const deadlineDate = deadlineAt ? new Date(deadlineAt) : null;
-  const deadline = deadlineDate ? formatDeadlineDate(deadlineDate) : "";
-  const baseline = useRef(JSON.stringify(emptyRequestForm));
+  const [needsDeadlineConfirmation, setNeedsDeadlineConfirmation] = useState(false);
+  const [storageWarning, setStorageWarning] = useState(false);
+  const [step, setStep] = useState<'task' | 'people'>('task');
+  const [menu, setMenu] = useState<'type' | 'date' | null>(null);
+  const [problem, setProblem] = useState<Problem>();
+  const [submission, setSubmission] = useState<'idle' | 'submitting' | 'success'>('idle');
+  const original = useRef<CampusRequest | null>(null);
+  const baseline = useRef('');
   const lastForm = useRef(emptyRequestForm);
   const leaving = useRef(false);
-  const [storageWarning, setStorageWarning] = useState(false);
-  const [showCampusOptions, setShowCampusOptions] = useState(false);  
-  const [showDeadlinePicker, setShowDeadlinePicker] = useState(false);
-  const [showWebCalendar, setShowWebCalendar] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(new Date());
-  const [validationError, setValidationError] = useState("");
-  const [invalidField, setInvalidField] = useState<ValidationField | null>(null);
-
-
-
-  const [submissionState, setSubmissionState] =
-    useState<SubmissionState>("idle");
-
-  const submitLockRef = useRef(false);
-
-  const navigationTimeoutRef =
-    useRef<ReturnType<typeof setTimeout> | null>(null);
-
-
-
-
-
+  const mounted = useRef(true);
+  const submitLock = useRef(false);
+  const scroll = useRef<ScrollView>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const busy = submission !== 'idle';
+  const task = step === 'task';
+  const kind = kinds[form.selectedRequestType];
+  const route = kind.category === 'DELIVERY' || kind.category === 'PICKUP';
+  const count = wholeNumber(form.peopleNeeded);
+  const points = wholeNumber(form.pointsOffered);
+  const total = count * points;
+  const dateLabel = needsDeadlineConfirmation ? 'Choose date' : expiryLabel(form.deadlineAt);
 
   useEffect(() => {
-    if (!editId && !storageKey) return;
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, []);
+
+  useEffect(() => {
     let active = true;
     setEditReady(false);
-    setEditLoadError("");
+    setEditLoadError('');
     async function openForm() {
       let initial = emptyRequestForm;
       if (editId) {
@@ -172,17 +125,22 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
         if (!active) return;
         if (!row || row.ownerId !== userId || row.status !== 'open') throw new Error('This request is no longer editable.');
         initial = formFromRequest(row);
-        originalItemSize.current = row.itemSize;
-        originalDeadline.current = row.deadlineAt;
-        setUrgent(row.isUrgent ?? false);
+        original.current = row;
       }
       baseline.current = JSON.stringify(initial);
-      const restored = storageKey ? await readRequestDraft(storageKey, baseline.current).catch(() => {
+      const restored = storageKey ? await readRequestDraft(storageKey, baseline.current, original.current).catch(() => {
         if (active) setStorageWarning(true);
         return null;
       }) : null;
       if (!active) return;
-      lastForm.current = restored ?? initial;
+      setNeedsDeadlineConfirmation(!!restored && draftNeedsDeadlineConfirmation(restored, initial));
+      let values = restored ?? initial;
+      if (!editId && !values.deadlineAt) {
+        const tomorrow = campusPickerDay(serverNow());
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        values = { ...values, deadlineAt: campusEndOfDay(tomorrow).toISOString() };
+      }
+      lastForm.current = values;
       setForm(lastForm.current);
       setEditReady(true);
     }
@@ -204,1646 +162,362 @@ function RequestForm({ userId, editId }: { userId: string; editId?: string }) {
     if (storageKey) void clearRequestDraft(storageKey).catch(() => undefined);
   }, [storageKey]);
 
-  useEffect(() => navigation.addListener('beforeRemove', event => {
-    if (['GO_BACK', 'POP', 'POP_TO_TOP'].includes(event.data.action.type)) discardDraft();
-  }), [navigation, discardDraft]);
-
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-    discardDraft();
-    router.replace(editId && editReady
-      ? { pathname: "/requests/[id]", params: { id: editId } }
-      : "/(tabs)/requests");
-  };
-
-
-
-  const clearValidationError = () => {
-    if (validationError) {
-      setValidationError("");
-    }
-
-    if (invalidField) {
-      setInvalidField(null);
-    }
-  };
-
-
-
-
-  const handleTextFieldChange = (
-    field: keyof RequestFormValues,
-    value: string
-  ) => {
+  function change(field: keyof RequestFormValues, value: string) {
+    if (submitLock.current) return;
+    setMenu(null);
+    setProblem(undefined);
+    if (field === 'deadlineAt') setNeedsDeadlineConfirmation(false);
     setForm(current => ({ ...current, [field]: value }));
-    clearValidationError();
-  };
-
-
-
-
-
-
-
-
-  const handleRequestTypeChange = (type: RequestType) => {
-    if (editId) return;
-    setForm(current => ({ ...current, selectedRequestType: type }));
-    clearValidationError();
-  };
-
-  const handlePointsOfferedChange = (value: string) => {
-    setForm(current => ({ ...current, pointsOffered: value }));
-    clearValidationError();
-  };
-
-
-
-  function formatDeadlineDate(date: Date) {
-    return date.toLocaleDateString("en-CA", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
   }
 
+  const backOneStep = useCallback(() => {
+    if (submitLock.current) return true;
+    if (menu) {
+      setMenu(null);
+      return true;
+    }
+    if (step === 'task') return false;
+    Keyboard.dismiss();
+    setProblem(undefined);
+    setStep('task');
+    scroll.current?.scrollTo({ y: 0, animated: false });
+    return true;
+  }, [menu, step]);
 
-  useEffect(() => {
-    return () => {
-      if (navigationTimeoutRef.current) {
-        clearTimeout(navigationTimeoutRef.current);
-      }
-    };
-  }, []);
+  // Consume the hardware press before the native stack pops this screen.
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'android') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', backOneStep);
+    return () => back.remove();
+  }, [backOneStep]));
 
+  useEffect(() => navigation.addListener('beforeRemove', event => {
+    if (event.data.action.type === 'GO_BACK' || event.data.action.type === 'POP') {
+      if (backOneStep()) return event.preventDefault();
+      discardDraft();
+    } else if (event.data.action.type === 'POP_TO_TOP') discardDraft();
+  }), [navigation, backOneStep, discardDraft]);
 
-  const handleToggleCampusOptions = () => {
-    setShowCampusOptions((currentValue) => !currentValue);
-  };
-
-  
-  const handleCampusSelect = (selectedCampus: CampusName) => {
-    setForm(current => ({ ...current, campus: selectedCampus }));
-    setShowCampusOptions(false);
-    clearValidationError();
-  };  
-
-
-
-const isDateBeforeToday = (date: Date) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const targetDate = new Date(date);
-  targetDate.setHours(0, 0, 0, 0);
-
-  return targetDate < today;
-};
-
-const isSameCalendarDate = (firstDate: Date, secondDate: Date) => {
-  return (
-    firstDate.getFullYear() === secondDate.getFullYear() &&
-    firstDate.getMonth() === secondDate.getMonth() &&
-    firstDate.getDate() === secondDate.getDate()
-  );
-};
-
-const getCalendarDays = () => {
-  const year = calendarMonth.getFullYear();
-  const month = calendarMonth.getMonth();
-
-  const firstDayOfMonth = new Date(year, month, 1);
-  const lastDayOfMonth = new Date(year, month + 1, 0);
-
-  const days: (Date | null)[] = [];
-
-  for (let i = 0; i < firstDayOfMonth.getDay(); i += 1) {
-    days.push(null);
+  function goBack() {
+    if (backOneStep()) return;
+    if (router.canGoBack()) return router.back();
+    discardDraft();
+    router.replace(editId && editReady ? { pathname: '/requests/[id]', params: { id: editId } } : '/(tabs)/requests');
   }
 
-  for (let day = 1; day <= lastDayOfMonth.getDate(); day += 1) {
-    days.push(new Date(year, month, day));
+  function goTo(next: 'task' | 'people') {
+    if (submitLock.current) return;
+    Keyboard.dismiss();
+    setMenu(null);
+    const error = next === 'people' ? checkTask(form, route) : undefined;
+    setProblem(error);
+    if (error) return;
+    setStep(next);
+    scroll.current?.scrollTo({ y: 0, animated: false });
   }
 
-  return days;
-};
-
-const formatCalendarMonthLabel = (date: Date) => {
-  return date.toLocaleDateString("en-CA", {
-    month: "long",
-    year: "numeric",
-  });
-};
-
-    const handleOpenDeadlinePicker = () => {
-      setValidationError("");
-
-      if (Platform.OS === "web") {
-        setCalendarMonth(deadlineDate ?? new Date());
-        setShowWebCalendar((currentValue) => !currentValue);
-        return;
-      }
-
-      setShowDeadlinePicker(true);
-    };
-
-    const handleSelectDeadlineDate = (date: Date) => {
-      setForm(current => ({ ...current, deadlineAt: date.toISOString() }));
-      setShowWebCalendar(false);
-      setValidationError("");
-      setInvalidField(null);
-    };
-
-    const handlePreviousCalendarMonth = () => {
-      setCalendarMonth((currentMonth) => {
-        return new Date(
-          currentMonth.getFullYear(),
-          currentMonth.getMonth() - 1,
-          1
-        );
-      });
-    };
-
-    const handleNextCalendarMonth = () => {
-      setCalendarMonth((currentMonth) => {
-        return new Date(
-          currentMonth.getFullYear(),
-          currentMonth.getMonth() + 1,
-          1
-        );
-      });
-    };
-
-    const handleDeadlineChange = (
-      event: DateTimePickerEvent,
-      selectedDate?: Date
-    ) => {
-      if (Platform.OS === "android") {
-        setShowDeadlinePicker(false);
-      }
-
-      if (event.type === "dismissed") {
-        return;
-      }
-
-      if (selectedDate) {
-        setForm(current => ({ ...current, deadlineAt: selectedDate.toISOString() }));
-        setValidationError("");
-        setInvalidField(null);
-      }
-    
-  };
-
-  const handleCloseDeadlinePicker = () => {
-    setShowDeadlinePicker(false);
-  };
-
-
-
-
-
-  const mapRequestTypeToCategory = (
-    requestType: RequestType
-  ): CampusRequest["category"] => {
-    switch (requestType) {
-      case "Delivery":
-        return "DELIVERY";
-      case "Event Help":
-        return "EVENT HELP";
-      case "Pickup":
-        return "PICKUP";
-      case "Study Help":
-        return "STUDY HELP";
-      default:
-        return "DELIVERY";
+  async function submit() {
+    if (submitLock.current || !editReady || leaving.current || task) return;
+    Keyboard.dismiss();
+    setMenu(null);
+    if (!count) return setProblem({ field: 'peopleNeeded', message: 'Enter at least one person using whole numbers.' });
+    if (!points || total > maxInt) {
+      return setProblem({ field: 'pointsOffered', message: 'Enter whole points per person for a total of 1–2,147,483,647.' });
     }
-  };
-
-
-
-
-
-
-      const validateForm = (): ValidationResult => {
-        const pointsText = pointsOffered.trim();
-
-        if (!requestTitle.trim() || requestTitle.trim().length > 120) {
-          return {
-            field: "requestTitle",
-            message: "Enter a title of 1–120 characters.",
-          };
-        }
-
-        if (!campus.trim()) {
-          return {
-            field: "campus",
-            message: "Please select a campus.",
-          };
-        }
-
-        if (!roomLocation.trim()) {
-          return {
-            field: "roomLocation",
-            message: "Please enter a room or specific location.",
-          };
-        }
-
-        if (selectedRequestType === "Delivery") {
-          if (!pickupLocation.trim()) {
-            return {
-              field: "pickupLocation",
-              message: "Please enter the delivery pickup location.",
-            };
-          }
-
-          if (!dropoffLocation.trim()) {
-            return {
-              field: "dropoffLocation",
-              message: "Please enter the delivery drop-off location.",
-            };
-          }
-        }
-
-        if (selectedRequestType === "Pickup") {
-          if (!pickupLocation.trim()) {
-            return {
-              field: "pickupLocation",
-              message: "Please enter the pickup location.",
-            };
-          }
-
-          if (!dropoffLocation.trim()) {
-            return {
-              field: "dropoffLocation",
-              message: "Please enter the pickup destination.",
-            };
-          }
-        }
-
-        if (selectedRequestType === "Event Help") {
-          if (!eventName.trim()) {
-            return {
-              field: "eventName",
-              message: "Please enter the event name.",
-            };
-          }
-
-          if (!eventTask.trim()) {
-            return {
-              field: "eventTask",
-              message: "Please describe the help needed for the event.",
-            };
-          }
-        }
-
-        if (selectedRequestType === "Study Help") {
-          if (!courseOrSubject.trim()) {
-            return {
-              field: "courseOrSubject",
-              message: "Please enter the course or subject.",
-            };
-          }
-
-          if (!studyTopic.trim()) {
-            return {
-              field: "studyTopic",
-              message: "Please enter the study topic.",
-            };
-          }
-        }
-
-        if (description.trim().length < 10 || description.trim().length > 4000) {
-          return {
-            field: "description",
-            message: "Description must contain 10–4000 characters.",
-          };
-        }
-
-        if (!deadline.trim()) {
-          return {
-            field: "deadline",
-            message: "Please select a deadline.",
-          };
-        }
-
-        if (!pointsText) {
-          return {
-            field: "pointsOffered",
-            message: "Please enter points offered.",
-          };
-        }
-
-        const pointsNumber = Number(pointsText);
-        if (!/^\d+$/.test(pointsText) || pointsNumber < 1 || pointsNumber > 2147483647) {
-          return {
-            field: "pointsOffered",
-            message: "Enter a whole number from 1 to 2,147,483,647 using digits only.",
-          };
-        }
-
-        return null;
-      };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-  const handleSubmit = async () => {
-    if (submitLockRef.current || !editReady) {
-      return;
+    if (needsDeadlineConfirmation) {
+      return setProblem({ field: 'deadlineAt', message: 'Choose an expiry date in Vancouver to continue.' });
+    }
+    if (!form.deadlineAt || Date.parse(form.deadlineAt) <= serverNow()) {
+      return setProblem({ field: 'deadlineAt', message: 'Choose a date that hasn’t passed.' });
     }
 
-
-
-
-
-    const validationResult = validateForm();
-
-    if (validationResult) {
-      setValidationError(validationResult.message);
-      setInvalidField(validationResult.field);
-      return;
-    }
-
-    submitLockRef.current = true;
-    setValidationError("");
-    setInvalidField(null);
-    setSubmissionState("submitting");
-
+    submitLock.current = true;
+    setSubmission('submitting');
+    setProblem(undefined);
     try {
-        const requestDetails: Partial<CampusRequest> = {};
-
-        if (
-          selectedRequestType === "Delivery" ||
-          selectedRequestType === "Pickup"
-        ) {
-          requestDetails.pickupLocation = pickupLocation.trim();
-          requestDetails.dropoffLocation = dropoffLocation.trim();
-        }
-
-        if (selectedRequestType === "Event Help") {
-          requestDetails.eventName = eventName.trim();
-          requestDetails.eventTask = eventTask.trim();
-        }
-
-        if (selectedRequestType === "Study Help") {
-          requestDetails.courseOrSubject = courseOrSubject.trim();
-          requestDetails.studyTopic = studyTopic.trim();
-        }
-
-
-
-
-
-
-
-      const expires = new Date(deadlineDate!);
-      if (!originalDeadline.current || expires.getTime() !== Date.parse(originalDeadline.current)) expires.setHours(23, 59, 59, 999);
-      if (expires.getTime() <= Date.now()) throw new Error("Select a future deadline.");
-      const newRequest = await addRequest({
-        category: mapRequestTypeToCategory(selectedRequestType),
-        title: requestTitle.trim(),
-        description: description.trim(),
-
-        location: `${campus.trim()}, ${roomLocation.trim()}`,
-        campus: campus.trim(),
-        roomLocation: roomLocation.trim(),
-
-        deadlineAt: expires.toISOString(),
-        timeLabel: deadline.trim(),
-        points: Number(pointsOffered.trim()),
-        itemSize: (editId && originalItemSize.current) || "Medium",
-
-        status: "open",
-        createdAt: new Date().toISOString(),
-        isUrgent: urgent,
-
-        ...requestDetails,
+      const location = route ? form.pickupLocation.trim() : form.roomLocation.trim();
+      const id = await addRequest({
+        ownerId: userId, category: kind.category, title: form.requestTitle.trim(),
+        description: form.description.trim(), location,
+        roomLocation: kind.category === 'PICKUP' ? original.current?.roomLocation || location : location,
+        ...(route ? { pickupLocation: location, dropoffLocation: form.dropoffLocation.trim() } : {}),
+        deadlineAt: form.deadlineAt, timeLabel: dateLabel, points, peopleNeeded: count,
+        itemSize: original.current?.itemSize, isUrgent: original.current?.isUrgent, status: 'open',
       }, editId);
-
       leaving.current = true;
       if (storageKey) {
         const submitted = mounted.current ? undefined : { baseline: baseline.current, values: form };
         await clearRequestDraft(storageKey, submitted).catch(() => { if (mounted.current) setStorageWarning(true); });
       }
       if (!mounted.current) return;
-      setSubmissionState("success");
-
-      navigationTimeoutRef.current = setTimeout(() => {
-        router.replace({ pathname: "/requests/[id]", params: { id: newRequest } });
-      }, 500);
+      setSubmission('success');
+      timer.current = setTimeout(() => router.replace({ pathname: '/requests/[id]', params: { id } }), 500);
     } catch (error) {
       if (!mounted.current) return;
-
-      submitLockRef.current = false;
-      setSubmissionState("idle");
-      if (error && typeof error === 'object' && 'code' in error && error.code === 'P0002') {
-        setInvalidField('pointsOffered');
-      }
-      setValidationError(
-        requestError(error)
-      );
+      submitLock.current = false;
+      setSubmission('idle');
+      const funds = error && typeof error === 'object' && 'code' in error && error.code === 'P0002';
+      setProblem({ field: funds ? 'pointsOffered' : undefined, message: requestError(error) });
     }
-  };
-
-
-  const isSubmitting = submissionState === "submitting";
-  const isSubmissionSuccessful = submissionState === "success";
-  const isSubmitDisabled = submissionState !== "idle" || !editReady;
-  const isLoadingEdit = !editReady && !editLoadError;
-  const submitLabel = isSubmitting
-    ? (editId ? "Saving changes..." : "Posting...")
-    : isSubmissionSuccessful
-      ? (editId ? "Changes Saved" : "Request Posted")
-      : (editId ? "Save Changes" : "Post Request");
-
-
-  
-
-  return (
-    <View style={styles.safeArea}>
-      <View nativeID="clu-request-page-form" style={styles.screen}>
-        <ScreenHeader rowID="clu-request-header-form">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            accessibilityState={{ disabled: submissionState !== "idle" }}
-            disabled={submissionState !== "idle"}
-            onPress={handleBack}
-            style={styles.backButton}
-          >
-            <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
-          </Pressable>
-
-          <Text accessibilityRole="header" style={styles.headerTitle}>{editId ? "Edit Request" : "New Request"}</Text>
-
-          <View style={styles.headerSpacer} />
-        </ScreenHeader>
-
-        <KeyboardAvoidingView
-          style={styles.keyboardAvoidingView}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          keyboardVerticalOffset={0}
-        >
-          <ScrollView
-            nativeID="clu-request-scroll-form"
-            style={styles.scrollView}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode={
-              Platform.OS === "ios" ? "interactive" : "on-drag"
-            }
-          >
-          <View nativeID="clu-request-form" pointerEvents={editReady && submissionState === "idle" ? "auto" : "none"}
-            importantForAccessibility={editReady ? "auto" : "no-hide-descendants"}
-            accessibilityElementsHidden={!editReady}>
-          <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>Request Type</Text>
-
-          <ScrollView
-            horizontal
-            accessibilityRole="radiogroup"
-            nativeID="clu-request-types"
-            accessibilityLabel="Request type"
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.requestTypesRow}
-          >
-            {requestTypes.map((type) => {
-              const isActive = selectedRequestType === type.id;
-
-              return (
-                <Pressable
-                  key={type.id}
-                  accessibilityRole="radio"
-                  accessibilityLabel={type.label}
-                  aria-checked={isActive}
-                  disabled={Boolean(editId)}
-                  accessibilityState={{ disabled: Boolean(editId) }}
-                  style={[
-                    styles.requestTypeCard,
-                    isActive && styles.activeRequestTypeCard,
-                  ]}
-                  onPress={() => handleRequestTypeChange(type.id)}
-                >
-                  <FontAwesome5
-                    name={type.icon}
-                    size={24}
-                    color={isActive ? COLORS.primary : COLORS.mutedText}
-                  />
-
-                  <Text
-                    style={[
-                      styles.requestTypeLabel,
-                      isActive && styles.activeRequestTypeLabel,
-                    ]}
-                  >
-                    {type.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <RequestLayout area="form-main">
-            <View style={styles.formGroup}>
-              <Text style={styles.inputLabel}>Request Title</Text>
-              <TextInput
-                value={requestTitle}
-                onChangeText={value => handleTextFieldChange("requestTitle", value)}
-                accessibilityLabel="Request title"
-                placeholder="e.g., Coffee delivery"
-                placeholderTextColor={COLORS.inactiveGray}
-                style={[
-                  styles.textInput,
-                  invalidField === "requestTitle" && styles.invalidInput,
-                ]}
-              />
-            </View>
-
-            <View style={styles.twoColumnRow}>
-
-
-
-
-
-
-
-              <View style={fieldColumn}>
-                <Text style={styles.inputLabel}>Campus</Text>
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Campus, ${campus}`}
-                  aria-expanded={showCampusOptions}
-                  style={[
-                    styles.selectorInput,
-                    invalidField === "campus" && styles.invalidInput,
-                  ]}
-                  onPress={handleToggleCampusOptions}
-                >
-                  <Text style={styles.selectorText}>{campus}</Text>
-
-                  <Ionicons
-                    name={showCampusOptions ? "chevron-up" : "chevron-down"}
-                    size={18}
-                    color={COLORS.inactiveGray}
-                  />
-                </Pressable>
-
-                {showCampusOptions && (
-                  <View accessibilityRole="radiogroup" accessibilityLabel="Campus options" style={styles.campusOptionsCard}>
-                    {campusOptions.map((campusOption) => {
-                      const isSelected = campus === campusOption;
-
-                      return (
-                        <Pressable
-                          key={campusOption}
-                          accessibilityRole="radio"
-                          accessibilityLabel={campusOption}
-                          aria-checked={isSelected}
-                          style={[
-                            styles.campusOption,
-                            isSelected && styles.selectedCampusOption,
-                          ]}
-                          onPress={() => handleCampusSelect(campusOption)}
-                        >
-                          <Text
-                            style={[
-                              styles.campusOptionText,
-                              isSelected && styles.selectedCampusOptionText,
-                            ]}
-                          >
-                            {campusOption}
-                          </Text>
-
-                          {isSelected && (
-                            <Ionicons
-                              name="checkmark"
-                              size={18}
-                              color={COLORS.primary}
-                            />
-                          )}
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                )}
-              </View>
-
-
-
-
-
-
-
-
-
-
-
-              <View style={fieldColumn}>
-                <Text style={styles.inputLabel}>Room/Specific Location</Text>
-
-                <TextInput
-                  value={roomLocation}
-                  onChangeText={value => handleTextFieldChange("roomLocation", value)}
-                  accessibilityLabel="Room or specific location"
-                  placeholder="e.g., 3002"
-                  placeholderTextColor={COLORS.inactiveGray}
-                  style={[
-                    styles.textInput,
-                    invalidField === "roomLocation" && styles.invalidInput,
-                  ]}
-                />
-              </View>
-            </View>
-
-
-
-
-
-            {(selectedRequestType === "Delivery" ||
-              selectedRequestType === "Pickup") && (
-              <View style={styles.detailsCard}>
-                <View style={styles.detailsHeader}>
-                  <Ionicons
-                    name="information-circle"
-                    size={18}
-                    color={COLORS.primary}
-                  />
-
-                  <Text style={styles.detailsTitle}>
-                    {selectedRequestType === "Delivery"
-                      ? "Delivery Details"
-                      : "Pickup Details"}
-                  </Text>
-                </View>
-
-                <View style={styles.formGroup}>
-                  <Text style={styles.inputLabel}>Pickup Location</Text>
-
-                  <View
-                    style={[
-                      styles.iconInputWrap,
-                      invalidField === "pickupLocation" && styles.invalidInput,
-                    ]}
-                  >
-                    <Ionicons
-                      name="location-sharp"
-                      size={20}
-                      color={COLORS.mutedText}
-                      style={styles.inputLeftIcon}
-                    />
-
-                    <TextInput
-                      accessibilityLabel="Pickup location"
-                      value={pickupLocation}
-                      onChangeText={value => handleTextFieldChange("pickupLocation", value)}
-                      placeholder={
-                        selectedRequestType === "Delivery"
-                          ? "e.g., AQ Tim Hortons"
-                          : "e.g., Belzberg Library"
-                      }
-                      placeholderTextColor={COLORS.inactiveGray}
-                      style={styles.iconTextInput}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.formGroupLast}>
-                  <Text style={styles.inputLabel}>
-                    {selectedRequestType === "Delivery"
-                      ? "Drop-off Location"
-                      : "Destination"}
-                  </Text>
-
-                    <View
-                      style={[
-                        styles.iconInputWrap,
-                        invalidField === "dropoffLocation" && styles.invalidInput,
-                      ]}
-                    >
-                    <Ionicons
-                      name="navigate"
-                      size={20}
-                      color={COLORS.primary}
-                      style={styles.inputLeftIcon}
-                    />
-
-                    <TextInput
-                      accessibilityLabel={selectedRequestType === "Delivery" ? "Drop-off location" : "Destination"}
-                      value={dropoffLocation}
-                      onChangeText={value => handleTextFieldChange("dropoffLocation", value)}
-                      placeholder={
-                        selectedRequestType === "Delivery"
-                          ? "e.g., WMC Study Area"
-                          : "e.g., Burnaby Campus"
-                      }
-                      placeholderTextColor={COLORS.inactiveGray}
-                      style={styles.iconTextInput}
-                    />
-                  </View>
-                </View>
-              </View>
-            )}
-
-            {selectedRequestType === "Event Help" && (
-              <View style={styles.detailsCard}>
-                <View style={styles.detailsHeader}>
-                  <FontAwesome5
-                    name="hands-helping"
-                    size={17}
-                    color={COLORS.primary}
-                  />
-
-                  <Text style={styles.detailsTitle}>Event Details</Text>
-                </View>
-
-                <View style={styles.formGroup}>
-                  <Text style={styles.inputLabel}>Event Name</Text>
-
-                    <View
-                      style={[
-                        styles.iconInputWrap,
-                        invalidField === "eventName" && styles.invalidInput,
-                      ]}
-                    >
-                    <Ionicons
-                      name="calendar"
-                      size={19}
-                      color={COLORS.mutedText}
-                      style={styles.inputLeftIcon}
-                    />
-
-                    <TextInput
-                      accessibilityLabel="Event name"
-                      value={eventName}
-                      onChangeText={value => handleTextFieldChange("eventName", value)}
-                      placeholder="e.g., Student Union Gala"
-                      placeholderTextColor={COLORS.inactiveGray}
-                      style={styles.iconTextInput}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.formGroupLast}>
-                  <Text style={styles.inputLabel}>Help Needed</Text>
-
-                  <View
-                    style={[
-                      styles.iconInputWrap,
-                      invalidField === "eventTask" && styles.invalidInput,
-                    ]}
-                  >
-                    <Ionicons
-                      name="people"
-                      size={20}
-                      color={COLORS.primary}
-                      style={styles.inputLeftIcon}
-                    />
-
-                    <TextInput
-                      accessibilityLabel="Help needed"
-                      value={eventTask}
-                      onChangeText={value => handleTextFieldChange("eventTask", value)}
-                      placeholder="e.g., Set up chairs and tables"
-                      placeholderTextColor={COLORS.inactiveGray}
-                      style={styles.iconTextInput}
-                    />
-                  </View>
-                </View>
-              </View>
-            )}
-
-            {selectedRequestType === "Study Help" && (
-              <View style={styles.detailsCard}>
-                <View style={styles.detailsHeader}>
-                  <FontAwesome5
-                    name="graduation-cap"
-                    size={17}
-                    color={COLORS.primary}
-                  />
-
-                  <Text style={styles.detailsTitle}>Study Details</Text>
-                </View>
-
-                <View style={styles.formGroup}>
-                  <Text style={styles.inputLabel}>Course or Subject</Text>
-
-                  <View
-                    style={[
-                      styles.iconInputWrap,
-                      invalidField === "courseOrSubject" && styles.invalidInput,
-                    ]}
-                  >
-                    <Ionicons
-                      name="book"
-                      size={19}
-                      color={COLORS.mutedText}
-                      style={styles.inputLeftIcon}
-                    />
-
-                    <TextInput
-                      accessibilityLabel="Course or subject"
-                      value={courseOrSubject}
-                      onChangeText={value => handleTextFieldChange("courseOrSubject", value)}
-                      placeholder="e.g., MATH 151"
-                      placeholderTextColor={COLORS.inactiveGray}
-                      style={styles.iconTextInput}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.formGroupLast}>
-                  <Text style={styles.inputLabel}>Topic</Text>
-
-                  <View
-                    style={[
-                      styles.iconInputWrap,
-                      invalidField === "studyTopic" && styles.invalidInput,
-                    ]}
-                  >
-                    <Ionicons
-                      name="school"
-                      size={20}
-                      color={COLORS.primary}
-                      style={styles.inputLeftIcon}
-                    />
-
-                    <TextInput
-                      accessibilityLabel="Topic"
-                      value={studyTopic}
-                      onChangeText={value => handleTextFieldChange("studyTopic", value)}
-                      placeholder="e.g., Derivative rules"
-                      placeholderTextColor={COLORS.inactiveGray}
-                      style={styles.iconTextInput}
-                    />
-                  </View>
-                </View>
-              </View>
-            )}
-          </RequestLayout>
-          <RequestLayout area="form-aside">
-            <View style={styles.formGroup}>
-              <Text style={styles.inputLabel}>Description</Text>
-
-              <TextInput
-                accessibilityLabel="Description"
-                value={description}
-                onChangeText={value => handleTextFieldChange("description", value)}
-                placeholder="Tell us more about what you need..."
-                placeholderTextColor={COLORS.inactiveGray}
-                style={[
-                  styles.descriptionInput,
-                  invalidField === "description" && styles.invalidInput,
-                ]}
-                multiline
-                textAlignVertical="top"
-              />
-            </View>
-
-            <View style={styles.twoColumnRow}>
-
-
-
-              <View style={[fieldColumn, showWebCalendar && styles.fullColumn]}>
-                <Text style={styles.inputLabel}>Deadline (end of day)</Text>
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Deadline (end of day), ${deadline || "Pick date"}`}
-                  aria-expanded={showWebCalendar || showDeadlinePicker}
-                  style={[
-                    styles.iconInputWrapSmall,
-                    invalidField === "deadline" && styles.invalidInput,
-                  ]}
-                  onPress={handleOpenDeadlinePicker}
-                >
-                  <Text
-                    style={[
-                      styles.deadlineText,
-                      !deadline && styles.deadlinePlaceholderText,
-                    ]}
-                  >
-                    {deadline || "Pick date"}
-                  </Text>
-
-                  <Ionicons
-                    name="calendar"
-                    size={19}
-                    color={COLORS.mutedText}
-                    style={styles.inputRightIcon}
-                  />
-                </Pressable>
-
-                {Platform.OS === "web" && showWebCalendar && (
-                  <View style={styles.webCalendarCard}>
-                    <View style={styles.webCalendarHeader}>
-                      <Pressable
-                        style={styles.calendarNavButton}
-                        accessibilityRole="button"
-                        accessibilityLabel="Previous month"
-                        onPress={handlePreviousCalendarMonth}
-                      >
-                        <Ionicons name="chevron-back" size={18} color={COLORS.primary} />
-                      </Pressable>
-
-                      <Text style={styles.webCalendarMonthText}>
-                        {formatCalendarMonthLabel(calendarMonth)}
-                      </Text>
-
-                      <Pressable
-                        style={styles.calendarNavButton}
-                        accessibilityRole="button"
-                        accessibilityLabel="Next month"
-                        onPress={handleNextCalendarMonth}
-                      >
-                        <Ionicons name="chevron-forward" size={18} color={COLORS.primary} />
-                      </Pressable>
-                    </View>
-
-                    <View style={styles.webCalendarWeekRow}>
-                      {weekDayLabels.map((dayLabel) => (
-                        <Text key={dayLabel} style={styles.webCalendarWeekText}>
-                          {dayLabel}
-                        </Text>
-                      ))}
-                    </View>
-
-                    <View style={styles.webCalendarGrid}>
-                      {getCalendarDays().map((date, index) => {
-                        if (!date) {
-                          return <View key={`empty-${index}`} style={styles.calendarDayCell} />;
-                        }
-
-                        const isSelected = deadlineDate
-                          ? isSameCalendarDate(date, deadlineDate)
-                          : false;
-
-                        const isDisabled = isDateBeforeToday(date);
-
-                        return (
-                          <Pressable
-                            key={date.toISOString()}
-                            accessibilityRole="button"
-                            accessibilityLabel={formatDeadlineDate(date)}
-                            aria-selected={isSelected}
-                            style={[
-                              styles.calendarDayCell,
-                              styles.calendarDayButton,
-                              isSelected && styles.calendarDaySelected,
-                              isDisabled && styles.calendarDayDisabled,
-                            ]}
-                            onPress={() => handleSelectDeadlineDate(date)}
-                            disabled={isDisabled}
-                          >
-                            <Text
-                              style={[
-                                styles.calendarDayText,
-                                isSelected && styles.calendarDaySelectedText,
-                                isDisabled && styles.calendarDayDisabledText,
-                              ]}
-                            >
-                              {date.getDate()}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  </View>
-                )}
-
-                {Platform.OS !== "web" && showDeadlinePicker && (
-                  <DateTimePicker
-                    value={deadlineDate ?? new Date()}
-                    mode="date"
-                    display={Platform.OS === "ios" ? "spinner" : "default"}
-                    minimumDate={new Date()}
-                    onChange={handleDeadlineChange}
-                  />
-                )}
-
-                {showDeadlinePicker && Platform.OS === "ios" && (
-                  <Pressable
-                    accessibilityRole="button"
-                    style={styles.doneDateButton}
-                    onPress={handleCloseDeadlinePicker}
-                  >
-                    <Text style={styles.doneDateButtonText}>Done</Text>
-                  </Pressable>
-                )}
-              </View>
-
-
-
-
-
-
-              <View style={fieldColumn}>
-                <Text style={styles.inputLabel}>Points Offered</Text>
-
-                <View
-                  style={[
-                    styles.iconInputWrapSmall,
-                    invalidField === "pointsOffered" && styles.invalidInput,
-                  ]}
-                >
-                  <FontAwesome5
-                    name="coins"
-                    size={16}
-                    color={COLORS.coinGold}
-                    style={styles.coinIcon}
-                  />
-
-                  <TextInput
-                    accessibilityLabel="Points offered"
-                    value={pointsOffered}
-                    onChangeText={handlePointsOfferedChange}
-                    keyboardType="number-pad"
-                    inputMode="numeric"
-                    placeholder="50"
-                    placeholderTextColor={COLORS.inactiveGray}
-                    style={styles.pointsInput}
-                  />
-                </View>
-              </View>
-            </View>
-
-            <Text style={{ color: COLORS.mutedText, fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
-              {!editId ? 'You can have up to 3 active requests across all categories. Open and accepted requests count toward this limit. Completed, cancelled, and expired requests free a slot.\n\n' : ''}
-              You cannot offer more than your available points. Your balance is checked when you post or edit, and again when you accept a helper. Points are reserved only on acceptance; check Profile for your balance.
-              {editId ? ' Changing points closes earlier offers and requires helpers to confirm the new reward before you can accept them.' : ''}
-            </Text>
-            <View style={styles.safetyBox}>
-              <Ionicons
-                name="shield-checkmark"
-                size={18}
-                color="#8D6F6F"
-                style={styles.safetyIcon}
-              />
-
-              <Text style={styles.safetyText}>
-                Always meet in well-lit, public campus areas. SFU security is
-                available 24/7 if you feel unsafe. Never share personal sensitive
-                information.
-              </Text>
-            </View>
-          </RequestLayout>
+  }
+
+  function input(field: keyof RequestFormValues, label: string, placeholder: string, numeric = false) {
+    const multiline = field === 'description';
+    const invalid = problem?.field === field;
+    return (
+      <TextInput
+        accessibilityLabel={label} accessibilityHint={invalid ? problem.message : undefined}
+        value={form[field]} onChangeText={text => change(field, text)} onFocus={() => setMenu(null)}
+        placeholder={placeholder} placeholderTextColor="#786969" selectionColor={red} editable={!busy}
+        multiline={multiline} keyboardType={numeric ? 'number-pad' : 'default'} inputMode={numeric ? 'numeric' : 'text'}
+        style={[s.input, field.endsWith('Location') && !stacked && s.flex, multiline && s.description, numeric && s.number]}
+      />
+    );
+  }
+
+  function typeOption(type: RequestType) {
+    const option = kinds[type];
+    const selected = form.selectedRequestType === type;
+    return (
+      <Pressable key={type} accessibilityRole="radio" accessibilityState={{ checked: selected }}
+        aria-checked={selected} onPress={() => change('selectedRequestType', type)}
+        style={[s.option, selected && s.selected]}>
+        <Ionicons name={option.icon} size={18} color={red} />
+        <Text style={s.value}>{option.label}</Text>
+        {selected && <Ionicons name="checkmark" size={19} color={red} />}
+      </Pressable>
+    );
+  }
+
+  function tab(id: 'task' | 'people', title: string) {
+    const active = step === id;
+    return (
+      <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} disabled={busy}
+        style={[s.tab, active && s.activeTab]} onPress={() => goTo(id)}>
+        <Text style={[s.tabText, active && s.activeText]}>{title}</Text>
+      </Pressable>
+    );
+  }
+
+  function adjust(increase: boolean) {
+    const disabled = busy || (increase ? count === maxInt : count <= 1);
+    return (
+      <Pressable accessibilityRole="button" accessibilityLabel={increase ? 'Increase people' : 'Decrease people'}
+        disabled={disabled} style={s.adjust} onPress={() => change('peopleNeeded', String(count + (increase ? 1 : -1)))}>
+        <Ionicons name={increase ? 'add' : 'remove'} size={19} color={disabled ? '#BCAAAB' : red} />
+      </Pressable>
+    );
+  }
+
+  const taskFields = (
+    <View style={s.fields}>
+      <View>
+        <Text style={s.label}>Request type</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Request type, ${kind.label}`}
+          accessibilityState={{ expanded: menu === 'type', disabled: !!editId }} aria-expanded={menu === 'type'}
+          disabled={!!editId} style={[s.box, s.selector, menu === 'type' && s.highlight]}
+          onPress={() => { Keyboard.dismiss(); setMenu(menu === 'type' ? null : 'type'); }}>
+          <Ionicons name={kind.icon} size={18} color={red} />
+          <Text style={s.value}>{kind.label}</Text>
+          <Ionicons name={editId ? 'lock-closed-outline' : menu === 'type' ? 'chevron-up' : 'chevron-down'} size={16} color={muted} />
+        </Pressable>
+        {menu === 'type' && !editId && (
+          <View accessibilityRole="radiogroup" style={s.options}>{choices.map(typeOption)}</View>
+        )}
+      </View>
+      <View>
+        <Text style={s.label}>Title</Text>
+        <View style={[s.box, problem?.field === 'requestTitle' && s.highlight]}>
+          {input('requestTitle', 'Title', 'What do you need help with?')}
+        </View>
+      </View>
+      {route ? (
+        <View style={[s.box, s.route, (problem?.field === 'pickupLocation' || problem?.field === 'dropoffLocation') && s.highlight]}>
+          <View style={s.pins} pointerEvents="none">
+            <View style={s.start} />
+            <View style={s.connector} />
+            <Ionicons name="location-outline" size={18} color={red} />
           </View>
-          {storageWarning && <Text accessibilityRole="alert" style={styles.validationText}>Device storage is unavailable. Your draft may not be recovered correctly.</Text>}
-          {isLoadingEdit && <Text accessibilityLiveRegion="polite" style={styles.validationText}>{editId ? 'Loading request…' : 'Opening draft…'}</Text>}
-          {editLoadError || validationError ? (
-            <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.validationText}>
-              {editLoadError || validationError}
-            </Text>
-          ) : null}
-          {!!editLoadError && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Retry loading request"
-              style={styles.retryButton}
-              onPress={() => { setEditLoadError(""); setEditRetry(value => value + 1); }}
-            >
-              <Text style={styles.validationText}>Retry loading request</Text>
-            </Pressable>
-          )}
-
-          {isSubmissionSuccessful ? (
-            <Text accessibilityLiveRegion="polite" style={styles.successText}>
-              {editId ? 'Changes saved successfully.' : 'Request posted successfully.'}
-            </Text>
-          ) : null}
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.submitButton,
-              isSubmitDisabled && styles.submitButtonDisabled,
-              pressed && !isSubmitDisabled && styles.submitButtonPressed,
-            ]}
-            onPress={handleSubmit}
-            disabled={isSubmitDisabled}
-            accessibilityRole="button"
-            nativeID="clu-request-submit"
-            accessibilityLabel={submitLabel}
-            accessibilityState={{
-              disabled: isSubmitDisabled,
-              busy: isSubmitting || isLoadingEdit,
-            }}
-          >
-            <Text style={styles.submitButtonText}>
-              {submitLabel}
-            </Text>
-
-            <Ionicons
-              name={isSubmissionSuccessful ? "checkmark" : "arrow-forward"}
-              size={22}
-              color={COLORS.cardWhite}
-              style={styles.submitIcon}
-            />
-          </Pressable>
-
-
-
-
-
-
-
-
-
-          </ScrollView>
-        </KeyboardAvoidingView>
+          <View style={s.flex}>
+            <View style={[s.stop, stacked && s.stacked, s.divider]}>
+              <Text style={s.stopLabel}>From</Text>
+              {input('pickupLocation', 'From', 'Pickup location')}
+            </View>
+            <View style={[s.stop, stacked && s.stacked]}>
+              <Text style={s.stopLabel}>To</Text>
+              {input('dropoffLocation', 'To', 'Drop-off location')}
+            </View>
+          </View>
+        </View>
+      ) : (
+        <View>
+          <Text style={s.label}>Location</Text>
+          <View style={[s.box, !stacked && s.place, problem?.field === 'roomLocation' && s.highlight]}>
+            {!stacked && <Ionicons name="location-outline" size={18} color={red} />}
+            {input('roomLocation', 'Location', 'Building or meeting spot')}
+          </View>
+        </View>
+      )}
+      <View>
+        <Text style={s.label}>Description</Text>
+        <View style={[s.box, problem?.field === 'description' && s.highlight]}>
+          {input('description', 'Description', 'Describe the task')}
+        </View>
       </View>
     </View>
   );
+
+  const peopleFields = (
+    <View style={s.terms}>
+      <View style={[s.row, (stacked || form.peopleNeeded.length > 3) && s.stacked]}>
+        <Text style={s.term}>People needed</Text>
+        <View style={[s.box, s.counter, (stacked || form.peopleNeeded.length > 3) && s.wide, problem?.field === 'peopleNeeded' && s.highlight]}>
+          {adjust(false)}
+          {input('peopleNeeded', 'People needed', '1', true)}
+          {adjust(true)}
+        </View>
+      </View>
+      <View style={[s.row, (stacked || form.pointsOffered.length > 6) && s.stacked]}>
+        <Text style={s.term}>Points per person</Text>
+        <View style={[s.box, s.counter, (stacked || form.pointsOffered.length > 6) && s.wide, problem?.field === 'pointsOffered' && s.highlight]}>
+          {input('pointsOffered', 'Points per person', '0', true)}
+          <Text style={s.unit}>pts</Text>
+        </View>
+      </View>
+      <View style={[s.row, stacked && s.stacked]}>
+        <Text style={s.term}>Posting expires</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Posting expires, ${dateLabel}, Vancouver time`}
+          accessibilityState={{ expanded: menu === 'date' }} aria-expanded={menu === 'date'}
+          disabled={busy} style={s.date}
+          onPress={() => { Keyboard.dismiss(); setMenu(menu === 'date' ? null : 'date'); }}>
+          <Text style={s.dateText}>{dateLabel}</Text>
+          <Ionicons name={menu === 'date' ? 'chevron-up' : 'chevron-down'} size={16} color={muted} />
+        </Pressable>
+      </View>
+      {needsDeadlineConfirmation && (
+        <Text style={s.caption}>This draft didn’t save a time zone. Choose the expiry date again in Vancouver time.</Text>
+      )}
+      {menu === 'date' && <RequestExpiry value={form.deadlineAt} needsConfirmation={needsDeadlineConfirmation}
+        onSelect={value => change('deadlineAt', value)} />}
+      <Text style={s.caption}>Students who see your post can see your SFU verification status. Your email stays private.</Text>
+    </View>
+  );
+
+  const success = submission === 'success';
+  const buttonText = task ? 'Next' : success ? (editId ? 'Changes saved' : 'Request posted')
+    : busy ? (editId ? 'Saving…' : 'Posting…') : editId ? 'Save changes' : 'Post request';
+  return (
+    <KeyboardAvoidingView style={s.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScreenHeader>
+        <View style={s.heading}>
+          <Pressable style={s.back} accessibilityRole="button" accessibilityLabel="Back" disabled={busy} onPress={goBack}>
+            <Ionicons name="chevron-back" size={23} color="white" />
+          </Pressable>
+          <Text accessibilityRole="header" style={s.title}>{editId ? 'Edit request' : 'New request'}</Text>
+        </View>
+      </ScreenHeader>
+      <View style={s.sheet}>
+        <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 16 }]}>
+          {storageWarning && <Text accessibilityRole="alert" style={s.warning}>Device storage is unavailable. Your draft may not be saved.</Text>}
+          {!editReady ? editLoadError ? (
+            <View>
+              <Text accessibilityRole="alert" style={s.warning}>{editLoadError}</Text>
+              <Pressable accessibilityRole="button" style={s.primary} onPress={() => setEditRetry(n => n + 1)}>
+                <Text style={s.action}>Retry loading request</Text>
+              </Pressable>
+            </View>
+          ) : <Text accessibilityLiveRegion="polite" style={s.loading}>{editId ? 'Loading request…' : 'Opening draft…'}</Text> : (
+            <>
+              <View accessibilityRole="tablist" style={s.tabs}>
+                {tab('task', 'Task')}
+                {tab('people', 'People & points')}
+              </View>
+              {task ? taskFields : peopleFields}
+              {problem && (
+                <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={s.warning}>{problem.message}</Text>
+              )}
+              <View style={[s.scene, !task && s.summary]} pointerEvents="none">
+                <View style={s.hills}><RequestLandscape /></View>
+                <View style={s.mascot}><RequestMascot size={86} /></View>
+                {!task && (
+                  <View accessibilityLiveRegion="polite" style={s.cost}>
+                    <Text style={s.total}>{total > maxInt ? 'Too many points' : `${total} pts`}</Text>
+                    <Text style={s.caption}>{count ? `Total for ${count} ${count === 1 ? 'person' : 'people'}` : 'Total'}</Text>
+                  </View>
+                )}
+              </View>
+              <View style={s.footer}>
+                <Pressable accessibilityRole="button" accessibilityState={{ busy: submission === 'submitting', disabled: busy }}
+                  disabled={busy} style={({ pressed }) => [s.primary, (busy || pressed) && s.pressed]}
+                  onPress={task ? () => goTo('people') : submit}>
+                  <Text accessibilityLiveRegion="polite" style={s.action}>{buttonText}</Text>
+                </Pressable>
+              </View>
+            </>
+          )}
+        </ScrollView>
+      </View>
+    </KeyboardAvoidingView>
+  );
 }
 
-const styles = StyleSheet.create({
-  backButton: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  retryButton: {
-    minHeight: 48,
-    justifyContent: "center",
-  },
-  invalidInput: {
-  borderColor: COLORS.primary,
-  borderWidth: 2,
-  },
-  safeArea: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-
-  screen: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-
-  headerTitle: {
-    flex: 1,
-    marginLeft: 12,
-    fontSize: 19,
-    fontWeight: "900",
-    color: "#FFFFFF",
-  },
-
-  headerSpacer: {
-    width: 24,
-  },
-
-  keyboardAvoidingView: {
-    flex: 1,
-  },
-
-  scrollView: {
-    flex: 1,
-  },
-
-  scrollContent: {
-    paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 32,
-  },
-
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: "900",
-    color: COLORS.textDark,
-    marginBottom: 12,
-  },
-
-  requestTypesRow: {
-    paddingBottom: 22,
-  },
-
-  requestTypeCard: {
-    minWidth: 102,
-    minHeight: 118,
-    paddingHorizontal: 10,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.cardWhite,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 14,
-  },
-
-  activeRequestTypeCard: {
-    borderWidth: 2,
-    borderColor: COLORS.primary,
-  },
-
-  requestTypeLabel: {
-    marginTop: 14,
-    fontSize: 12,
-    fontWeight: "800",
-    color: COLORS.mutedText,
-  },
-
-  activeRequestTypeLabel: {
-    color: COLORS.primary,
-  },
-
-  formGroup: {
-    marginBottom: 15,
-  },
-
-  formGroupLast: {
-    marginBottom: 0,
-  },
-
-  inputLabel: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#766E6E",
-    marginBottom: 8,
-  },
-
-  textInput: {
-    minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: "#E8CFCF",
-    backgroundColor: COLORS.cardWhite,
-    paddingHorizontal: 14,
-    fontSize: 15,
-    fontWeight: "600",
-    color: COLORS.textDark,
-  },
-
-  twoColumnRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    marginBottom: 15,
-  },
-
-  columnField: {
-    flexGrow: 1,
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  fullColumn: {
-    flexBasis: "100%",
-  },
-
-
-
-  campusOptionsCard: {
-    marginTop: 7,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: "#E8CFCF",
-    backgroundColor: COLORS.cardWhite,
-    overflow: "hidden",
-  },
-
-  campusOption: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-
-  selectedCampusOption: {
-    backgroundColor: COLORS.softPink,
-  },
-
-  campusOptionText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: COLORS.textDark,
-  },
-
-  selectedCampusOptionText: {
-    color: COLORS.primary,
-    fontWeight: "900",
-  },
-
-
-  selectorInput: {
-    minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: "#E8CFCF",
-    backgroundColor: COLORS.cardWhite,
-    paddingHorizontal: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  selectorText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: COLORS.textDark,
-  },
-
-  detailsCard: {
-    borderRadius: 12,
-    backgroundColor: COLORS.cardWhite,
-    borderWidth: 1,
-    borderColor: "#F1DADA",
-    paddingHorizontal: 16,
-    paddingVertical: 15,
-    marginBottom: 17,
-  },
-
-  detailsHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 16,
-  },
-
-  detailsTitle: {
-    marginLeft: 7,
-    fontSize: 16,
-    fontWeight: "900",
-    color: "#B45B67",
-  },
-
-  iconInputWrap: {
-    minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: "#E8CFCF",
-    backgroundColor: COLORS.cardWhite,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-
-  inputLeftIcon: {
-    marginRight: 8,
-  },
-
-  iconTextInput: {
-    flex: 1,
-    minHeight: 48,
-    fontSize: 15,
-    fontWeight: "600",
-    color: COLORS.textDark,
-  },
-
-  descriptionInput: {
-    minHeight: 86,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: "#E8CFCF",
-    backgroundColor: COLORS.cardWhite,
-    paddingHorizontal: 14,
-    paddingTop: 13,
-    fontSize: 15,
-    fontWeight: "600",
-    color: COLORS.textDark,
-  },
-
-  iconInputWrapSmall: {
-    minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: "#E8CFCF",
-    backgroundColor: COLORS.cardWhite,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-
-  smallIconInput: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: "700",
-    color: COLORS.textDark,
-  },
-
-  deadlineText: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: "700",
-    color: COLORS.textDark,
-  },
-
-  deadlinePlaceholderText: {
-    color: COLORS.inactiveGray,
-  },
-
-  doneDateButton: {
-    marginTop: 8,
-    minHeight: 48,
-    borderRadius: 8,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  doneDateButtonText: {
-    color: COLORS.cardWhite,
-    fontSize: 13,
-    fontWeight: "800",
-  },
-
-
-  webCalendarCard: {
-    marginTop: 8,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: "#E8CFCF",
-    backgroundColor: COLORS.cardWhite,
-    padding: 10,
-  },
-
-  webCalendarHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 10,
-  },
-
-  calendarNavButton: {
-    width: 48,
-    minHeight: 48,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FFF0F0",
-  },
-
-  webCalendarMonthText: {
-    fontSize: 14,
-    fontWeight: "900",
-    color: COLORS.textDark,
-  },
-
-  webCalendarWeekRow: {
-    flexDirection: "row",
-    marginBottom: 6,
-  },
-
-  webCalendarWeekText: {
-    width: "14.28%",
-    textAlign: "center",
-    fontSize: 11,
-    fontWeight: "800",
-    color: COLORS.mutedText,
-  },
-
-  webCalendarGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-  },
-
-  calendarDayCell: {
-    width: "14.28%",
-    minHeight: 48,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  calendarDayButton: {
-    borderRadius: 17,
-  },
-
-  calendarDaySelected: {
-    backgroundColor: COLORS.primary,
-  },
-
-  calendarDayDisabled: {
-    opacity: 0.35,
-  },
-
-  calendarDayText: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: COLORS.textDark,
-  },
-
-  calendarDaySelectedText: {
-    color: COLORS.cardWhite,
-  },
-
-  calendarDayDisabledText: {
-    color: COLORS.inactiveGray,
-  },
-
-
-
-  inputRightIcon: {
-    marginLeft: 7,
-  },
-
-  coinIcon: {
-    marginRight: 8,
-  },
-
-  pointsInput: {
-    flex: 1,
-    minHeight: 48,
-    fontSize: 15,
-    fontWeight: "800",
-    color: COLORS.textDark,
-  },
-
-  safetyBox: {
-    borderRadius: 10,
-    backgroundColor: COLORS.safetyBox,
-    borderWidth: 1,
-    borderColor: "#F0CCCC",
-    paddingHorizontal: 13,
-    paddingVertical: 12,
-    flexDirection: "row",
-    marginBottom: 20,
-  },
-
-  safetyIcon: {
-    marginRight: 9,
-    marginTop: 1,
-  },
-
-  safetyText: {
-    flex: 1,
-    fontSize: 11,
-    lineHeight: 15,
-    fontWeight: "700",
-    color: COLORS.mutedText,
-  },
-  
-  validationText: {
-    color: COLORS.primary,
-    fontSize: 13,
-    fontWeight: "800",
-    textAlign: "center",
-    marginBottom: 14,
-  },
-
-
-
-
-
-
-
-  successText: {
-    color: COLORS.primary,
-    fontSize: 13,
-    fontWeight: "900",
-    textAlign: "center",
-    marginBottom: 14,
-  },
-
-  submitButtonDisabled: {
-    opacity: 0.72,
-  },
-
-  submitButtonPressed: {
-    opacity: 0.88,
-  },
-
-
-
-
-
-  submitButton: {
-    minHeight: 55,
-    borderRadius: 10,
-    backgroundColor: COLORS.primary,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: COLORS.primary,
-    shadowOffset: {
-      width: 0,
-      height: 5,
-    },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-
-  submitButtonText: {
-    fontSize: 18,
-    fontWeight: "900",
-    color: COLORS.cardWhite,
-  },
-
-  submitIcon: {
-    marginLeft: 8,
-  },
+const s = StyleSheet.create({
+  flex: { flex: 1 },
+  screen: { flex: 1, backgroundColor: red },
+  heading: { width: '100%', maxWidth: 520, marginHorizontal: 'auto', flexDirection: 'row', alignItems: 'center' },
+  back: { width: 48, height: 48, marginLeft: -14, alignItems: 'center', justifyContent: 'center' },
+  title: { flexShrink: 1, color: 'white', fontWeight: '800', fontSize: 21, letterSpacing: -0.35 },
+  sheet: { flex: 1, backgroundColor: 'white', borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden' },
+  content: { flexGrow: 1, width: '100%', alignSelf: 'center', maxWidth: 560, paddingHorizontal: 20, paddingTop: 6 },
+  tabs: { flexDirection: 'row', marginBottom: 20, borderBottomWidth: 1, borderColor: line },
+  tab: { flex: 1, minHeight: 48, paddingVertical: 10, justifyContent: 'center', marginBottom: -1, borderBottomWidth: 2, borderColor: 'transparent' },
+  activeTab: { borderColor: red },
+  tabText: { fontSize: 14, fontWeight: '700', color: muted, textAlign: 'center' },
+  activeText: { color: red },
+  fields: { gap: 15 },
+  label: { fontSize: 14, fontWeight: '700', color: ink, marginBottom: 7 },
+  box: { borderWidth: 1, borderColor: '#DFCFCF', borderRadius: 12, minHeight: 48, justifyContent: 'center' },
+  highlight: { borderColor: red },
+  selector: { flexDirection: 'row', paddingHorizontal: 13, alignItems: 'center', gap: 10 },
+  value: { flex: 1, color: ink, fontSize: 16, fontWeight: '500' },
+  options: { borderColor: line, borderWidth: 1, borderRadius: 12, overflow: 'hidden', marginTop: 6 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 13, paddingVertical: 8 },
+  selected: { backgroundColor: '#FCF0F0' },
+  input: {
+    minWidth: 0, minHeight: 46, fontSize: 16, color: ink, paddingVertical: 10, paddingHorizontal: 13,
+    ...(Platform.OS === 'web' && { outlineColor: red, outlineOffset: -1, borderRadius: 11 }),
+  },
+  description: { minHeight: 70, textAlignVertical: 'top' },
+  place: { flexDirection: 'row', paddingLeft: 13, alignItems: 'center' },
+  route: { flexDirection: 'row', paddingRight: 10 },
+  pins: { width: 42, alignItems: 'center', paddingTop: 19, paddingBottom: 14 },
+  start: { width: 10, height: 10, borderWidth: 1.5, borderColor: red, borderRadius: 5 },
+  connector: { width: 1, flex: 1, marginTop: 3, backgroundColor: '#CC7D86' },
+  stop: { minHeight: 49, flexDirection: 'row', alignItems: 'center' },
+  divider: { borderBottomWidth: 1, borderColor: line },
+  stopLabel: { color: muted, fontSize: 14, minWidth: 37, fontWeight: '500' },
+  terms: { marginTop: -1 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 15, borderBottomWidth: 1, borderColor: line },
+  stacked: { flexDirection: 'column', alignItems: 'stretch', paddingTop: 10 },
+  term: { fontSize: 15, fontWeight: '700', flexShrink: 1, color: ink },
+  counter: { flexDirection: 'row', alignItems: 'center', width: 140, minHeight: 48 },
+  wide: { width: '100%' },
+  adjust: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
+  number: { flex: 1, textAlign: 'center', fontWeight: '700', paddingHorizontal: 2, fontVariant: ['tabular-nums'] },
+  unit: { fontSize: 14, fontWeight: '500', color: muted, paddingRight: 12 },
+  date: { minHeight: 48, flexDirection: 'row', flexShrink: 1, alignItems: 'center', gap: 8 },
+  dateText: { color: red, flexShrink: 1, fontSize: 15, fontWeight: '700' },
+  scene: { minHeight: 101, marginTop: 14, borderRadius: 15, overflow: 'hidden', backgroundColor: '#FFFBF5', justifyContent: 'center' },
+  summary: { backgroundColor: '#FCF3E8', marginTop: 22, minHeight: 109 },
+  hills: { position: 'absolute', bottom: 0, right: 0, width: 198, height: 106, maxWidth: '85%' },
+  mascot: { position: 'absolute', right: 7, bottom: 0 },
+  cost: { paddingLeft: 18, paddingVertical: 15, marginRight: 105 },
+  total: { fontSize: 27, fontWeight: '600', color: ink, letterSpacing: -0.6, fontVariant: ['tabular-nums'] },
+  caption: { marginTop: 6, fontSize: 14, color: '#70443B' },
+  footer: { flexGrow: 1, justifyContent: 'flex-end', paddingTop: 14 },
+  primary: { minHeight: 50, borderRadius: 14, backgroundColor: red, justifyContent: 'center', alignItems: 'center', padding: 10 },
+  pressed: { backgroundColor: '#801528' },
+  action: { color: 'white', fontSize: 16, textAlign: 'center', fontWeight: '700' },
+  warning: { color: red, fontSize: 15, marginVertical: 12 },
+  loading: { color: muted, paddingVertical: 20 },
 });

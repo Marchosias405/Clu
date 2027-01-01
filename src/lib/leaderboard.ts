@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { sessionDataStore } from '../demo/storage';
 import { env } from './env';
 import { assertOfferSession } from './offers';
 import { supabase } from './supabase';
@@ -78,12 +78,13 @@ function markerPrefix(userId: string) {
 export async function readLeaderboard(userId: string): Promise<Leaderboard> {
   // Pause clears the sheet and board. Keep them unavailable until a fresh
   // read can see the settled write, including after a lost response.
+  const storage = sessionDataStore();
   const pending = privacyWrites.get(userId);
   if (pending) await pending;
   const generation = generations.get(userId);
   const prefix = markerPrefix(userId);
   // Only retire keys observed before the server snapshot.
-  const keys = (await AsyncStorage.getAllKeys()).filter(key => key.startsWith(prefix) && uuid.test(key.slice(prefix.length)));
+  const keys = (await storage.getAllKeys()).filter(key => key.startsWith(prefix) && uuid.test(key.slice(prefix.length)));
   const session = await assertOfferSession(userId);
   const { data, error } = await supabase.rpc('get_points_leaderboard')
     .setHeader('Authorization', 'Bearer ' + session.access_token);
@@ -92,8 +93,8 @@ export async function readLeaderboard(userId: string): Promise<Leaderboard> {
   const board = parseBoard(data, userId);
   const key = prefix + board.revision;
   const stale = keys.filter(name => name !== key);
-  if (stale.length) await AsyncStorage.multiRemove(stale);
-  const prior = await AsyncStorage.getItem(key);
+  if (stale.length) await storage.multiRemove(stale);
+  const prior = await storage.getItem(key);
   if (privacyWrites.has(userId) || generations.get(userId) !== generation || (prior === null && keys.includes(key))) {
     throw new Error('Leaderboard privacy changed. Refresh to check it.');
   }
@@ -123,18 +124,19 @@ async function savePrivacy(userId: string, identityPrivate: boolean, revision: s
 }
 
 async function writePrivacy(userId: string, identityPrivate: boolean, revision: string, key: string, recovering: boolean) {
-  if (!recovering && await AsyncStorage.getItem(key) !== null) throw new Error('Refresh to confirm the last privacy save');
+  const storage = sessionDataStore();
+  if (!recovering && await storage.getItem(key) !== null) throw new Error('Refresh to confirm the last privacy save');
   const session = await assertOfferSession(userId);
-  await AsyncStorage.setItem(key, identityPrivate ? 'hide' : 'show');
+  await storage.setItem(key, identityPrivate ? 'hide' : 'show');
   const { data, error } = await saveWithDeadline(session.access_token, identityPrivate, revision);
   if (error) {
-    if (error.code === 'PT409') await AsyncStorage.removeItem(key);
+    if (error.code === 'PT409') await storage.removeItem(key);
     throw error;
   }
   await assertOfferSession(userId);
   const saved = parseBoard(data, userId);
   if (saved.identity_private !== identityPrivate || saved.revision === revision) throw new Error('Preference not confirmed');
-  await AsyncStorage.removeItem(key);
+  await storage.removeItem(key);
   return saved;
 }
 

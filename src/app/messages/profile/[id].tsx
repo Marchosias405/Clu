@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import ScreenHeader from '../../../components/ScreenHeader';
+import { actionButton, actionButtonText } from '../../../constants/actionStyles';
 import { useAuth } from '../../../context/AuthContext';
 import { useSfuVerification } from '../../../context/SfuVerificationContext';
-import { getConversationProfileTarget } from '../../../lib/groupMessagingUi';
+import { getConversationProfileTarget, getConversationStudentReportTarget } from '../../../lib/groupMessagingUi';
 import { isConversationId } from '../../../lib/messageThread';
 import { loadConversationSummary } from '../../../lib/messages';
 import { loadRequestChatContact } from '../../../lib/requestContacts';
@@ -13,7 +14,8 @@ import { loadRequestChatContact } from '../../../lib/requestContacts';
 type ProfileState =
   | { kind: 'loading' | 'error' | 'private' }
   | { kind: 'full'; profileId: string }
-  | { kind: 'request'; name: string; started: string; major?: string | null; year?: number | null };
+  | { kind: 'request'; name: string; started: string; major?: string | null; year?: number | null;
+      report: NonNullable<ReturnType<typeof getConversationStudentReportTarget>> };
 
 export default function ConversationProfile() {
   const { user, draftSessionId } = useAuth();
@@ -30,10 +32,12 @@ function Contact({ userId, conversationId, verified }: { userId: string; convers
   const [profile, setProfile] = useState<ProfileState>({ kind: 'loading' });
   const [active, setActive] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const focused = useRef(false);
   useFocusEffect(useCallback(() => {
+    focused.current = true;
     setActive(AppState.currentState === 'active');
     const listener = AppState.addEventListener('change', state => setActive(state === 'active'));
-    return () => { listener.remove(); setActive(false); };
+    return () => { focused.current = false; listener.remove(); setActive(false); };
   }, []));
   useEffect(() => {
     if (!active) return;
@@ -45,9 +49,11 @@ function Contact({ userId, conversationId, verified }: { userId: string; convers
       if (summary.type !== 'direct' || !target) return setProfile({ kind: 'private' });
       if (target.pathname === '/students/[id]') return setProfile({ kind: 'full', profileId: target.params.id });
 
+      const report = getConversationStudentReportTarget(summary, userId, conversationId);
+      if (!report) return setProfile({ kind: 'private' });
       const contact = await loadRequestChatContact(userId, summary.other_profile_id);
       if (current) setProfile({
-        kind: 'request', name: contact?.displayName ?? summary.other_display_name ?? 'Clu member',
+        kind: 'request', report, name: contact?.displayName ?? summary.other_display_name ?? 'Clu member',
         started: summary.created_at, major: contact?.major, year: contact?.yearOfStudy,
       });
     }
@@ -87,6 +93,11 @@ function Contact({ userId, conversationId, verified }: { userId: string; convers
             month: 'long', day: 'numeric', year: 'numeric',
           })}</Text>
         </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Report student" style={styles.report} onPress={() => {
+          if (focused.current && AppState.currentState === 'active') router.push(profile.report);
+        }}>
+          <Text style={actionButtonText}>Report student</Text>
+        </Pressable>
       </>}
       {profile.kind !== 'loading' && <Pressable accessibilityRole="button" style={styles.action} onPress={back}>
         <Text style={styles.actionText}>Back to messages</Text>
@@ -108,6 +119,7 @@ const styles = StyleSheet.create({
   details: { width: '100%', gap: 8, marginVertical: 14, padding: 22, backgroundColor: '#FAF7F7', borderRadius: 20 },
   field: { textAlign: 'center', fontSize: 17, color: '#2B2525', fontWeight: '600' },
   note: { color: '#635C5C', lineHeight: 22, textAlign: 'center' },
+  report: { ...actionButton, width: '100%' },
   action: { width: '100%', minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: '#9B1C31', borderRadius: 14 },
   actionText: { fontSize: 16, color: 'white', fontWeight: '700' },
 });

@@ -19,16 +19,18 @@ function harness(file, options = {}) {
   let slots = [], cursor = 0, dirty = true, effects = [], tree, props = options.props ?? {};
   const state = { id: 'account-a', saved: [all.find(item => item.slug === 'coding')], failSave: false,
     hideAvailableAt: null, ...options.state };
-  let profile = { id: state.id, displayName: 'Alex', major: 'Computing', yearOfStudy: 2, isDiscoverable: true,
+  let profile = { id: state.id, displayName: 'Alex', major: 'Computing', bio: null, yearOfStudy: 2, isDiscoverable: true,
     avatarPath: null, updatedAt: '2026-01-01T00:00:00Z', ...options.profile };
   const calls = [], interestQueue = [], savedQueue = [];
   const equal = (a, b) => a?.length === b?.length && a.every((item, i) => Object.is(item, b[i]));
   const react = {
-    createElement: (type, properties, ...children) => ({ type, props: { ...properties, children } }),
+    createElement: (type, properties, ...children) => type?.name === 'ProfileBioField'
+      ? type(properties) : ({ type, props: { ...properties, children } }),
     useState(value) { const i = cursor++; if (!slots[i]) slots[i] = { value: typeof value === 'function' ? value() : value };
       return [slots[i].value, next => { const value = typeof next === 'function' ? next(slots[i].value) : next;
         if (!Object.is(value, slots[i].value)) { slots[i].value = value; dirty = true; } }]; },
     useRef(value) { const i = cursor++; if (!slots[i]) slots[i] = { current: value }; return slots[i]; },
+    useMemo(factory, deps) { const i = cursor++; if (!slots[i] || !equal(slots[i].deps, deps)) slots[i] = { value: factory(), deps }; return slots[i].value; },
     useCallback(callback, deps) { const i = cursor++; if (!slots[i] || !equal(slots[i].deps, deps)) slots[i] = { callback, deps }; return slots[i].callback; },
     useEffect(callback, deps) { const i = cursor++; if (!slots[i]) slots[i] = {};
       const slot = slots[i]; if (!equal(slot.deps, deps)) effects.push(() => { slot.cleanup?.(); slot.deps = deps; slot.cleanup = callback(); }); },
@@ -50,6 +52,7 @@ function harness(file, options = {}) {
     replaceProfileSocialLinks: async (id, value) => { calls.push(['social', id, value]); },
   };
   const mocks = {
+    '../lib/serverClock': { serverNow: Date.now, subscribeServerClock: () => () => {} },
     '@/lib/socialSignIn': { isSocialSignup: () => false },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/motion': require('./motion-test-mock.cjs'),
@@ -172,6 +175,19 @@ async function visibilityForm(file, isDiscoverable, hideAvailableAt = null) {
   assert.ok(unknown.content().includes('More interests')); assert.ok(unknown.content().includes('1 selected'));
   pass('future catalog additions remain selectable in a fallback category');
 
+  const retired = { id: 'former', slug: 'former', displayName: 'Old club', isActive: false };
+  const saved = harness('src/components/InterestPicker.tsx', { props: {
+    interests: [retired, ...all], selectedIds: ['coding', 'former', 'unknown'],
+  } });
+  assert.match(saved.content(), /2 selected.*Coding.*Old club \(retired\)/);
+  saved.changeInput('Search interests', 'old club');
+  assert.match(saved.content(), /No interests found/);
+  saved.change({ interests: [{ ...retired, isActive: true }, ...all] });
+  assert.doesNotMatch(saved.content(), /retired|No interests found/);
+  saved.press('Remove Old club');
+  assert.match(saved.content(), /1 selected/);
+  pass('saved interests keep selection order and catalog changes refresh the current search');
+
   const card = harness('src/components/ProfileInterests.tsx', { props: { profileId: 'account-a' } });
   assert.equal(card.find(n => n.type === 'LoadingSkeleton').props.variant, 'interests');
   assert.doesNotMatch(card.content(), /Add a few favorites/);
@@ -195,6 +211,42 @@ async function visibilityForm(file, isDiscoverable, hideAvailableAt = null) {
   await loading; await hook.settle(); assert.ok(hook.value().interestError); assert.deepEqual([...hook.value().selectedInterestIds], ['hiking']);
   await hook.value().loadInterests(); await hook.settle(); assert.equal(hook.value().interestError, null);
   pass('failed catalog loads preserve selections and retry successfully');
+
+  for (const file of ['onboarding', 'settings']) {
+    const page = `src/app/profile/${file}.tsx`;
+    const form = harness(page, { form: true, profile: { bio: file === 'settings' ? 'Reading' : null } });
+    await form.settle();
+    const field = 'About me (optional)';
+    const input = () => form.find(n => n.type === 'TextInput' && n.props.accessibilityLabel === field).props;
+    assert.equal(input().multiline, true);
+    assert.equal(input().value, file === 'settings' ? 'Reading' : '');
+    form.changeInput('Alex Rivera', 'Alex');
+    form.changeInput(field, 'a\r\nb');
+    assert.equal(input().value, 'a\nb');
+    assert.match(form.content(), /3\/150/);
+    const full = '🦝'.repeat(150);
+    form.changeInput(field, full + 'Extra');
+    assert.equal(input().value, full);
+    assert.match(form.content(), /150\/150/);
+    const submit = file === 'settings' ? 'Save Changes' : 'Continue';
+    form.press(submit);
+    await form.settle();
+    const lastSaved = () => form.calls.filter(([kind]) => kind === 'profile').at(-1)[1];
+    assert.equal(lastSaved().bio, full);
+    if (file === 'settings') {
+      form.changeInput(field, '');
+      form.press(submit);
+      await form.settle();
+      assert.equal(lastSaved().bio, '');
+      assert.equal(input().value, '');
+    }
+    form.cleanup();
+    const legacy = harness(page, { form: true, profile: { bio: undefined } });
+    await legacy.settle();
+    assert.doesNotMatch(legacy.content(), /About me/);
+    legacy.cleanup();
+    pass(file + ' displays optional, editable bios, counts Unicode and hides the field on older servers');
+  }
 
   for (const file of ['onboarding', 'settings']) {
     const form = harness(`src/app/profile/${file}.tsx`, { form: true }); await form.settle();

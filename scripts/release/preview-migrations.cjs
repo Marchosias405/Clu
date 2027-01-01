@@ -1,3 +1,4 @@
+const { Buffer } = require('node:buffer');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
@@ -5,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { stripVTControlCharacters } = require('node:util');
-const { project } = require('./preview.cjs');
+const { project, previewCliTarget, badgeFile, noticeFile, endpointFile, stagedBadges } = require('./preview.cjs');
 
 const version = '2.109.1'; // Its dry-run stdout and stderr contracts are tested below.
 const filename = /^\d{14}_[A-Za-z0-9_-]+\.sql$/;
@@ -27,10 +28,10 @@ const safeResume = `exists (select from supabase_migrations.schema_migrations
   and not exists (select from mfa_private.backup_email_attempts)`;
 
 function verifyResume(cli, workdir) {
-  const result = cli(['db', 'query', '--linked', '--workdir', workdir, '--output', 'json',
+  const result = cli(['db', 'query', '--linked', '--workdir', workdir, '--output', 'json', '--agent', 'yes',
     'select (' + safeResume + ') as safe_to_resume']);
-  const { rows } = JSON.parse(result.stdout);
-  assert.ok(Array.isArray(rows) && rows.length === 1 && rows[0]?.safe_to_resume === true, splitError);
+  const { rows, error } = JSON.parse(result.stdout);
+  assert.ok(!error && Array.isArray(rows) && rows.length === 1 && rows[0]?.safe_to_resume === true, splitError);
 }
 
 // The CLI recomputes its plan during push. Even a paired plan may run only
@@ -73,12 +74,19 @@ function parsePlan(stdout, stderr) {
 }
 
 function snapshotPlan(projectRef, workdir, names) {
+  const notice = names.indexOf(noticeFile);
+  if (notice >= 0) assert.ok(names.indexOf(endpointFile) > notice,
+    'Include the versioned badge readers after the offer notice migration.');
   const config = fs.readFileSync(path.join(workdir, 'supabase', 'config.toml'));
   const configHash = sha256(config);
   const files = names.map(name => {
     const file = path.join(workdir, 'supabase', 'migrations', name);
     assert.ok(fs.lstatSync(file).isFile(), 'Expected a regular migration file: ' + name);
     const original = fs.readFileSync(file);
+    if (name === badgeFile) {
+      assert.ok(notice > names.indexOf(badgeFile) && original.equals(stagedBadges()),
+        'Stage the badge readers with null badges and include the notice migration. See docs/preview-deployment.md.');
+    }
     const sql = name === limitsFile ? guardResume(original) : original;
     return { name, sql, hash: sha256(sql) };
   });
@@ -128,8 +136,12 @@ function readOwnerApproval(digest) {
   return hasOwnerApproval(JSON.parse(result.stdout), sha, digest);
 }
 
+// An unavailable pilot may itself need the badge repair before it can be
+// republished. Never install team support or unrelated SQL in recovery mode.
+const pilotRepairs = new Set([noticeFile, '20261227064831_legacy_request_compatibility.sql', endpointFile]);
+
 function guardMigrations(mode, workdir, isApproved, cli, report) {
-  assert.ok(['check', 'apply'].includes(mode), 'Expected check or apply');
+  assert.ok(['check', 'apply', 'repair-only'].includes(mode), 'Expected check, apply or repair-only');
   const db = path.join(workdir, 'supabase');
   const linked = fs.readFileSync(path.join(db, '.temp', 'project-ref'), 'utf8').trim();
   assert.equal(linked, project, 'Unexpected linked Supabase Preview project');
@@ -137,6 +149,10 @@ function guardMigrations(mode, workdir, isApproved, cli, report) {
   const args = ['db', 'push', '--linked', '--include-all'];
   const dry = cli([...args, '--dry-run', '--workdir', workdir]);
   const names = parsePlan(dry.stdout, dry.stderr);
+  if (mode === 'repair-only') {
+    assert.ok(names.every(name => pilotRepairs.has(name)),
+      'Restore the team-capable pilot first. Only an approved request repair plan can run during an outage.');
+  }
   // The first release used a different SFU quota key. Never enable its
   // writer on its own, or assume an interrupted rollout has no old keys.
   const setup = names.findIndex(name => name.startsWith('20261224070500_'));
@@ -149,6 +165,7 @@ function guardMigrations(mode, workdir, isApproved, cli, report) {
     report('Resuming an empty backup email rollout.');
   }
   if (limits >= 0) report('The limits file hash includes the transaction guard in guardResume.');
+  if (names.includes(badgeFile)) report('The staged badge readers return null badges until the notice migration.');
   if (!names.length) {
     report('No pending migrations for Preview ' + linked + '.');
     return;
@@ -185,8 +202,11 @@ function guardMigrations(mode, workdir, isApproved, cli, report) {
 module.exports = { parsePlan, snapshotPlan, guardMigrations, hasOwnerApproval };
 if (require.main === module) {
   try {
+    assert.ok(!process.env.SUPABASE_CLI_BINARY_OVERRIDE, 'Use the pinned Supabase CLI binary');
     const cli = args => {
-      const result = spawnSync('./node_modules/.bin/supabase', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+      const result = spawnSync(process.execPath, [require.resolve('supabase/dist/supabase.js'), ...args], {
+        env: { ...process.env, ...previewCliTarget }, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, windowsHide: true,
+      });
       if (result.error) throw result.error;
       if (result.status !== 0) throw Error('Supabase CLI failed: ' + (result.stderr || result.stdout).trim());
       return result;

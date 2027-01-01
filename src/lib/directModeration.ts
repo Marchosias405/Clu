@@ -20,7 +20,7 @@ export type DirectContext = Standing & {
 };
 const fields: Record<DirectTarget, [string, string][]> = {
   student: [['major', 'Major'], ['year_of_study', 'Year of study'], ['campus', 'Campus'],
-    ['interests', 'Interests'], ['instagram', 'Instagram'], ['linkedin', 'LinkedIn']],
+    ['bio', 'About me'], ['interests', 'Interests'], ['instagram', 'Instagram'], ['linkedin', 'LinkedIn']],
   request: [['title', 'Request'], ['description', 'Description'], ['category', 'Type'], ['points', 'Points'], ['status', 'Status']],
   course_review: [['course_code', 'Course'], ['term_name', 'Term'], ['difficulty', 'Difficulty / 5'], ['workload', 'Workload / 5'], ['grade', 'Grade'], ['comment', 'Review'], ['tips', 'Study tips'], ['instructor', 'Instructor']],
 };

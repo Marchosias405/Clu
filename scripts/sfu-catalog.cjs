@@ -357,7 +357,7 @@ function parseArguments(argv) {
 if (require.main === module) {
   (async () => {
     const options = parseArguments(process.argv.slice(2));
-    if (!options) { console.log("node scripts/sfu-catalog.cjs --output <directory> [--term 2026-fall|2027-spring] [--refresh]\nDefaults to Spring 2027 and reuses cached source responses. --refresh fetches current official data. Never writes to a database."); return; }
+    if (!options) { console.log("node scripts/sfu-catalog.cjs --output <directory> [--term 2026-fall|2027-spring|2027-summer] [--refresh]\nDefaults to Spring 2027 and reuses cached source responses. --refresh fetches current official data. Never writes to a database."); return; }
     const snapshot = await collect(options);
     if (!snapshot.coverage.inventory_complete) process.exitCode = 2;
   })().catch((error) => { console.error(error.message); process.exitCode = 1; });

@@ -84,7 +84,10 @@ jobs:
         run: node --test scripts/test-build-dependencies.cjs
 
       - name: Test Preview deployment safeguards
-        run: node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs
+        run: node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs scripts/release/preview-reader-proof.test.cjs
+
+      - name: Test offline security reporting with synthetic inputs
+        run: node --test scripts/test-security-report.cjs
 
       - name: Check public build settings and private file exclusions
         run: node --test scripts/test-public-client-security.cjs
@@ -191,18 +194,31 @@ jobs:
       - name: Run database tests
         run: ./node_modules/.bin/supabase test db --local
 
+      - name: Verify catalog import atomicity and enrollment preservation
+        run: node scripts/test-sfu-catalog-import.cjs --local
+
+      - name: Verify the recovery checks against the installed schema
+        shell: bash
+        run: |
+          node -e "process.stdout.write(require('./scripts/release/preview-reader-proof.cjs').recoveryQuery())" |
+            docker exec -i supabase_db_CampusClutch psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d postgres |
+            grep -Fx t
+
       - name: Test protected extension relocation on the local database
         run: docker exec -i supabase_db_CampusClutch psql -Xq -U supabase_admin -d postgres < scripts/test-database-guard-extension.sql
 
       - name: Test concurrent table creation and schema renames
         run: python3 scripts/test-database-guard-concurrency.py
 
+      - name: Check points races and team changes during account deletion
+        run: python3 scripts/test-request-points-concurrency.py
+
       - name: Configure the test app for the local API
         run: |
           key=$(./node_modules/.bin/supabase status -o json | jq -er '.PUBLISHABLE_KEY // .ANON_KEY')
           echo "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$key" >> "$GITHUB_ENV"
 
-      - name: Test the two-student workflow against local services
+      - name: Test student and team requests against local services
         run: npm run test:student-journey-local
 
       - name: Test SFU mailbox verification and one-time rewards with local Auth
@@ -262,6 +278,11 @@ jobs:
         run: |
           node scripts/test-messages-realtime-local.cjs
           node scripts/test-notifications-local.cjs
+
+      - name: Test offers and direct messages with disposable students
+        run: |
+          node scripts/test-offers-local.cjs
+          node scripts/test-messages-local.cjs
 
       - name: Enable email confirmation for cross-device Auth tests
         run: |

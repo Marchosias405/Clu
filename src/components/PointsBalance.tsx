@@ -62,7 +62,7 @@ export default function PointsBalance() {
           <Text style={styles.text}>Total points</Text>
         </View>
       </View>
-      {userId && <ReferralInvite key={userId} userId={userId} />}
+      {userId && <ReferralInvite key={userId} userId={userId} refresh={refresh} />}
       {userId && <PointsHistory key={'history:' + userId} userId={userId}>
         <Text style={styles.heading}>Recent activity</Text>
         {visible.history.map(entry => <View key={entry.id} style={styles.row}>

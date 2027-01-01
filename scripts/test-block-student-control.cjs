@@ -17,11 +17,11 @@ const text = node => node == null || typeof node === 'boolean' ? '' : typeof nod
 const nodes = node => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props.children)];
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
 let serial = 0;
-function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
+function harness({ existingBlockOnly = false, retryBlockedRead = false, onReport } = {}) {
   let slots = [], cursor = 0, dirty = true, effects = [], focused = true, tree;
   const focus = new Set(), normal = new Set(), events = new Set(), changes = [], sends = [], storage = new Map(), server = new Map();
-  const config = { offline: false, wait: null, readError: null };
-  const props = { userId: id(1), profileId: id(2), displayName: 'Test student', existingBlockOnly, onChanged: value => changes.push(value) };
+  const config = { offline: false, loseResponse: false, wait: null, readError: null };
+  const props = { userId: id(1), profileId: id(2), displayName: 'Test student', existingBlockOnly, onReport, onChanged: value => changes.push(value) };
   const equal = (a, b) => a?.length === b?.length && a.every((item, index) => Object.is(item, b[index]));
   const react = {
     createElement: (type, properties, ...children) => ({ type, props: { ...properties, children } }),
@@ -43,9 +43,9 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
   const AppState = { currentState: 'active', addEventListener: (_event, handler) => { events.add(handler); return { remove: () => events.delete(handler) }; } };
   const api = {};
   vm.runInNewContext(library, { exports: api, require: name => {
-    if (name === '@react-native-async-storage/async-storage') return {
+    if (name === '../demo/storage') return { sessionDataStore: () => ({
       getItem: async key => storage.get(key) ?? null, setItem: async (key, value) => storage.set(key, value), removeItem: async key => storage.delete(key),
-    };
+    }) };
     if (name === './env') return { env: { supabaseUrl: `https://control-${++serial}.test` } };
     if (name === './offers') return { assertOfferSession: async expected => {
       if (expected !== props.userId) throw Error('Account switched');
@@ -66,6 +66,7 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
         if (config.offline) throw Error('Offline');
         data = { ...data, blocked_by_me: args.p_blocked, interaction_blocked: args.p_blocked, revision: String(BigInt(args.p_expected_revision) + 1n) };
         server.set(key, data);
+        if (config.loseResponse) throw Error('Response lost after saving');
       }
       return { data, error: null };
     } }) } };
@@ -97,6 +98,46 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
     appState(value) { AppState.currentState = value; for (const handler of events) handler(value); render(); } };
 }
 (async () => {
+  let groups = 0;
+  function pass(message) { groups++; console.log('PASS ' + message); }
+  {
+    const ui = {};
+    vm.runInNewContext(compile('src/lib/groupMessagingUi.ts'), { exports: ui });
+    const chat = { id: id(3), type: 'direct', status: 'active', is_request_chat: true,
+      other_profile_id: id(2), last_message_sequence: '0' };
+    const target = ui.getConversationStudentReportTarget(chat, id(1), chat.id);
+    const navigation = [];
+    const app = harness({ onReport: () => navigation.push(target) });
+    await app.settle();
+    app.config.loseResponse = true;
+    app.press('Block student'); app.press('Confirm block'); await app.settle();
+    app.button('Retry saved change');
+    app.press('Report student');
+    assert.equal(navigation.length, 1);
+    assert.equal(navigation[0].pathname, '/safety/report');
+    assert.deepEqual({ ...navigation[0].params }, { targetType: 'student', targetId: id(2), conversationId: chat.id });
+    assert.equal(app.sends.length, 1);
+    assert.equal(app.changes.length, 0);
+    assert.equal(app.storage.size, 1);
+    pass('an empty request chat still opens reporting after a lost block response without retrying');
+  }
+  {
+    let reports = 0;
+    const app = harness({ onReport: () => { reports++; } });
+    await app.settle();
+    app.button('Block student');
+    app.press('Report student');
+    assert.equal(reports, 1);
+    assert.equal(app.sends.length, 0);
+    app.press('Block student');
+    app.button('Report student');
+    app.press('Confirm block'); await app.settle();
+    app.button('Unblock student');
+    app.press('Report student');
+    assert.equal(reports, 2);
+    assert.equal(app.sends.length, 1);
+    pass('DM safety reports work before and after blocking without changing the block');
+  }
   {
     const app = harness({ existingBlockOnly: true });
     app.config.readError = { code: '42501', message: 'Student unavailable' };
@@ -107,7 +148,7 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
     app.resume(); await app.settle();
     app.button('Retry loading block setting');
     assert.equal(app.sends.length, 0);
-    console.log('PASS only the explicit student-unavailable denial hides retries on a stale profile');
+    pass('only the explicit student-unavailable denial hides retries on a stale profile');
   }
   {
     const app = harness({ existingBlockOnly: true, retryBlockedRead: true });
@@ -117,7 +158,7 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
     assert.match(app.content(), /You blocked this student/);
     app.button('Unblock student');
     assert.equal(app.sends.length, 0);
-    console.log('PASS a missing profile still allows retrying the initial block lookup');
+    pass('a missing profile still allows retrying the initial block lookup');
     app.config.offline = true;
     app.press('Unblock student'); app.press('Confirm unblock'); await app.settle();
     app.blur();
@@ -126,14 +167,14 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
     app.button('Retry saved change');
     assert.equal(app.storage.size, 1);
     assert.equal(app.sends.length, 1);
-    console.log('PASS an unavailable peer never hides an unconfirmed saved change');
+    pass('an unavailable peer never hides an unconfirmed saved change');
   }
   {
     const app = harness({ existingBlockOnly: true });
     await app.settle();
     assert.equal(app.content(), '');
     assert.equal(app.sends.length, 0);
-    console.log('PASS no new block action on an unavailable student profile');
+    pass('no new block action on an unavailable student profile');
   }
   {
     const app = harness(); await app.settle();
@@ -146,7 +187,7 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
     app.press('Unblock student'); app.press('Confirm unblock'); await app.settle();
     assert.equal(app.sends.length, 2); assert.equal(app.sends[1].args.p_expected_revision, '1');
     assert.equal(app.changes[1].blocked_by_me, false);
-    console.log('PASS block and unblock require confirmation, retain job policy, and publish confirmed changes');
+    pass('block and unblock require confirmation, retain job policy, and publish confirmed changes');
   }
   for (const transition of ['blur', 'background']) {
     const app = harness(); await app.settle(); app.press('Block student');
@@ -156,7 +197,7 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
     if (transition === 'blur') app.resume(); else app.appState('active');
     await app.settle(); assert.doesNotMatch(app.content(), /Confirm block/);
     app.press('Block student'); app.press('Confirm block'); await app.settle(); assert.equal(app.sends.length, 1);
-    console.log('PASS ' + transition + ' cancels confirmation and refuses a stale confirmation handler');
+    pass(transition + ' cancels confirmation and refuses a stale confirmation handler');
   }
   {
     const app = harness(); await app.settle(); app.config.offline = true;
@@ -166,7 +207,7 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
     const retry = app.button('Retry saved change').props.onPress; retry(); retry(); await app.settle();
     assert.equal(app.sends.length, 2); assert.deepEqual(app.sends[0].args, app.sends[1].args);
     assert.equal(app.changes.length, 1); assert.equal(app.storage.size, 0);
-    console.log('PASS offline retry retains exact intent and rapid retry taps send once');
+    pass('offline retry retains exact intent and rapid retry taps send once');
   }
   {
     const app = harness(); await app.settle(); app.config.wait = deferred();
@@ -174,7 +215,7 @@ function harness({ existingBlockOnly = false, retryBlockedRead = false } = {}) {
     app.switchAccount(id(3)); await app.settle(); app.config.wait.resolve(); await app.settle();
     assert.equal(app.changes.length, 0); assert.doesNotMatch(app.content(), /You blocked/);
     assert.ok(app.button('Block student')); assert.equal(app.storage.size, 1);
-    console.log('PASS an old account response neither changes the new screen nor consumes its saved intent');
+    pass('an old account response neither changes the new screen nor consumes its saved intent');
   }
-  console.log('Block control: 8 groups passed.');
+  console.log(`Block control: ${groups} groups passed.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

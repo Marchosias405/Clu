@@ -78,6 +78,20 @@ export function getConversationProfileTarget(summary: ConversationSummary | null
     : null;
 }
 
+/** A real DM relationship permits reporting even when the full profile is private. */
+export function getConversationStudentReportTarget(
+  summary: ConversationSummary | null, userId: string, conversationId: string,
+) {
+  if (summary?.type !== 'direct' || summary.id !== conversationId || summary.status === 'removed'
+    || summary.other_profile_deleted || !summary.other_profile_id
+    || summary.other_profile_id.toLowerCase() === userId.toLowerCase()) return null;
+  if (!summary.is_request_chat && !summary.blocked_by_me && !/^[1-9]\d*$/.test(summary.last_message_sequence)) return null;
+  return {
+    pathname: '/safety/report',
+    params: { targetType: 'student', targetId: summary.other_profile_id, conversationId },
+  } as const;
+}
+
 function memberWord(count: number): string {
   return count === 1 ? 'member' : 'members';
 }

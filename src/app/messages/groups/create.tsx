@@ -1,3 +1,4 @@
+import { useConfirmation } from "@/context/ConfirmationProvider";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -10,7 +11,6 @@ import React, {
 } from "react";
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   KeyboardAvoidingView,
   Platform,
@@ -149,6 +149,7 @@ function EnabledCreateGroupRoute() {
 }
 
 function CreateGroupScreen({ userId }: { userId: string }) {
+  const confirmAction = useConfirmation();
   const router = useRouter();
   const { courseId } = useLocalSearchParams<{ courseId?: string | string[] }>();
   const requestedCourseId = typeof courseId === "string" && UUID.test(courseId)
@@ -360,13 +361,11 @@ function CreateGroupScreen({ userId }: { userId: string }) {
     }
   };
 
-  const unlockPending = () => Alert.alert(
+  const unlockPending = () => confirmAction(
     "Change this saved request?",
     "The group may already have been created. Retrying is safest. Changing details starts a new request identity and could create a second group.",
-    [
-      { text: "Keep saved request", style: "cancel" },
-      { text: "Change details", style: "destructive", onPress: invalidatePending },
-    ],
+    "Keep saved request",
+    { text: "Change details", style: "destructive", onPress: invalidatePending },
   );
 
   const submit = async () => {

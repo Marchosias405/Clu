@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+import { isDemo } from '../demo/mode';
 import { credentialStorage, webOperationStorage } from './credentialStorage';
 import type { CredentialStore } from './credentialMigration';
 import { env } from './env';
@@ -7,6 +8,7 @@ import { sessionIdFor } from './sessionIdentity';
 
 type Session = { user: { id: string }; access_token: string };
 type Lease = { owner: string; sessionId: string };
+type PendingIntroduction = { clientMessageId: string; body: string };
 type LocalStore = CredentialStore & { getAllKeys(): Promise<readonly string[]> };
 const sealed = 'campusclutch:sealed:v1:';
 
@@ -31,6 +33,9 @@ export function createPrivateDrafts(namespace: string, local: LocalStore, protec
   const isOperation = (name: string) => operationPrefixes.some(prefix => name.startsWith(prefix));
   const storeFor = (name: string) => protectedStore ?? (isOperation(name) ? browserOperations : null);
   const memory = new Map<string, string>();
+  // Only dispatched classmate introductions need to survive route changes.
+  // Keep the retry ID and original text in memory for this login only.
+  const introductions = new Map<string, PendingIntroduction>();
   let current: Lease | null | undefined;
   let tail: Promise<unknown> = Promise.resolve();
   let prepare: (() => Promise<void>) | undefined;
@@ -112,9 +117,12 @@ export function createPrivateDrafts(namespace: string, local: LocalStore, protec
       const adoptLegacy = current === undefined && restored;
       current = next;
       memory.clear();
+      introductions.clear();
       // Capture this transition's cleanup even if another login arrives before
       // it runs. A failed scan is retried before subsequent draft operations.
-      const work = () => sweep(next, adoptLegacy);
+      // A demo still invalidates the old lease and drains queued work. It
+      // must never migrate or remove a real student's drafts.
+      const work = isDemo() ? () => Promise.resolve() : () => sweep(next, adoptLegacy);
       prepare = work;
       return ordered(async () => {
         await work();
@@ -123,8 +131,22 @@ export function createPrivateDrafts(namespace: string, local: LocalStore, protec
     }
     return ordered(ready);
   }
+  function introductionsFor(userId: string, courseId: string) {
+    const lease = current;
+    if (!lease || lease.owner !== userId.toLowerCase()) return null;
+    const key = (peerId: string) => courseId + ':' + peerId;
+    return {
+      get: (peerId: string) => current === lease ? introductions.get(key(peerId)) : undefined,
+      set(peerId: string, attempt: PendingIntroduction) {
+        if (current !== lease) throw new Error('Your draft session has ended.');
+        introductions.set(key(peerId), attempt);
+      },
+      delete: (peerId: string) => current === lease && introductions.delete(key(peerId)),
+    };
+  }
   function forAccount(userId: string): CredentialStore {
     const lease = current;
+    const draftStore = isDemo() ? () => null : storeFor;
     function access<T>(key: string, operation: (physical: string) => Promise<T>) {
       function check() {
         if (!lease || current !== lease || lease.owner !== userId.toLowerCase() || owner(key) !== lease.owner || key.includes(':session:')) {
@@ -142,19 +164,19 @@ export function createPrivateDrafts(namespace: string, local: LocalStore, protec
     }
     return {
       getItem: key => access(key, async name => {
-        const store = storeFor(name);
+        const store = draftStore(name);
         if (!store) return memory.get(name) ?? null;
         const value = await store.getItem(name);
         if (value === null && await local.getItem(sealed + name) !== null) throw new Error('Unable to unlock saved draft.');
         return value;
       }),
       setItem: (key, value) => access(key, async name => {
-        const store = storeFor(name);
+        const store = draftStore(name);
         if (store) await store.setItem(name, value);
         else memory.set(name, value);
       }),
       removeItem: key => access(key, async name => {
-        const store = storeFor(name);
+        const store = draftStore(name);
         if (store) await store.removeItem(name);
         else memory.delete(name);
       }),
@@ -163,9 +185,10 @@ export function createPrivateDrafts(namespace: string, local: LocalStore, protec
   function clearAccount(userId: string) {
     const user = userId.toLowerCase();
     if (current?.owner === user) return setSession(null);
+    if (isDemo()) return ordered(ready);
     return ordered(() => sweep(null, false, user));
   }
-  return { setSession, forAccount, clearAccount, get sessionId() { return current?.sessionId; } };
+  return { setSession, forAccount, introductionsFor, clearAccount, get sessionId() { return current?.sessionId; } };
 }
 
 export const privateDrafts = createPrivateDrafts(env.supabaseUrl, AsyncStorage, Platform.OS === 'web' ? null : credentialStorage, webOperationStorage);

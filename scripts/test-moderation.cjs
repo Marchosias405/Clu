@@ -124,6 +124,17 @@ const fields = () => ({ expectedVersion: 0, status: 'reviewing', note: '  Review
       state.data = { ...receipt(attempt()), ...patch }; await assert.rejects(api.recordModerationDecision(id(1), attempt()));
     }
   });
+  await test('a course review without a reporter note remains visible with its evidence', async () => {
+    const { api, state } = client();
+    const row = { ...summary(), target_type: 'course_review' };
+    state.data = [row];
+    const [item] = await api.listModerationReports(id(1), 'unresolved');
+    assert.deepEqual(plain(item), row);
+    state.data = { ...row, details: '', evidence: { comment: 'Reported review' }, history: [] };
+    const report = await api.getModerationReport(id(1), item.report_id);
+    assert.equal(report.details, '');
+    assert.equal(report.evidence.find(field => field.label === 'Review').value, 'Reported review');
+  });
   await test('older review reports explicitly identify scores not captured in the snapshot', async () => {
     const { api, state } = client();
     state.data = { ...summary(), target_type: 'course_review', details: '', evidence: { difficulty: 99 }, history: [] };

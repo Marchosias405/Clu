@@ -6,7 +6,7 @@ const { expoProject } = require('./preview.cjs');
 const { owner, slug, android } = require('../../app.json').expo;
 
 // The signed Pixel 7 release was built locally and reserved on EAS.
-const lastLocalVersionCode = 30;
+const lastLocalVersionCode = 50;
 const maxVersionCode = 2100000000;
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -126,6 +126,10 @@ if (require.main === module) {
   }));
   const [command, file] = process.argv.slice(2);
   async function run() {
+    if (['submit', 'wait', 'verify'].includes(command)) {
+      assert.match(process.env.TESTED_SHA, /^[a-f0-9]{40}$/);
+      require('./request-team-client.cjs').checkTeamSource(process.env.TESTED_SHA);
+    }
     if (command === 'check-versions') {
       const { floor, counter } = checkVersions(eas);
       console.log('Android versionCode floor: ' + floor + ', Expo counter: ' + counter);

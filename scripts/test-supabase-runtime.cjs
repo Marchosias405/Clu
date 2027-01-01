@@ -27,7 +27,7 @@ const clients = [];
 let checks = 0;
 async function test(name, run) { await run(); checks++; console.log('PASS ' + name); }
 
-function production(os, storage, createClient, browserWindow, returnModule = false) {
+function production(os, storage, createClient, browserWindow, returnModule = false, clockFetch) {
   const modules = {
     '@/lib/crypto': {}, 'react-native-url-polyfill/auto': {},
     '@react-native-async-storage/async-storage': { default: storage, __esModule: true },
@@ -36,10 +36,16 @@ function production(os, storage, createClient, browserWindow, returnModule = fal
     '@/lib/env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
   };
   const globals = browserWindow === undefined ? {} : { window: browserWindow, navigator: { locks: {} } };
+  modules['../demo/mode'] = load('../demo/mode.ts', {});
   modules['./credentialMigration'] = load('credentialMigration.ts', {});
   modules['expo-secure-store'] = storage.keychain;
   modules['react-native-quick-crypto'] = { ...crypto, Buffer };
   modules['./credentialStorage'] = load(os === 'web' ? 'credentialStorage.ts' : 'credentialStorage.native.ts', modules, globals);
+  modules['./serverClock'] = load('serverClock.ts', {
+    './env': modules['@/lib/env'], 'react-native': modules['react-native'], 'base64-js': require('base64-js'),
+  }, { ...globals, Date, performance, AbortController, setTimeout, clearTimeout,
+    fetch: clockFetch ?? (async () => new Response(null, { headers: { Date: new Date().toUTCString() } })),
+  });
   const runtime = load('supabase.ts', modules, globals);
   return returnModule ? runtime : runtime.supabase;
 }
@@ -76,8 +82,8 @@ function nativeStorage() {
   } };
 }
 
-function fakeSession() {
-  const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+function fakeSession(epoch = Date.now()) {
+  const expiresAt = Math.floor(epoch / 1000) + 3600;
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
   return {
     access_token: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: userId, exp: expiresAt })}.synthetic-signature`,
@@ -87,7 +93,7 @@ function fakeSession() {
   };
 }
 
-function realClient(os, storage, browserWindow) {
+function realClient(os, storage, browserWindow, clockFetch) {
   const requests = [];
   const {supabase, reconcileDeletedSession} = production(os, storage, (url, publishableKey, options) => {
     assert.equal(url, backend); assert.equal(publishableKey, key);
@@ -103,7 +109,7 @@ function realClient(os, storage, browserWindow) {
     } });
     clients.push(client);
     return client;
-  }, browserWindow, true);
+  }, browserWindow, true, clockFetch);
   return { supabase, requests, reconcileDeletedSession };
 }
 
@@ -184,6 +190,299 @@ async function syntheticSignIn(client) {
     assert.equal(supplied.values.size, 0);
     assert.equal(first.requests.length, 1);
     assert.equal(next.requests.length, 0);
+  });
+
+  await test('Android clock jumps and a skewed cold start preserve the same live login without refresh loops', async () => {
+    const native = nativeStorage();
+    const first = realClient('android', native.storage);
+    await syntheticSignIn(first.supabase);
+    const initial = await session(first.supabase);
+    const originalNow = Date.now;
+    try {
+      for (const jump of [2 * 3600, 86400, -86400, 0]) {
+        Date.now = () => originalNow() + jump * 1000;
+        const current = await session(first.supabase);
+        assert.equal(current.access_token, initial.access_token);
+        assert.ok(Math.abs(current.expires_at - Date.now() / 1000 - 3600) < 10);
+        const reopened = realClient('android', native.storage);
+        assert.equal((await session(reopened.supabase)).access_token, initial.access_token);
+        assert.equal(reopened.requests.length, 0);
+      }
+      assert.equal(first.requests.length, 1);
+    } finally { Date.now = originalNow; }
+  });
+
+  await test('the installed SDK restores encrypted credentials after a cold-start clock failure', async () => {
+    const native = nativeStorage();
+    const first = realClient('android', native.storage);
+    await syntheticSignIn(first.supabase);
+    const initial = await session(first.supabase);
+    await first.supabase.auth.stopAutoRefresh();
+    const persisted = [...native.values];
+    for (const fail of [
+      () => { throw new Error('Offline'); },
+      () => new Response(null),
+      () => ({ ok: true, redirected: true, headers: new Headers({ Date: 'Sat, 01 Jan 2000 00:00:00 GMT' }) }),
+    ]) {
+      const calls = [];
+      const reopened = realClient('android', native.storage, undefined, async url => {
+        calls.push(url);
+        return fail();
+      });
+      assert.equal((await session(reopened.supabase)).access_token, initial.access_token);
+      assert.equal((await session(reopened.supabase)).refresh_token, initial.refresh_token);
+      assert.deepEqual(calls, [backend + '/auth/v1/settings']);
+      assert.deepEqual(reopened.requests, []);
+      assert.deepEqual([...native.values], persisted);
+      await reopened.supabase.auth.stopAutoRefresh();
+    }
+  });
+
+  await test('web clock fallback is anonymous, preserves raw credentials and recalibrates after an outage', async () => {
+    const origin = 'https://web.invalid';
+    const raw = JSON.stringify(fakeSession());
+    const calls = [];
+    let tick = 0;
+    const clock = load('serverClock.ts', {
+      './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+      'base64-js': require('base64-js'), 'react-native': { Platform: { OS: 'web' } },
+    }, {
+      window: { location: { origin } }, performance: { now: () => tick }, AbortController, setTimeout, clearTimeout,
+      Date: class extends Date { static now() { return Date.now() + 86400000; } },
+      fetch: async (url, options) => {
+        calls.push({ url, options });
+        if (url === origin + '/?clu-clock=1') throw Error('Web clock down');
+        return new Response(null, { headers: tick ? { Date: new Date().toUTCString() } : {} });
+      },
+    });
+    assert.equal(await clock.forAuthScheduler(raw), raw);
+    assert.ok(Number.isFinite(clock.serverNow()), 'offline calendars still render');
+    assert.equal(await clock.forAuthScheduler(raw), raw);
+    assert.equal(calls.length, 2, 'back off instead of blocking each storage read');
+    assert.equal(calls[0].url, origin + '/?clu-clock=1');
+    assert.deepEqual(Object.keys(calls[0].options.headers), ['Accept']);
+    assert.equal(calls[1].url, backend + '/auth/v1/settings');
+    assert.deepEqual(Object.keys(calls[1].options.headers), ['apikey']);
+    assert.equal(calls[1].options.headers.apikey, key);
+    for (const { options } of calls) {
+      assert.equal(options.credentials, 'omit');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.referrerPolicy, 'no-referrer');
+    }
+    tick = 31000;
+    const restored = JSON.parse(await clock.forAuthScheduler(raw));
+    assert.equal(calls.length, 4);
+    assert.ok(Math.abs(clock.serverNow() - Date.now()) < 2000);
+    assert.ok(Math.abs(restored.expires_at - JSON.parse(raw).expires_at - 86400) < 2);
+  });
+
+  await test('web and Android discard stale Date headers after sleep and preserve the offline fallback', async () => {
+    const epoch = Date.parse('2026-12-27T01:00:00Z');
+    const raw = JSON.stringify(fakeSession(epoch));
+    const origin = 'https://web.invalid';
+    const webUrl = origin + '/?clu-clock=1', settings = backend + '/auth/v1/settings';
+    for (const os of ['web', 'android']) {
+      for (const [wallDelay, tickDelay] of [[0, 0], [7200000, 0], [0, 7200000], [7200000, 7200000], [-1000, 0]]) {
+        let wall = epoch + 60000, tick = 0;
+        const urls = [], samples = [];
+        const clock = load('serverClock.ts', {
+          './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+          'base64-js': require('base64-js'), 'react-native': { Platform: { OS: os } },
+        }, {
+          window: { location: { origin } }, AbortController, setTimeout, clearTimeout,
+          Date: class extends Date { static now() { return wall; } }, performance: { now: () => tick },
+          fetch: async url => {
+            urls.push(url);
+            const header = new Date(wall - 62000).toUTCString();
+            wall += wallDelay;
+            tick += tickDelay;
+            return new Response(null, { headers: { Date: header, Age: '2' } });
+          },
+        });
+        clock.subscribeServerClock(() => samples.push(clock.serverNow()));
+        const view = await clock.forAuthScheduler(raw);
+        if (wallDelay || tickDelay) {
+          assert.deepEqual(samples, [], 'a delayed response must not notify clock listeners');
+          assert.equal(view, raw, 'retain the original token expiry offline');
+          assert.equal(await clock.forAuthScheduler(raw), raw);
+          assert.deepEqual(urls, os === 'web' ? [webUrl, settings] : [settings]);
+        } else {
+          assert.deepEqual(samples, [epoch]);
+          assert.equal(JSON.parse(view).expires_at, JSON.parse(raw).expires_at + 60);
+          assert.deepEqual(urls, [os === 'web' ? webUrl : settings]);
+        }
+      }
+    }
+  });
+
+  await test('a fresh Auth grant restores authoritative expiry when all Date headers are hidden', async () => {
+    const grant = fakeSession();
+    const originalNow = Date.now;
+    const calls = [];
+    try {
+      Date.now = () => originalNow() + 86400000;
+      const client = production('android', nativeStorage().storage, sdk.createClient, undefined, false, async url => {
+        calls.push(url);
+        if (url !== backend + '/auth/v1/token?grant_type=password') return new Response(null, { status: 400 });
+        return Response.json(grant);
+      });
+      clients.push(client);
+      await syntheticSignIn(client);
+      const current = await session(client);
+      assert.equal(current.access_token, grant.access_token);
+      assert.ok(Math.abs(current.expires_at - Date.now() / 1000 - 3600) < 10);
+      assert.deepEqual(calls, [backend + '/auth/v1/token?grant_type=password']);
+    } finally { Date.now = originalNow; }
+  });
+
+  await test('delayed Auth grants cannot recalibrate the clock or extend an expired session', async () => {
+    const epoch = Date.parse('2026-12-27T01:00:00Z');
+    const stored = fakeSession(epoch), raw = JSON.stringify(stored);
+    const tokenUrl = backend + '/auth/v1/token?grant_type=refresh_token';
+    // Sleep may pause the monotonic timer, or a wall-clock change may mask elapsed time.
+    for (const [wallDelay, tickDelay] of [[7200000, 7200000], [7200000, 0], [0, 7200000], [-1000, 0]]) {
+      let wall = epoch, tick = 0;
+      const calls = [];
+      const clock = load('serverClock.ts', {
+        './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+        'base64-js': require('base64-js'), 'react-native': { Platform: { OS: 'android' } },
+      }, {
+        AbortController, setTimeout, clearTimeout,
+        Date: class extends Date { static now() { return wall; } }, performance: { now: () => tick },
+        fetch: async url => {
+          calls.push(url);
+          if (url !== tokenUrl) throw Error('Offline');
+          wall += wallDelay;
+          tick += tickDelay;
+          return Response.json(stored);
+        },
+      });
+      const response = await clock.fetchWithAuthClock(tokenUrl);
+      assert.deepEqual(await response.json(), stored);
+      assert.equal(await clock.forAuthScheduler(raw), raw, 'use the original expiry when recalibration fails');
+      assert.deepEqual(calls, [tokenUrl, backend + '/auth/v1/settings']);
+    }
+  });
+
+  await test('a failed clock refresh shares a retry delay and keeps elapsed server time', async () => {
+    let tick = 0, requests = 0;
+    const epoch = Date.parse('2026-12-27T01:00:00Z');
+    const clock = load('serverClock.ts', {
+      './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+      'base64-js': require('base64-js'), 'react-native': { Platform: { OS: 'android' } },
+    }, {
+      Date: class extends Date { static now() { return epoch + tick; } },
+      performance: { now: () => tick }, AbortController, setTimeout, clearTimeout,
+      fetch: async () => {
+        requests++;
+        if (requests === 1 || requests === 3) throw new Error('Offline');
+        return new Response(null, { headers: { Date: new Date(epoch + tick).toUTCString() } });
+      },
+    });
+    const samples = [];
+    const unsubscribe = clock.subscribeServerClock(() => samples.push(clock.serverNow()));
+    await assert.rejects(clock.syncServerClock(), /check server time/);
+    await Promise.all([clock.syncServerClock(), clock.syncServerClock()]);
+    assert.equal(requests, 2);
+    assert.deepEqual(samples, [epoch]);
+    tick += 16 * 60_000;
+    await clock.syncServerClock();
+    tick += 1000;
+    await clock.syncServerClock();
+    assert.equal(requests, 3);
+    assert.equal(clock.serverNow(), epoch + tick);
+    assert.deepEqual(samples, [epoch]);
+    const laterSamples = [];
+    const stopLater = clock.subscribeServerClock(() => laterSamples.push(clock.serverNow()));
+    unsubscribe();
+    tick += 30_000;
+    await clock.syncServerClock();
+    assert.equal(requests, 4);
+    assert.deepEqual(samples, [epoch]);
+    assert.deepEqual(laterSamples, [epoch + tick]);
+    stopLater();
+  });
+
+  await test('sleep and a failed web clock check expire the scheduler view throughout backoff', async () => {
+    const epoch = Date.parse('2026-12-27T01:00:00Z');
+    const stored = fakeSession(epoch);
+    const raw = JSON.stringify(stored);
+    let wall = epoch, tick = 0, reads = 0;
+    const clock = load('serverClock.ts', {
+      './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+      'base64-js': require('base64-js'), 'react-native': { Platform: { OS: 'web' } },
+    }, {
+      window: { location: { origin: 'https://web.invalid' } }, AbortController, setTimeout, clearTimeout,
+      Date: class extends Date { static now() { return wall; } }, performance: { now: () => tick },
+      fetch: async () => {
+        reads++;
+        if (reads === 2 || reads === 3) throw Error('Offline');
+        return new Response(null, { headers: { Date: new Date(wall).toUTCString() } });
+      },
+    });
+    await clock.syncServerClock();
+    // The monotonic timer paused for two hours. Turning the wall clock back
+    // during retry must not revive either the token or the invalid sample.
+    for (wall of [epoch + 7200000, epoch - 86400000, epoch]) {
+      await assert.rejects(clock.syncServerClock(), /check server time/,
+        'a drifted sample cannot establish a deadline after failure or during backoff');
+      assert.equal(clock.serverNow(), epoch, 'the existing estimate stays available for display');
+      const view = JSON.parse(await clock.forAuthScheduler(raw));
+      assert.ok(view.expires_at && view.expires_at * 1000 < wall, 'Auth must refresh on the next read');
+      assert.deepEqual({ ...view, expires_at: stored.expires_at }, stored);
+      assert.equal(reads, 3);
+    }
+    tick = 31000;
+    wall = epoch + 7200000 + tick;
+    const restored = JSON.parse(await clock.forAuthScheduler(raw));
+    assert.equal(reads, 4);
+    assert.equal(restored.expires_at, stored.expires_at);
+  });
+
+  await test('a fresh token repairs a drifted Android clock without repeated SDK refreshes', async () => {
+    const originalNow = Date.now;
+    const epoch = originalNow();
+    const first = fakeSession(epoch), next = fakeSession(epoch + 7200000);
+    const calls = [];
+    const client = production('android', nativeStorage().storage, sdk.createClient, undefined, false, async url => {
+      calls.push(url);
+      if (url === backend + '/auth/v1/token?grant_type=password') return Response.json(first);
+      if (url === backend + '/auth/v1/token?grant_type=refresh_token') return Response.json(next);
+      throw Error('Clock unavailable');
+    });
+    clients.push(client);
+    try {
+      await syntheticSignIn(client);
+      await client.auth.stopAutoRefresh();
+      assert.equal((await session(client)).access_token, first.access_token);
+      Date.now = () => originalNow() + 7200000;
+      assert.equal((await session(client)).access_token, next.access_token);
+      assert.equal((await session(client)).access_token, next.access_token);
+      assert.deepEqual(calls, [backend + '/auth/v1/token?grant_type=password',
+        backend + '/auth/v1/settings', backend + '/auth/v1/token?grant_type=refresh_token']);
+    } finally { Date.now = originalNow; }
+  });
+
+  await test('the phone clock cannot postpone a real server expiry', async () => {
+    const fixture = fakeSession();
+    const claim = Buffer.from(JSON.stringify({ sub: userId, exp: Math.floor(Date.now()/1000)-120 })).toString('base64url');
+    fixture.access_token = 'header.' + claim + '.test';
+    const raw = JSON.stringify(fixture);
+    const module = load('serverClock.ts', {
+      './env': { env: { supabaseUrl: backend, supabasePublishableKey: key } },
+      'base64-js': require('base64-js'), 'react-native': { Platform: { OS: 'android' } },
+    }, { Date: class extends Date { static now() { return Date.now() - 86400000; } },
+      performance, AbortController, setTimeout, clearTimeout,
+      fetch: async (url, options) => {
+        assert.equal(url, backend + '/auth/v1/settings');
+        assert.deepEqual(Object.keys(options.headers), ['apikey']);
+        return new Response(null, { headers: { Date: new Date().toUTCString() } });
+      },
+    });
+    const projected = JSON.parse(await module.forAuthScheduler(raw));
+    assert.ok(projected.expires_at * 1000 < Date.now() - 86400000);
+    assert.equal(projected.access_token, fixture.access_token);
+    assert.equal(projected.refresh_token, fixture.refresh_token);
   });
 
   await test('browser removes legacy plaintext credentials before opening protected storage', async () => {

@@ -110,7 +110,7 @@ function harness(initialMessages = [message(1)], options = {}) {
     getSnapshot: () => state,
     setActive() {},
     setDraft(value) { mutations.push('setDraft'); state = { ...state, draft: value }; subscribers.forEach(listener => listener()); },
-    observe() {},
+    observe(sequence) { mutations.push(['observe', sequence]); },
     refresh() {},
     loadOlder() {},
     send() { mutations.push('send'); },
@@ -195,6 +195,7 @@ function harness(initialMessages = [message(1)], options = {}) {
   };
   const refreshUnread = () => {};
   const modules = {
+    '@/context/ConfirmationProvider': { useConfirmation: () => () => {} },
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
     react,
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
@@ -206,7 +207,6 @@ function harness(initialMessages = [message(1)], options = {}) {
     },
     'react-native': {
       ActivityIndicator: 'ActivityIndicator',
-      Alert: { alert() {} },
       AppState,
       FlatList: 'FlatList',
       KeyboardAvoidingView: 'KeyboardAvoidingView',
@@ -386,6 +386,21 @@ test('initial history layout does not issue a spurious scroll', () => {
   assert.equal(app.offset(), 0);
 });
 
+test('only the newest visible incoming sequence is observed, regardless of row order', () => {
+  const app = harness();
+  const changed = app.flatList().props.onViewableItemsChanged;
+  changed({ viewableItems: [
+    { item: message(9), isViewable: true },
+    { item: message(12, A), isViewable: true },
+    { item: message(11), isViewable: false },
+    { item: message(10), isViewable: true },
+    { item: message(8), isViewable: true },
+  ] });
+  changed({ viewableItems: [] });
+  app.patchState({ messages: [] });
+  assert.deepEqual(app.mutations, [['observe', '10']]);
+});
+
 test('outgoing bubbles distinguish sent time, dated reads and undated legacy reads', () => {
   const own = message(1, A), incoming = message(2, B), app = harness([incoming, own]);
   const render = item => textOf(app.flatList().props.renderItem({ item }));
@@ -555,6 +570,25 @@ test('unverified classmates retain history and safety but cannot compose or retr
   assert.ok(controls.some(node => node.props.selectable && textOf(node).includes('support@joinclu.app')));
   controls.find(node => node.type === 'Pressable' && textOf(node).includes('Verify your SFU email')).props.onPress();
   assert.equal(app.navigation[0], '/profile/verify-sfu');
+});
+
+test('the shield reports the current DM peer without sending a message or exposing profile details', () => {
+  for (const verification of ['verified', 'unverified']) {
+    const app = harness([], { verification });
+    app.patchState({ summary: { ...app.snapshot().summary, is_request_chat: true }, draft: 'Keep this' });
+    nodes(app.tree()).find(node => node.props.accessibilityLabel === 'Conversation safety options').props.onPress();
+    app.patchState({});
+    const report = nodes(app.tree()).find(node => node.type === 'BlockStudentControl').props.onReport;
+    report();
+    assert.equal(app.navigation[0].pathname, '/safety/report');
+    assert.deepEqual({ ...app.navigation[0].params }, { targetType: 'student', targetId: B, conversationId: CHAT });
+    assert.equal(app.snapshot().draft, 'Keep this');
+    assert.deepEqual(app.mutations, []);
+    app.patchState({ summary: { ...app.snapshot().summary, status: 'removed' } });
+    report();
+    assert.equal(app.navigation.length, 1);
+    assert.ok(!nodes(app.tree()).some(node => node.props.accessibilityLabel === 'Conversation safety options'));
+  }
 });
 
 test('request contacts open by conversation ID before and after a send, retaining safety and drafts', () => {

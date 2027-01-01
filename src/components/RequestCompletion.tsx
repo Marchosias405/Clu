@@ -1,6 +1,7 @@
+import { useConfirmation } from '@/context/ConfirmationProvider';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useRequests } from '../context/RequestsContext';
 import { cancelAcceptedHelp, completeRequest, loadRequestReservation, pointsError, type RequestReservation } from '../lib/points';
@@ -9,6 +10,7 @@ import type { CampusRequest } from '../types';
 type Props = { request: CampusRequest; disabled?: boolean; onChanged: () => Promise<void> };
 
 export default function RequestCompletion({ request, disabled = false, onChanged }: Props) {
+  const confirmAction = useConfirmation();
   const { user } = useAuth();
   const { invalidate } = useRequests();
   const userId = user?.id;
@@ -45,6 +47,7 @@ export default function RequestCompletion({ request, disabled = false, onChanged
 
   useFocusEffect(useCallback(() => {
     active.current = true;
+    setSaving(mutation.current);
     ++focusEpoch.current;
     void refresh();
     const timer = setInterval(() => { void refresh(); }, 60000);
@@ -70,11 +73,12 @@ export default function RequestCompletion({ request, disabled = false, onChanged
       if (active.current && current.current.scope === scope && focusEpoch.current === epoch) setError(pointsError(failure));
     } finally {
       mutation.current = false;
-      if (current.current.scope === scope) setSaving(false);
-      if (active.current && current.current.scope === scope) {
+      if (current.current.scope === scope) {
+        if (active.current) setSaving(false);
+        // Leaving Offers changes the focus epoch. Even a lost response can
+        // follow a transfer, so let each reader recheck its own focus.
         if (committed || focusEpoch.current !== epoch) {
-          await refresh();
-          if (active.current && current.current.scope === scope) await current.current.onChanged();
+          await Promise.all([refresh(), current.current.onChanged()]);
         }
       }
     }
@@ -83,21 +87,19 @@ export default function RequestCompletion({ request, disabled = false, onChanged
   const confirm = () => {
     if (!ready || !owner || visible?.status !== 'reserved' || request.status !== 'accepted') return;
     const epoch = focusEpoch.current;
-    Alert.alert('Confirm work completed?',
-      `Confirm only after the helper has finished. This transfers ${visible.amount} reserved points to the helper and completes the request. You cannot reopen it afterward.`, [
-        { text: 'Not yet', style: 'cancel' },
-        { text: 'Confirm and transfer', onPress: () => { void perform('complete', epoch); } },
-      ]);
+    confirmAction('Confirm work completed?',
+      `Confirm only after the helper has finished. This transfers ${visible.amount} reserved points to the helper and completes the request. You cannot reopen it afterward.`, 'Not yet',
+      { text: 'Confirm and transfer', onPress: () => { void perform('complete', epoch); } },
+    );
   };
 
   const confirmCancellation = () => {
     if (!ready || !helper || visible?.status !== 'reserved' || request.status !== 'accepted') return;
     const epoch = focusEpoch.current;
-    Alert.alert('Cancel your accepted help?',
-      `This ends your assignment. You will not receive the ${visible.amount} points; they return to the poster’s available balance. The request reopens for fresh offers unless its deadline has passed, when it becomes expired. You and the poster can still rate this cancelled assignment.`, [
-        { text: 'Keep helping', style: 'cancel' },
-        { text: 'Cancel my help', style: 'destructive', onPress: () => { void perform('cancel', epoch); } },
-      ]);
+    confirmAction('Cancel your accepted help?',
+      `This ends your assignment. You will not receive the ${visible.amount} points; they return to the poster’s available balance. The request reopens for fresh offers unless its deadline has passed, when it becomes expired. You and the poster can still rate this cancelled assignment.`, 'Keep helping',
+      { text: 'Cancel my help', style: 'destructive', onPress: () => { void perform('cancel', epoch); } },
+    );
   };
 
   // A former helper can read the request to rate an earlier assignment without joining the current one.

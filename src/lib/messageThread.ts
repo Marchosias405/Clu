@@ -56,7 +56,8 @@ function savedDraft(raw: string | null): SavedDraft {
   return { version: 1, draft: value.draft, pending: value.pending };
 }
 function merged(previous: ConversationMessage[], incoming: ConversationMessage[]) {
-  const byId = new Map(previous.map(row => [row.id, row]));
+  const byId = new Map<string, ConversationMessage>();
+  previous.forEach(row => byId.set(row.id, row));
   incoming.forEach(row => byId.set(row.id, row));
   return [...byId.values()].sort((a, b) => compareSequences(b.sequence, a.sequence));
 }
@@ -118,16 +119,20 @@ export function createMessageThread(userId: string, conversationId: string, deps
     if (!active || epoch !== focus || state.summary?.type !== 'direct') return;
     // A receipt is immutable once known. Refresh all still-unread loaded rows,
     // including older pages, without downloading their message bodies again.
-    const ids = state.messages.filter(row => row.sender_id === userId && !state.readReceipts[row.id]?.is_read).map(row => row.id);
+    const ids: string[] = [];
+    for (const row of state.messages) {
+      if (row.sender_id === userId && !state.readReceipts[row.id]?.is_read) ids.push(row.id);
+    }
     try {
       for (let offset = 0; offset < ids.length; offset += 50) {
         const receipts = await deps.loadReadReceipts(userId, conversationId, ids.slice(offset, offset + 50));
         if (!active || epoch !== focus || state.summary?.type !== 'direct') return;
+        if (!receipts.some(receipt => receipt.is_read)) continue;
         const known = { ...state.readReceipts };
         for (const receipt of receipts) if (receipt.is_read) known[receipt.message_id] = receipt;
         emit({ readReceipts: known });
       }
-      if (active && epoch === focus) emit({ receiptError: '' });
+      if (active && epoch === focus && state.receiptError) emit({ receiptError: '' });
     } catch {
       if (active && epoch === focus) emit({ receiptError: 'Unable to refresh read receipts. Refresh the conversation to retry.' });
     }
@@ -141,14 +146,15 @@ export function createMessageThread(userId: string, conversationId: string, deps
     try {
       const [summary, first] = await Promise.all([deps.loadSummary(userId, conversationId), deps.loadPage(userId, conversationId)]);
       if (!valid(ticket, focus)) return;
-      let rows = first.items, tail = first;
+      const rows = first.items.slice();
+      let tail = first;
       const previousNewest = newestFetched;
       // Fill any gap since the last visit before merging into already loaded history.
       while (previousNewest && tail.hasMore && tail.nextCursor
         && tail.items.length && compareSequences(tail.items[tail.items.length - 1].sequence, previousNewest) > 0) {
         tail = await deps.loadPage(userId, conversationId, { beforeSequence: tail.nextCursor });
         if (!valid(ticket, focus)) return;
-        rows = [...rows, ...tail.items];
+        rows.push(...tail.items);
       }
       const hadHistory = state.messages.length > 0;
       newestFetched = rows[0]?.sequence ?? newestFetched ?? '0';
@@ -196,7 +202,8 @@ export function createMessageThread(userId: string, conversationId: string, deps
     if (!active || !state.restored || state.pending || sendBusy) return;
     emit({ draft, sendError: '' });
     void mutateStorage(current => current.pending ? current : { version: 1, draft, pending: null })
-      .then(() => emit({ storageError: '' })).catch(() => emit({ storageError: STORAGE_ERROR }));
+      .then(() => { if (state.storageError) emit({ storageError: '' }); })
+      .catch(() => emit({ storageError: STORAGE_ERROR }));
   }
 
   async function send() {
@@ -221,7 +228,7 @@ export function createMessageThread(userId: string, conversationId: string, deps
         return { version: 1, draft: state.draft, pending };
       });
       persisted = true;
-      emit({ storageError: '' });
+      if (state.storageError) emit({ storageError: '' });
       if (!active || epoch !== focus) return;
       const row = await deps.send(userId, { conversationId, ...pending });
       // Clear only this confirmed submission, including when its original screen has been left.
@@ -264,7 +271,10 @@ export function createMessageThread(userId: string, conversationId: string, deps
     const focus = epoch;
     try {
       const cursor = await deps.markRead(userId, conversationId, sequence);
-      if (active && epoch === focus) { readThrough = cursor; emit({ readError: '' }); }
+      if (active && epoch === focus) {
+        readThrough = cursor;
+        if (state.readError) emit({ readError: '' });
+      }
     } catch { if (active && epoch === focus) emit({ readError: 'Unable to update unread status. Refresh to retry.' }); }
     finally {
       readBusy = false;

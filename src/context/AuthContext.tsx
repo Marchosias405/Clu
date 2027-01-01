@@ -26,6 +26,7 @@ type SignUpResult = {
 };
 
 type AuthContextValue = {
+  isDemo?: boolean;
   session: Session | null;
   draftSessionId: string | undefined;
   user: User | null;
@@ -54,6 +55,20 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | undefined>(
   undefined
 );
+
+// A sample session never subscribes to Auth, receives cross-tab credentials,
+// or offers a real account operation. Its sign-out discards the sample runtime.
+export function SampleAuthProvider({ session, exit, children }: {
+  session: Session; exit: () => Promise<null>; children: React.ReactNode;
+}) {
+  const unavailable = async () => { throw new Error('Exit the demo to manage an account'); };
+  return <AuthContext.Provider value={{
+    isDemo: true, session, user: session.user, draftSessionId: privateDrafts.sessionId,
+    isRestoringSession: false, restorationError: null, isPasswordRecovery: false,
+    signIn: unavailable, signUp: unavailable, resendVerification: unavailable,
+    requestPasswordReset: unavailable, retrySessionRestore: unavailable, signOut: exit,
+  }}>{children}</AuthContext.Provider>;
+}
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();

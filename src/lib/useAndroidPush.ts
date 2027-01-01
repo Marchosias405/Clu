@@ -2,8 +2,8 @@ import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { DevicePushToken, NotificationResponse } from 'expo-notifications';
-import { androidPushToken } from './androidPush';
-import { loadPushSettings, openPushNotification, refreshPushDevice } from './notifications';
+import { refreshAndroidPush } from './androidPush';
+import { openPushNotification } from './notifications';
 
 export function useAndroidPush(userId?: string) {
   const router = useRouter();
@@ -15,10 +15,7 @@ export function useAndroidPush(userId?: string) {
     const seen = new Set<string>();
     async function refresh(deviceToken?: DevicePushToken) {
       try {
-        const settings = await loadPushSettings(account);
-        if (!active || !settings.registered || !settings.push_enabled) return;
-        const token = await androidPushToken(false, deviceToken);
-        if (active && token) await refreshPushDevice(account, token);
+        await refreshAndroidPush(account, () => active, deviceToken);
       } catch { /* Offline refresh retries on foreground. */ }
     }
     async function start() {

@@ -1,3 +1,4 @@
+import { serverNow, syncServerClock } from './serverClock';
 import '@/lib/crypto';
 import { createClient, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
@@ -7,6 +8,7 @@ import { readFactors, verifiedTotpFactors, verifyTotp } from './mfa';
 import type { SocialProvider } from './socialSignIn';
 
 const callback = '/auth/social-callback';
+const proofLifetimeMs = 5 * 60_000;
 const supported: SocialProvider[] = ['google', 'discord'];
 class VerificationNotice extends Error {}
 export const providerNames = { google: 'Google', discord: 'Discord' };
@@ -111,10 +113,14 @@ export async function verifyDeletionProvider(user: User, provider: SocialProvide
     }
 
     const session = login.data.session;
-    const expiresAt = Date.now() + 5 * 60_000;
+    await syncServerClock();
+    const expiresAt = serverNow() + proofLifetimeMs;
+    // The elapsed timer behind serverNow can pause during device sleep.
+    // Wall time may shorten this window but can never extend the server deadline.
+    const wallExpiresAt = Date.now() + proofLifetimeMs;
     let used = false;
     function checkActive(account: string) {
-      if (disposed || user.id !== account || Date.now() >= expiresAt) {
+      if (disposed || user.id !== account || serverNow() >= expiresAt || Date.now() >= wallExpiresAt) {
         throw new Error('Verify your account again before deleting.');
       }
     }

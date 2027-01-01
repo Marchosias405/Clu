@@ -235,6 +235,53 @@ function conversationPeer(userId: string, otherProfileId: string) {
   return otherId;
 }
 
+/** Require an outbound message, or the exact send when reconciling a pending introduction. */
+export async function findSentClassmateConversation(
+  userId: string, otherProfileId: string, clientMessageId?: string,
+): Promise<string | null> {
+  const actor = uuid(userId, 'account'), peer = conversationPeer(actor, otherProfileId);
+  const clientId = clientMessageId === undefined ? undefined : uuid(clientMessageId, 'message');
+  const [low, high] = actor < peer ? [actor, peer] : [peer, actor];
+  const { access_token: pairToken } = await messagingSession(actor);
+  try {
+    const pair = await supabase.from('direct_conversation_pairs')
+      .select('conversation_id,user_low_id,user_high_id')
+      .eq('user_low_id', low).eq('user_high_id', high).limit(2)
+      .setHeader('Authorization', `Bearer ${pairToken}`);
+    if (pair.error) throw pair.error;
+    const id = parse(() => {
+      const matches = rows(pair.data, 1);
+      if (!matches.length) return null;
+      const row = record(matches[0]);
+      if (row.user_low_id !== low || row.user_high_id !== high) throw new Error();
+      return uuid(row.conversation_id, 'conversation');
+    });
+    if (!id) return null;
+
+    const { access_token: messageToken } = await messagingSession(actor);
+    const query = supabase.from('messages')
+      .select(clientId ? 'conversation_id,sender_id,client_message_id' : 'conversation_id,sender_id')
+      .eq('conversation_id', id).eq('sender_id', actor);
+    const sent = await (clientId ? query.eq('client_message_id', clientId) : query).limit(1)
+      .setHeader('Authorization', `Bearer ${messageToken}`);
+    if (sent.error) throw sent.error;
+    return parse(() => {
+      const matches = rows(sent.data, 1);
+      if (!matches.length) return null;
+      const row = record(matches[0]);
+      if (row.conversation_id !== id || row.sender_id !== actor) throw new Error();
+      if (clientId && row.client_message_id !== clientId) throw new Error();
+      return id;
+    });
+  } catch (error) {
+    const failure = safeError(error);
+    if (failure.code !== 'UNCONFIRMED') throw failure;
+    throw new MessagingError('LOOKUP_UNAVAILABLE', 'Unable to check this conversation. Refresh and try again.');
+  } finally {
+    await messagingSession(actor);
+  }
+}
+
 export async function startDirectConversation(userId: string, otherProfileId: string): Promise<string> {
   const data = await call(userId, 'start_direct_conversation', { p_other_profile_id: conversationPeer(userId, otherProfileId) });
   return parse(() => uuid(data, 'conversation'));
@@ -364,17 +411,18 @@ export async function loadMessageReadReceipts(userId: string, conversationId: st
   const id = uuid(conversationId, 'conversation');
   if (!Array.isArray(messageIds) || messageIds.length < 1 || messageIds.length > 50) invalid('Choose 1 to 50 messages.');
   const ids = messageIds.map(value => uuid(value, 'message'));
-  if (new Set(ids).size !== ids.length) invalid('Choose distinct messages.');
+  const remaining = new Set(ids);
+  if (remaining.size !== ids.length) invalid('Choose distinct messages.');
   const data = await call(userId, 'get_message_read_receipts', { p_conversation_id: id, p_message_ids: ids });
   return parse(() => {
     const receipts = rows(data, ids.length).map(value => {
       const row = record(value), messageId = uuid(row.message_id, 'message');
-      if (!ids.includes(messageId) || typeof row.is_read !== 'boolean') throw new Error();
+      if (!remaining.delete(messageId) || typeof row.is_read !== 'boolean') throw new Error();
       const readAt = row.read_at === null ? null : timestamp(row.read_at);
       if (!row.is_read && readAt !== null) throw new Error();
       return { message_id: messageId, is_read: row.is_read, read_at: readAt };
     });
-    if (receipts.length !== ids.length || new Set(receipts.map(row => row.message_id)).size !== ids.length) throw new Error();
+    if (remaining.size) throw new Error();
     return receipts;
   });
 }

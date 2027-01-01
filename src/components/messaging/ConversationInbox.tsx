@@ -89,9 +89,14 @@ function AccountInbox({ userId, verified, selectedId }: InboxProps & { userId: s
   }, [loadInvitationPreview, model]);
 
   const query = search.trim().toLocaleLowerCase();
-  const available = state.items.filter(item => GROUP_MESSAGING_ENABLED || item.type === 'direct');
-  const visible = available.filter(item => (!unreadOnly || item.unread_count > 0)
-    && conversationMatchesSearch(item, query));
+  const available = useMemo(() => GROUP_MESSAGING_ENABLED ? state.items
+    : state.items.filter(item => item.type === 'direct'), [state.items]);
+  const visible = useMemo(() => {
+    if (!query && !unreadOnly) return available;
+    return available.filter(item => (!unreadOnly || item.unread_count > 0)
+      && (!query || conversationMatchesSearch(item, query)));
+  }, [available, query, unreadOnly]);
+  const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
   const findClassmates = () => router.push('/(tabs)/courses');
   const openConversation = (id: string) => {
     if (id === selectedId) return;
@@ -186,7 +191,7 @@ function AccountInbox({ userId, verified, selectedId }: InboxProps & { userId: s
             <View style={styles.body}>
               <View testID="conversation-row-heading" style={styles.topRow}>
                 <Text style={[styles.name, unread && styles.bold]}>{name}</Text>
-                <Text style={styles.time}>{new Date(item.last_activity_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
+                <Text style={styles.time}>{date.format(new Date(item.last_activity_at))}</Text>
               </View>
               <Text style={group ? styles.groupMeta : styles.muted}>{presentation.subtitle}</Text>
               <Text style={[styles.preview, unread && styles.bold]} numberOfLines={2}>{presentation.preview}</Text>

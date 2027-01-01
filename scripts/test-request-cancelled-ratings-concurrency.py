@@ -12,12 +12,19 @@ import subprocess
 import time
 import uuid
 
+if not __debug__:
+    raise SystemExit('Run the concurrency tests with Python assertions enabled.')
+
 PSQL = shutil.which('psql')
 if not PSQL:
     raise SystemExit('Install PostgreSQL client tools (psql) first.')
-ENV = dict(os.environ, PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith('PG')}
+ENV.update(PGHOSTADDR='127.0.0.1', PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+PORT = os.environ.get('CAMPUSCLUTCH_TEST_DB_PORT', '54322')
+if not PORT.isascii() or not PORT.isdigit() or not 1024 <= int(PORT) <= 65535:
+    raise SystemExit('Invalid local database port.')
 ARGS = [PSQL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
-        '-p', '54322', '-U', 'postgres', '-d', 'postgres']
+        '-p', PORT, '-U', 'postgres', '-d', 'postgres']
 users = [str(uuid.uuid4()) for _ in range(3)]
 
 
@@ -123,7 +130,8 @@ def race(request, calls):
 
 try:
     for user in users:
-        sql(f"insert into auth.users(id,email,email_confirmed_at) values('{user}','{user}@cancelled-rating-race.local',now()); "
+        sql(f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) "
+            f"values('{user}','cancelled-ratings-test-{user}@sfu.ca',now(),jsonb_build_object('provider','email')); "
             f"update public.profiles set display_name='Cancelled Rating Race Tester',major='Testing',year_of_study=2,"
             f"campus_id=(select id from public.campuses where slug='burnaby') where id='{user}';")
 
@@ -192,6 +200,25 @@ try:
 
     request, offer = fixture()
     sql(cancel(request))
+    before = [wallet(user) for user in users]
+    calls = [as_user(users[0], f"select public.submit_individual_request_rating('{request}',1,{score})")
+             for score in (1, 5)]
+    results = race(request, calls)
+    assert sum(r.returncode == 0 for r in results) == 1, [r.stderr for r in results]
+    score = 1 if results[0].returncode == 0 else 5
+    rows = ratings(request)
+    assert len(rows) == 1 and rows[0]['score'] == score and rows[0]['published_at'] is not None
+    received = json.loads(value(as_user(users[1],
+        f"select c from public.get_my_request_rating_contexts_v2('{request}',20,0) c where (c->>'offer_round')::integer=1")))
+    assert received['outcome'] == 'cancelled' and received['received_score'] == score
+    assert received['my_score'] is None and not received['published']
+    assert context(users[1], request)['received_score'] is None
+    assert [wallet(user) for user in users] == before and ledger_count(request) == 0
+    print('PASS competing individual ratings publish only the winning score for the cancelled assignment', flush=True)
+    remove_request(request)
+
+    request, offer = fixture()
+    sql(cancel(request))
     sql(rate(users[0], request, 3))
     next_offer = value(as_user(users[2], f"select public.create_my_request_offer_for_terms('{request}',2,10)"))
     before = [wallet(user)[0] for user in users]
@@ -238,10 +265,18 @@ try:
     print('PASS conflicting historical cancelled scores preserve the first committed choice privately', flush=True)
     remove_request(request)
 finally:
-    sql('delete from public.notifications where recipient_id in (' + ','.join(f"'{u}'" for u in users) + ')')
-    sql('delete from public.requests where owner_id in (' + ','.join(f"'{u}'" for u in users) + ')')
-    for user in users:
-        sql(f"delete from points_private.starter_grant_claims where email_fingerprint="
-            f"points_private.email_fingerprint('{user}@cancelled-rating-race.local')")
-        sql(f"delete from auth.users where id='{user}'")
+    # Restrict cleanup to the exact generated login and its own records.
+    ids = ','.join(f"'{user}'" for user in users)
+    sql(f"""begin;
+        create temporary table fixture_users on commit drop as
+          select id, points_private.email_fingerprint(email) as fingerprint from auth.users
+          where id in ({ids}) and email = 'cancelled-ratings-test-' || id::text || '@sfu.ca';
+        delete from public.notifications where recipient_id in (select id from fixture_users);
+        delete from public.requests where owner_id in (select id from fixture_users);
+        delete from auth.users where id in (select id from fixture_users);
+        delete from realtime.messages where topic in (
+          select 'messages:' || id from fixture_users union all select 'notifications:' || id from fixture_users);
+        delete from points_private.returning_balances where email_fingerprint in (select fingerprint from fixture_users);
+        delete from points_private.starter_grant_claims where email_fingerprint in (select fingerprint from fixture_users);
+        commit;""")
     print('Temporary cancelled-rating concurrency fixtures removed.', flush=True)

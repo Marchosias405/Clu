@@ -4,7 +4,9 @@ Open **Profile → Admin tools → Course catalog**. The first source is Simon F
 
 ## Add an announced semester
 
-1. Choose **Add semester**. Enter the calendar year, Spring, Summer or Fall, and the official start and end dates including exams. Use the university calendar. The app never estimates dates from a prior year.
+1. Choose **Add semester**. Select the year with **Earlier year** or **Later year**, then choose **Spring**, **Summer** or **Fall**. Check the dates shown below the seasons.
+   - For SFU terms with [reviewed dates](../src/lib/semesterDates.ts), Clu fills in those dates.
+   - For other terms, Clu uses four full months. Spring runs January through April, Summer runs May through August, and Fall runs September through December.
 2. Choose whether to turn on **Weekly refresh**. It starts off. Save the semester. This makes the calendar entry visible immediately. A matching historical review placeholder keeps its original ID. The server rejects duplicate terms, past semesters, dates outside the chosen year and overlapping date ranges.
 3. Choose **Fetch from SFU**. A server process collects published outlines. You can leave the app while it runs. The screen checks every ten seconds while waiting. **Refresh status** reloads the latest state.
 4. Open **Review changes**. Each page covers up to 30 offerings. Compare titles, campuses, units, delivery modes, sections and active status. A campus change appears as a new offering alongside a missing one. Missing rows stay intact. A previously closed or archived offering that reappears will be marked as changing to active.

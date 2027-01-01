@@ -1,11 +1,13 @@
+import ProfileBioField from "@/components/ProfileBioField";
 import ProfileRegion from "@/components/ProfileRegion";
 import ProfileVisibilitySetting from "@/components/ProfileVisibilitySetting";
 import { MotionPressable as Pressable } from '@/components/motion';
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
+import { useProfileAvatar } from "@/hooks/useProfileAvatar";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -20,7 +22,6 @@ import {
 import ScreenHeader from "@/components/ScreenHeader";
 import { useProfile } from "@/context/ProfileContext";
 import {
-  getProfileAvatarSignedUrl,
   replaceProfileAvatar,
 } from "@/lib/avatars";
 import { replaceProfileInterests } from "@/lib/profiles";
@@ -66,16 +67,13 @@ export default function ProfileSettingsScreen() {
 }
 
 function ProfileForm() {
+  const { isDemo } = useAuth();
   const router = useRouter();
   const { profile, saveProfile } = useProfile();
   const profileId = profile?.id;
-  const [avatarSignedUrl, setAvatarSignedUrl] = useState<string | null>(null);
+  const { avatarSignedUrl, isLoadingAvatar, avatarError } = useProfileAvatar(profile?.avatarPath);
   const [selectedAvatar, setSelectedAvatar] =
     useState<ImagePicker.ImagePickerAsset | null>(null);
-  const [isLoadingAvatar, setIsLoadingAvatar] = useState(
-    Boolean(profile?.avatarPath)
-  );
-  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   const [displayName, setDisplayName] = useState(
     profile?.displayName ?? ""
@@ -84,6 +82,7 @@ function ProfileForm() {
   const [yearOfStudy, setYearOfStudy] = useState<number | null>(
     profile?.yearOfStudy ?? null
   );
+  const [bioDraft, setBioDraft] = useState<string>();
   const visibility = useProfileVisibility(profile);
 
   const { interests, selectedInterestIds, setSelectedInterestIds,
@@ -96,50 +95,6 @@ function ProfileForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    let isActive = true;
-
-    const loadAvatar = async () => {
-      if (!profile?.avatarPath) {
-        if (isActive) {
-          setAvatarSignedUrl(null);
-          setAvatarError(null);
-          setIsLoadingAvatar(false);
-        }
-
-        return;
-      }
-
-      setIsLoadingAvatar(true);
-      setAvatarError(null);
-
-      try {
-        const signedUrl = await getProfileAvatarSignedUrl(
-          profile.avatarPath
-        );
-
-        if (isActive) {
-          setAvatarSignedUrl(signedUrl);
-        }
-      } catch {
-        if (isActive) {
-          setAvatarSignedUrl(null);
-          setAvatarError("Unable to load your profile photo.");
-        }
-      } finally {
-        if (isActive) {
-          setIsLoadingAvatar(false);
-        }
-      }
-    };
-
-    void loadAvatar();
-
-    return () => {
-      isActive = false;
-    };
-  }, [profile?.avatarPath]);
 
   const toggleInterest = (interestId: string) => {
     setSelectedInterestIds((current) => {
@@ -184,7 +139,6 @@ function ProfileForm() {
       }
 
       setSelectedAvatar(asset);
-      setAvatarError(null);
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     }
@@ -264,12 +218,14 @@ function ProfileForm() {
 
       const updated = await saveProfile({
         displayName: normalizedName,
+        bio: bioDraft,
         major: normalizedMajor || null,
         yearOfStudy,
         isDiscoverable: visibility.update,
         shareForFourHours: visibility.shareForFourHours,
       });
       visibility.didSave(updated);
+      setBioDraft(undefined);
 
       setSelectedAvatar(null);
 
@@ -336,7 +292,7 @@ function ProfileForm() {
               )}
             </View>
 
-            <Pressable
+            {!isDemo && <Pressable
               accessibilityRole="button"
               style={styles.avatarButton}
               accessibilityLabel="Choose profile photo"
@@ -356,13 +312,13 @@ function ProfileForm() {
                   ? "Change profile photo"
                   : "Choose profile photo"}
               </Text>
-            </Pressable>
+            </Pressable>}
 
             <Text style={styles.avatarHelperText}>
               JPEG, PNG, or WebP. Maximum 5 MB.
             </Text>
 
-            {avatarError ? (
+            {avatarError && !selectedAvatar ? (
               <Text style={styles.avatarErrorText}>
                 {avatarError}
               </Text>
@@ -437,6 +393,13 @@ function ProfileForm() {
               );
             })}
           </View>
+          {profile?.bio !== undefined && (
+            <ProfileBioField
+              value={bioDraft ?? profile.bio ?? ""}
+              onChange={setBioDraft}
+              disabled={isSubmitting}
+            />
+          )}
         </ProfileRegion>
 
         <ProfileRegion area="interests">

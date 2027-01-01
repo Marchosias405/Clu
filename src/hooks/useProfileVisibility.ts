@@ -1,3 +1,4 @@
+import { serverNow, subscribeServerClock } from '../lib/serverClock';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -6,14 +7,14 @@ import type { Profile } from '@/types';
 
 type Visibility = Awaited<ReturnType<typeof getOwnProfileVisibility>>;
 const sharingHint = 'When you turn this on and save, your profile stays visible for at least 4 hours.';
-const hiddenHint = 'When off, you’re hidden from class lists. You can still see classmates’ interests, major and year. Requests show names and reliability. A direct message shares names in that chat.';
+const hiddenHint = 'When off, classmates see only your major and year under “Classmate”. Requests show names and reliability. A direct message shares names in that chat.';
 
 export function useProfileVisibility(profile: Profile | null) {
   const id = profile?.id;
   const [saved, setSaved] = useState<Visibility | null>(null);
   const [draft, setDraft] = useState<{ visible: boolean; revision: string } | null>(null);
   const [checking, setChecking] = useState(true);
-  const [now, setNow] = useState(Date.now);
+  const [now, setNow] = useState(serverNow);
   const request = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -29,7 +30,7 @@ export function useProfileVisibility(profile: Profile | null) {
     } finally {
       if (version === request.current) {
         setChecking(false);
-        setNow(Date.now());
+        setNow(serverNow());
       }
     }
   }, [id]);
@@ -38,7 +39,7 @@ export function useProfileVisibility(profile: Profile | null) {
     void refresh();
     const sub = AppState.addEventListener('change', state => {
       if (state === 'active') {
-        setNow(Date.now());
+        setNow(serverNow());
         void refresh();
       }
     });
@@ -49,14 +50,24 @@ export function useProfileVisibility(profile: Profile | null) {
   const until = saved?.hideAvailableAt ? Date.parse(saved.hideAvailableAt) : 0;
   const locked = persisted && until > now;
   useEffect(() => {
-    if (!locked) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()));
-    return () => clearTimeout(timer);
-  }, [locked, until]);
+    if (!persisted || !until) return;
+    // Calibration can move a provisional deadline closer or further away.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function checkDeadline() {
+      clearTimeout(timer);
+      const current = serverNow();
+      setNow(current);
+      // A badly skewed device can exceed the platform's signed 32-bit timer limit.
+      timer = current < until ? setTimeout(checkDeadline, Math.min(2_147_483_647, Math.ceil(until - current))) : undefined;
+    }
+    const unsubscribe = subscribeServerClock(checkDeadline);
+    checkDeadline();
+    return () => { unsubscribe(); clearTimeout(timer); };
+  }, [persisted, until]);
 
   const visible = locked ? true : draft?.visible ?? persisted;
   const hideTime = locked && new Date(Math.ceil(until / 60000) * 60000).toLocaleString(undefined, {
-    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    timeZone: 'America/Vancouver', timeZoneName: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   });
   const hint = locked
     ? `Your profile is visible. You can hide it after ${hideTime}.`
@@ -73,7 +84,7 @@ export function useProfileVisibility(profile: Profile | null) {
         ? new Date(Date.parse(updated.updatedAt) + 4 * 60 * 60 * 1000).toISOString()
         : updated.isDiscoverable ? saved?.hideAvailableAt ?? null : null,
     });
-    setNow(Date.now());
+    setNow(serverNow());
     void refresh();
   }
 
@@ -90,7 +101,7 @@ export function useProfileVisibility(profile: Profile | null) {
       setDraft(null);
       if ('details' in error && typeof error.details === 'string' && Number.isFinite(Date.parse(error.details))) {
         setSaved({ isDiscoverable: true, hideAvailableAt: error.details, revision: '' });
-        setNow(Date.now());
+        setNow(serverNow());
       }
       void refresh();
     }

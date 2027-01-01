@@ -15,7 +15,7 @@ Find classmates at Simon Fraser University, compare courses and trade help for p
 
 **The signup links here and on [joinclu.app](https://joinclu.app/) create Preview accounts.** If you already signed up there, use your original sign-in method. Choose **Continue with Google** or **Continue with Discord** if that’s how you joined.
 
-**January 1, 2027** · Android Preview v50 passed all 13 main and 2 optional checks on a Pixel 7. The [v50 browser test](https://clu--u9xiw7gbhp.expo.app/sign-in) can run a different version from the pilot. See [PR #57](https://github.com/Marchosias405/Clu/pull/57) for the release candidate.
+**January 1, 2027** · Android Preview v50 passed all 13 main and 2 optional checks on a Pixel 7. Use the [v50 browser test](https://clu--u9xiw7gbhp.expo.app/sign-in) for that web version. The pilot may run a different version. See [PR #57](https://github.com/Marchosias405/Clu/pull/57) for the release candidate.
 
 [Main screens](#inside-clu) · [Tech stack](#tech-stack) · [Security](#security-and-privacy) · [Edge cases](#edge-cases) · [All 15 phases](#project-milestones) · [Test results](#release-status) · [Launch checklist](#whats-left-before-launch) · [Developer setup](#develop-and-verify)
 
@@ -23,7 +23,7 @@ Find classmates at Simon Fraser University, compare courses and trade help for p
 
 | Course reviews | Classmates | Campus requests |
 | --- | --- | --- |
-| [<img src="https://raw.githubusercontent.com/Marchosias405/Clu/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-reviews.png" width="250" alt="CMPT 225 review summary with difficulty, workload, recommendations and a grade distribution">](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-reviews.png) | [<img src="https://raw.githubusercontent.com/Marchosias405/Clu/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-classmates.png" width="250" alt="Classmates with SFU verification badges, shared interests and message buttons">](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-classmates.png) | [<img src="https://raw.githubusercontent.com/Marchosias405/Clu/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-requests.png" width="250" alt="Campus feed showing a delivery with one of two helpers selected, a study request and an event">](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-requests.png) |
+| [<img src="docs/images/clu-reviews.png" width="250" alt="CMPT 225 review summary with difficulty, workload, recommendations and a grade distribution">](docs/images/clu-reviews.png) | [<img src="docs/images/clu-classmates.png" width="250" alt="Classmates with SFU verification badges, shared interests and message buttons">](docs/images/clu-classmates.png) | [<img src="docs/images/clu-requests.png" width="250" alt="Campus feed showing a delivery with one of two helpers selected, a study request and an event">](docs/images/clu-requests.png) |
 | Compare student-reported grades and workload. | Find shared interests and start a conversation. | See who still needs help and what each helper earns. |
 
 <details>
@@ -31,7 +31,7 @@ Find classmates at Simon Fraser University, compare courses and trade help for p
 
 | 1. Describe the task | 2. Set the reward | What helpers see |
 | --- | --- | --- |
-| [<img src="https://raw.githubusercontent.com/Marchosias405/Clu/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-task.png" width="250" alt="New delivery form with title, pickup, drop-off and description">](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-task.png) | [<img src="https://raw.githubusercontent.com/Marchosias405/Clu/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-points.png" width="250" alt="Two helpers at 25 points each with a posting expiry">](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-points.png) | [<img src="https://raw.githubusercontent.com/Marchosias405/Clu/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-delivery.png" width="250" alt="A delivery route, poster verification and rating, plus Message and Offer help buttons">](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/images/clu-delivery.png) |
+| [<img src="docs/images/clu-task.png" width="250" alt="New delivery form with title, pickup, drop-off and description">](docs/images/clu-task.png) | [<img src="docs/images/clu-points.png" width="250" alt="Two helpers at 25 points each with a posting expiry">](docs/images/clu-points.png) | [<img src="docs/images/clu-delivery.png" width="250" alt="A delivery route, poster verification and rating, plus Message and Offer help buttons">](docs/images/clu-delivery.png) |
 
 </details>
 
@@ -57,18 +57,16 @@ Screens captured from the web app at phone size with fictional students, reviews
 
 ## Try a fictional student account
 
-In v50, sign out, scroll down on either sign-in or account creation and tap **Explore demo**. Try classmates, course reviews, requests, points, messages and reports with sample data. **Exit demo** resets the session. No SFU email or password is needed. See the [demo walkthrough](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/student-demo.md).
+In v50, sign out, scroll down on either sign-in or account creation and tap **Explore demo**. Try classmates, course reviews, requests, points, messages and reports with sample data. **Exit demo** resets the session. No SFU email or password is needed. See the [demo walkthrough](docs/student-demo.md).
 
 ## Tech stack
 
-These versions describe the [release candidate](https://github.com/Marchosias405/Clu/tree/8c8e3e974faec8708b8b556aebab6e6ec507951b) used for the January 1 checks.
-
 | Layer | Technology and role |
 | --- | --- |
-| Android and web | [Expo SDK 54 (54.0.38), React 19, React Native 0.81, React Native Web and TypeScript](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/package.json). Expo Router handles navigation and Reanimated supports motion. |
-| Backend | Supabase Auth, PostgreSQL with row-level security, Realtime, Storage and [Edge Functions](https://github.com/Marchosias405/Clu/tree/8c8e3e974faec8708b8b556aebab6e6ec507951b/supabase/functions). [Migrations](https://github.com/Marchosias405/Clu/tree/8c8e3e974faec8708b8b556aebab6e6ec507951b/supabase/migrations) version the database changes. |
-| Email and notifications | Resend delivers verification and recovery mail. Expo Notifications and the [Android push worker](https://github.com/Marchosias405/Clu/tree/8c8e3e974faec8708b8b556aebab6e6ec507951b/supabase/functions/android-push) deliver alerts through Expo and Firebase Cloud Messaging. |
-| Course data | The [catalog worker](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/scripts/catalog-worker.cjs) collects published SFU offerings. Admins review changes before publishing. Optional weekly fetches are separate from approval. |
+| Android and web | [Expo SDK 54 (54.0.38), React 19, React Native 0.81, React Native Web and TypeScript](package.json). Expo Router handles navigation and Reanimated supports motion. |
+| Backend | Supabase Auth, PostgreSQL with row-level security, Realtime, Storage and [Edge Functions](supabase/functions). [Migrations](supabase/migrations) version the database changes. |
+| Email and notifications | Resend delivers verification and recovery mail. Expo Notifications and the [Android push worker](supabase/functions/android-push) deliver alerts through Expo and Firebase Cloud Messaging. |
+| Course data | The [catalog worker](scripts/catalog-worker.cjs) collects published SFU offerings. Admins review changes before publishing. Optional weekly fetches are separate from approval. |
 | Delivery | The [public site](https://joinclu.app/) runs on GitHub Pages. Expo hosts the web pilot. Android uses Gradle for local APKs and EAS build profiles for distribution. |
 | Verification | GitHub Actions, ESLint, TypeScript, Node tests, Python concurrency checks, Playwright and pgTAP against disposable local Supabase services. |
 
@@ -78,9 +76,9 @@ These versions describe the [release candidate](https://github.com/Marchosias405
 - **Sign-in.** [Google and Discord](docs/social-sign-in.md) use PKCE. Each web origin needs its exact social callback. The [two-step verification guide](docs/account-security.md) covers authenticator setup and [backup email](docs/account-security.md#add-a-backup-email). SFU verification establishes student status separately. Staff accounts with two-step verification must use their authenticator. Email backup codes are unavailable to staff.
 - **Session storage.** [Native sessions](src/lib/credentialStorage.native.ts) use encrypted storage with keys in Expo SecureStore. The [web client](src/lib/credentialStorage.ts) encrypts session records in IndexedDB. Server-only credentials stay out of app bundles.
 - **Student privacy.** Database policies and server functions limit roster, chat and staff access. Full classmate profiles require a verified viewer and both students sharing their profiles. A verification badge indicates student status without showing the email address.
-- **Moderation.** Students can block, report and appeal. Admins can [review profiles, issue warnings and correct suspensions](docs/admin-profile-reviews.md). The server restricts [course catalog changes](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/admin-course-catalog.md) to admins.
+- **Moderation.** Students can block, report and appeal. Admins can [review profiles, issue warnings and correct suspensions](docs/admin-profile-reviews.md). The server restricts [course catalog changes](docs/admin-course-catalog.md) to admins.
 - **Database changes.** Follow the [hosted database guard](AGENTS.md) and [installation and verification guide](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database). Review the exact project, SQL, affected records and recovery plan before seeking approval.
-- **Get help.** Read the [privacy policy](https://joinclu.app/privacy/), [request account deletion](https://joinclu.app/delete-account/) or [report a security issue privately](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/SECURITY.md). Keep credentials, codes, sign-in URLs and student details out of public issues.
+- **Get help.** Read the [privacy policy](https://joinclu.app/privacy/), [request account deletion](https://joinclu.app/delete-account/) or [report a security issue privately](SECURITY.md). Keep credentials, codes, sign-in URLs and student details out of public issues.
 
 ## Edge cases
 
@@ -88,7 +86,7 @@ These versions describe the [release candidate](https://github.com/Marchosias405
 | --- | --- |
 | A student hides their profile | Their classmate card keeps major and year without their name. When a hidden student starts a new classmate conversation, opening and cancelling the draft keeps names hidden. Sending the first message reveals the two names while the profile stays hidden. |
 | A helper withdraws or edits an offer | The helper can offer again. Refreshing preserves a newer draft, and only one current offer per helper and request can be active. |
-| An accepted post expires | New offers close. Existing work can still finish. Cancellation releases outstanding holds, and a departing helper’s share is released. [Recovery steps](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/preview-deployment.md#request-teams-and-rollbacks) cover older clients. |
+| An accepted post expires | New offers close. Existing work can still finish. Cancellation releases outstanding holds, and a departing helper’s share is released. [Recovery steps](docs/preview-deployment.md#request-teams-and-rollbacks) cover older clients. |
 | Someone rates first or changes tabs during a save | A new individual rating can appear without the other person submitting one. Refresh checks saved state. The number beside the score counts distinct raters. Older private ratings retain their original rules. |
 | A student changes the phone clock or resumes a suspended app | Clu checks server time for deadlines and uses Vancouver dates for terms. It rechecks pending saves, invitation validity and time-limited account actions when the app resumes. |
 | An SFU address is already verified on another account | An SFU mailbox can verify one student account at a time. Confirming a new login does not move the badge or award another welcome grant. Use the original sign-in method or [contact support](https://joinclu.app/privacy/). |
@@ -108,12 +106,12 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | **4. Environments** | Set up local Supabase and separate Development, Preview and Production projects. Android Preview and the web pilot share the Preview database. |
 | **5. Authentication** | Added email, Google and Discord sign-in, session restoration, cross-device password reset, authenticator protection and [backup email recovery](docs/account-security.md). |
 | **6. Student profiles** | Added onboarding, photos, interests, optional social links, a 150-character bio, SFU verification badges and profile visibility controls. |
-| **7. Courses and reviews** | Imported Fall 2026 and Spring 2027 offerings. Added class lists, anonymous reviews, grade charts, term transitions and [catalog management](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/admin-course-catalog.md). |
+| **7. Courses and reviews** | Imported Fall 2026 and Spring 2027 offerings. Added class lists, anonymous reviews, grade charts, term transitions and [catalog management](docs/admin-course-catalog.md). |
 | **8. Campus requests** | Built a two-step form for Delivery, Event help, Study help and Other. Added route details, filters, expiry, editing and cancellation. Older pickups appear under Delivery. |
 | **9. Offers and points** | Added team selection, repeat offers after withdrawal, per-helper reservations and payouts, individual ratings, referral rewards and the top 50 leaderboard. |
 | **10. Messaging** | Added real-time private chats, request conversations, read receipts, unread counts and profile access from the chat header. |
 | **11. Notifications** | Connected the in-app inbox and Android push alerts to messages and offers. Confirmed background message delivery on a phone. |
-| **12. Automated tests** | Added [continuous integration](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/.github/workflows/ci.yml) for app behavior, database permissions, two-student browser flows and security checks. Tested competing offers and points transfers. |
+| **12. Automated tests** | Added [continuous integration](.github/workflows/ci.yml) for app behavior, database permissions, two-student browser flows and security checks. Tested competing offers and points transfers. |
 | **13. Accessibility and usability** | Improved large-text layouts, keyboard handling, loading states, reduced motion, confirmation dialogs and Android Back navigation. TalkBack coverage remains separate from the v50 results. |
 | **14. Privacy and moderation** | Added blocking, reporting, appeals, account deletion, [admin corrections](docs/admin-profile-reviews.md) and account recovery safeguards. |
 | **15. Release preparation** (in progress) | Published [Join Clu](https://joinclu.app/) and the [web pilot](https://clu--pilot.expo.app/). Tested the demo and Preview v50, configured Production signing, notifications and administration, and saved build 3 in the Canada closed testing draft. |
@@ -123,7 +121,7 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | Test run | Recorded outcome |
 | --- | --- |
 | v38 friend test | Pixel 7, Samsung Android and web passed the three-person checklist. |
-| v42 Preview | Added [verification badges](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/supabase/migrations/20261227051922_request_verification_badges.sql) and [profile bios](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/supabase/migrations/20261227061400_optional_profile_bio.sql). Later changes added [offer notices](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/supabase/migrations/20261227061405_offer_badge_notice.sql), [older client compatibility](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/supabase/migrations/20261227064831_legacy_request_compatibility.sql) and [versioned badge readers](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/supabase/migrations/20261227085244_request_badge_endpoints.sql). |
+| v42 Preview | Added [verification badges](supabase/migrations/20261227051922_request_verification_badges.sql) and [profile bios](supabase/migrations/20261227061400_optional_profile_bio.sql). Later changes added [offer notices](supabase/migrations/20261227061405_offer_badge_notice.sql), [older client compatibility](supabase/migrations/20261227064831_legacy_request_compatibility.sql) and [versioned badge readers](supabase/migrations/20261227085244_request_badge_endpoints.sql). |
 | v49 Pixel 7 and web | **11 of 19 passed**. These covered installation, demo privacy and messaging, browser registration, SFU verification, course reviews, anonymity and a real first message. Eight checks carried forward. |
 | v50 Pixel 7 | **13 of 13 main checks passed**, including all **8** carryovers. **2 of 2 optional checks passed**. Zero failed or waiting. All 19 original cases are covered across v49 and v50. |
 | Production 1.0.0 (3) | Passed 31 signed bundle checks, including the Production backend, Firebase registration, upload certificate, target API 36 and permissions. All 50 64-bit native libraries passed the 16 KB alignment check. |
@@ -147,22 +145,24 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 
 ## Android Preview v50
 
-**Clu-Preview-v50.apk** · 1.0.0 (50) · ARM64 · Pixel 7
+**Tested on a Pixel 7** · Clu-Preview-v50.apk · 1.0.0 (50) · ARM64
 
-Use the separately shared Preview APK. Choose **Update** over an existing compatible install. Stop on a signing conflict. The [v50 web test](https://clu--u9xiw7gbhp.expo.app/sign-up) works without an APK. The APK and browser sessions are separate from Google Play closed testing.
+For a newer APK, open [Deploy Preview](https://github.com/Marchosias405/Clu/actions/workflows/deploy-preview.yml) and use the install link in the latest successful deployment summary. A documentation-only run skips the APK. Preview builds after v50 require version code 51 or higher.
+
+For the separately shared v50 APK, choose **Update** over an existing compatible install. Stop on a signing conflict. The [v50 web test](https://clu--u9xiw7gbhp.expo.app/sign-up) works without an APK. The APK and browser sessions are separate from Google Play closed testing.
 
 ```text
 SHA-256  8820d0c383e8de7caee688ce8aa1adfeb6127a5634a3f4334db658ca6c2d8049
 ```
 
-**Can’t finish a request on an older Android build?** Sign in to the [web pilot](https://clu--pilot.expo.app/sign-in) with the same Preview account. Posters can complete or cancel under **Requests → My requests**. Helpers can leave under **My offers → View request**. If the pilot is down, ask the release owner for the [verified backup link](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/preview-deployment.md#keep-a-second-way-to-reach-accepted-requests) before retrying a transfer.
+**Can’t finish a request on an older Android build?** Sign in to the [web pilot](https://clu--pilot.expo.app/sign-in) with the same Preview account. Posters can complete or cancel under **Requests → My requests**. Helpers can leave under **My offers → View request**. If the pilot is down, ask the release owner for the [verified backup link](docs/preview-deployment.md#keep-a-second-way-to-reach-accepted-requests) before retrying a transfer.
 
 ## What’s left before launch
 
 - [x] Complete the v49 and v50 Preview phone checklist. Keep results tied to the tested build.
 - [ ] Confirm Google sign-in in Edge and iPhone Safari, then Discord in a browser. Follow the [web checks below](#manual-phone-tests).
-- [ ] Complete the [Preview release checks](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/preview-deployment.md) for the candidate, including a fresh SFU delivery result and the signed-in standby browser tests.
-- [x] Apply the 15 reviewed Production migrations, check the request readers and update the catalog worker. The ten [deferred migrations](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/scripts/release/preview.cjs) stayed separate.
+- [ ] Complete the [Preview release checks](docs/preview-deployment.md) for the candidate, including a fresh SFU delivery result and the signed-in standby browser tests.
+- [x] Apply the 15 reviewed Production migrations, check the request readers and update the catalog worker. The ten [deferred migrations](scripts/release/preview.cjs) stayed separate.
 - [x] Register the Production Android app, set up its upload key and connect its Firebase Cloud Messaging sender. Keep Preview credentials separate.
 - [x] Confirm Production email signup and delivery of the SFU verification code.
 - [ ] Check Production account recovery, cleanup and rollback. Confirm the next scheduled course refresh before publishing any catalog updates.
@@ -171,7 +171,7 @@ SHA-256  8820d0c383e8de7caee688ce8aa1adfeb6127a5634a3f4334db658ca6c2d8049
 - [x] Configure Production admin access and verify the role and audit event.
 - [ ] Confirm an authorized Production moderator can review and resolve a test report. Compare the store images with the release candidate.
 - [x] Save restricted reviewer access, audience ages 16–17 and 18+, and [child safety standards](https://joinclu.app/privacy/#safety) in the Google Play draft.
-- [x] Compare the approved Data safety answers with the signed Android bundle and save them in Play Console. Recheck the [privacy and terms guide](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/privacy-and-terms-review.md) if data practices change.
+- [x] Compare the approved Data safety answers with the signed Android bundle and save them in Play Console. Recheck the [privacy and terms guide](docs/privacy-and-terms-review.md) if data practices change.
 - [x] Replace build 2 with the signed Production bundle **1.0.0 (3)** in Google Play’s Canada closed testing draft.
 - [ ] Collect Google Play account emails privately from all testers, including the owner. Confirm each account uses Canada as its Play country. Assign the tester list and send the release for review. After approval, distribute the opt-in link privately. Keep at least 12 testers opted in continuously for 14 days, collect feedback and [apply for production access](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
 
@@ -279,7 +279,7 @@ Use [Admin tools](docs/admin-profile-reviews.md) on disposable students and repo
 - **C10a · Check an older client.** On a spare device, search a retained code in an older build. Only the author sees their delete-only entries. Verify no editing, public scores or unrelated removals. Keep the current build on the Pixel.
 - **FETCH · Check the Preview worker.** Confirm the deployed revision and advancing heartbeat. Use only a designated test term with weekly refresh off and no open job. Fetch, review and discard that test fetch alone.
 
-For **C2–C4** use an [isolated disposable catalog and worker](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/admin-course-catalog.md). Never publish these tests to shared Preview.
+For **C2–C4** use an [isolated disposable catalog and worker](docs/admin-course-catalog.md). Never publish these tests to shared Preview.
 
 - **C2 · Validate settings.** Reject invalid dates, overlaps and duplicates. Save valid dates and a refresh preference and reopen to check them.
 - **C3 · Review and discard.** Fetch from SFU, leave and return. Compare added, changed and missing counts with the lists. Discard and check existing offerings, enrollments and reviews stay unchanged.
@@ -310,7 +310,7 @@ The v18 report identified **P1, P6** (install and deletion receipt), **M6, P5, P
 
 ## Local web test
 
-**C10 · Local fixture only.** Follow the [local Expo and Supabase setup for C10](docs/backend-setup.md#local-web-fixture-for-c10). Use the legacy review for `ZZQB 501`, a code that never appeared in the catalog or its history. The Preview APK connects to a different backend. See the [Preview release check](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/preview-deployment.md#catalog-and-review-rollout) for that environment.
+**C10 · Local fixture only.** Follow the [local Expo and Supabase setup for C10](docs/backend-setup.md#local-web-fixture-for-c10). Use the legacy review for `ZZQB 501`, a code that never appeared in the catalog or its history. The Preview APK connects to a different backend. See the [Preview release check](docs/preview-deployment.md#catalog-and-review-rollout) for that environment.
   1. In each local browser session, open **Courses → Browse course reviews**. Search for `ZZQB 501` and expect **Course not found** for both accounts.
   2. Clear both searches. Only the author should see this entry under **Your unlisted reviews**. If **Retry unlisted reviews** appears, resolve the load failure and retry before checking privacy.
   3. As the author, choose **Delete → Delete review**. Reload the directory and confirm the entry stays gone.
@@ -321,9 +321,9 @@ Open the [web pilot](https://clu--pilot.expo.app/) in your browser. For phone-sp
 
 ## Develop and verify
 
-See the [backend design](docs/backend-plan.md) and [Preview release guide](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/preview-deployment.md). Group conversations and creator-made quests are deferred.
+See the [backend design](docs/backend-plan.md) and [Preview release guide](docs/preview-deployment.md). Group conversations and creator-made quests are deferred.
 
-For the commands below, use the [candidate source](https://github.com/Marchosias405/Clu/tree/8c8e3e974faec8708b8b556aebab6e6ec507951b) with npm and Node 22.24.0 to match EAS. Configure a disposable local Supabase project using the [local setup instructions](docs/backend-setup.md#start-local-supabase). Keep real credentials out of source control. Run these checks from the repository root.
+Use npm and Node 22.24.0 to match EAS. Configure a disposable local Supabase project using the [local setup instructions](docs/backend-setup.md#start-local-supabase). Keep real credentials out of source control. Run these checks from the repository root.
 
 ```sh
 npm ci
@@ -334,18 +334,18 @@ npm run test:auth-runtime
 node --test scripts/release/preview.test.cjs scripts/release/preview-migrations.test.cjs scripts/release/preview-reader-proof.test.cjs scripts/test-build-dependencies.cjs
 ```
 
-Run `npm audit` after dependency updates. The Expo SDK 54 adapters for [file matching](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/vendor/expo-cli-glob/README.md) and [archive extraction](vendor/expo-cli-tar/README.md) keep the CLI compatible with patched packages. Use `node --test scripts/release/client-bundles.test.cjs` to check Android and web exports offline.
+Run `npm audit` after dependency updates. The Expo SDK 54 adapters for [file matching](vendor/expo-cli-glob/README.md) and [archive extraction](vendor/expo-cli-tar/README.md) keep the CLI compatible with patched packages. Use `node --test scripts/release/client-bundles.test.cjs` to check Android and web exports offline.
 
-Use `npm run web` or `npm run android` for development. The [security guide](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/SECURITY.md) covers local fixtures and temporary account cleanup. See the [social provider setup](docs/social-sign-in.md) for callback configuration.
+Use `npm run web` or `npm run android` for development. The [security guide](SECURITY.md) covers local fixtures and temporary account cleanup. See the [social provider setup](docs/social-sign-in.md) for callback configuration.
 
-The [CI workflow](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/.github/workflows/ci.yml) runs on pull requests regardless of the target branch. Before merging into `main`, update the branch, resolve review conversations and pass both required GitHub Actions checks.
+The [CI workflow](.github/workflows/ci.yml) runs on pull requests regardless of the target branch. Before merging into `main`, update the branch, resolve review conversations and pass both required GitHub Actions checks.
 
 - **Lint and typecheck** runs the client tests for student privacy, account isolation, sign-in, recovery and two-step verification. It checks tracked files for credentials. On PRs it also rejects newly introduced dependency vulnerabilities reported by GitHub at any severity, including development dependencies.
 - **Database migrations and pgTAP** runs permission and browser tests against disposable local services. The cases include hidden profiles, private messages, blocked students, staff access and revoked sessions.
-- **Student privacy and access checks** includes [security regression tests](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/.github/workflows/clu-security.yml) on the release candidate. These include checks for account separation and accidental inclusion of Android push credentials.
+- The [student privacy and access checks](.github/workflows/clu-security.yml) cover account separation and accidental inclusion of Android push credentials.
 
-GitHub secret scanning and push protection are enabled. Dependabot opens security-fix PRs for supported alerts when a patch is available. They go through the same checks. CodeRabbit is optional. PR checks do not submit Expo builds. The [Preview workflow](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/.github/workflows/deploy-preview.yml) requires both jobs to pass on a push to `main`. The skip list covers README-only and selected CI changes. Screenshot assets count as other files.
+GitHub secret scanning and push protection are enabled. Dependabot opens security-fix PRs for supported alerts when a patch is available. They go through the same checks. CodeRabbit is optional. PR checks do not submit Expo builds. The [Preview workflow](.github/workflows/deploy-preview.yml) requires both jobs to pass on a push to `main`. The skip list covers README-only and selected CI changes. Screenshot assets count as other files.
 
 For local app and database setup, follow the [backend setup guide](docs/backend-setup.md). For a hosted rollout, follow the [database guard installation and verification instructions](docs/backend-setup.md#installing-the-scope-guard-on-a-hosted-database).
 
-Feature details are in the [course catalog](docs/spring-2027-course-catalog.md), [requests](docs/task-8-requests.md), [offers and points](https://github.com/Marchosias405/Clu/blob/8c8e3e974faec8708b8b556aebab6e6ec507951b/docs/task-9-offers.md), and [messaging](docs/task-10-messages.md) guides. [Apache 2.0 license](LICENSE)
+Feature details are in the [course catalog](docs/spring-2027-course-catalog.md), [requests](docs/task-8-requests.md), [offers and points](docs/task-9-offers.md), and [messaging](docs/task-10-messages.md) guides. [Apache 2.0 license](LICENSE)

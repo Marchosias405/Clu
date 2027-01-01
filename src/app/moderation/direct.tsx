@@ -1,3 +1,4 @@
+import { serverNow } from '../../lib/serverClock';
 import AdminCorrections from '../../components/AdminCorrections';
 import ModerationRegion from '../../components/ModerationRegion';
 import { AdminProfileAvatar } from '../../components/AdminProfileAvatar';
@@ -95,8 +96,8 @@ export function DirectAction({ userId, target, id, invalidate }: { userId: strin
               </>}
               {context.evidence.map(field => <View key={field.label}><Text style={styles.small}>{field.label}</Text><Text style={styles.value}>{field.value}</Text></View>)}
               <Text style={styles.small}>{context.warningCount} {context.warningCount === 1 ? 'warning' : 'warnings'}. Every third warning suspends access for 7 days.</Text>
-              {context.suspendedUntil && Date.parse(context.suspendedUntil) > Date.now() &&
-                <Text style={styles.error}>Suspended until {new Date(context.suspendedUntil).toLocaleString()}.</Text>}
+              {context.suspendedUntil && Date.parse(context.suspendedUntil) > serverNow() &&
+                <Text style={styles.error}>Suspended until {new Date(context.suspendedUntil).toLocaleString(undefined, { timeZone: 'America/Vancouver', timeZoneName: 'short' })}.</Text>}
             </View>
           </ModerationRegion>
           <ModerationRegion area="stack">

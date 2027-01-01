@@ -1,6 +1,6 @@
 """Local-only Task 9 races. Requires psql on PATH; creates/removes isolated fixtures.
 
-Run: python scripts/test-request-offers-concurrency.py
+Run: python scripts/test-request-offers-concurrency.py [--reoffer-only]
 The coordinator holds the request row until both API-equivalent calls are
 observed waiting on a database lock, so these are real overlapping transactions.
 """
@@ -9,15 +9,23 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import uuid
+
+if not __debug__:
+    raise SystemExit('Run the concurrency tests with Python assertions enabled.')
 
 PSQL = shutil.which('psql')
 if not PSQL:
     raise SystemExit('Install PostgreSQL client tools (psql) first.')
-ENV = dict(os.environ, PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith('PG')}
+ENV.update(PGHOSTADDR='127.0.0.1', PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+PORT = os.environ.get('CAMPUSCLUTCH_TEST_DB_PORT', '54322')
+if not PORT.isascii() or not PORT.isdigit() or not 1024 <= int(PORT) <= 65535:
+    raise SystemExit('Invalid local database port.')
 ARGS = [PSQL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
-        '-p', '54322', '-U', 'postgres', '-d', 'postgres']
+        '-p', PORT, '-U', 'postgres', '-d', 'postgres']
 users = [str(uuid.uuid4()) for _ in range(3)]
 requests = []
 
@@ -128,7 +136,7 @@ def edit_reward(request, points):
 
 try:
     for user in users:
-        sql(f"insert into auth.users(id,email,email_confirmed_at) values('{user}','{user}@offer-test.local',now()); "
+        sql(f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values('{user}','offer-test-{user}@sfu.ca',now(),jsonb_build_object('provider','email')); "
             f"update public.profiles set display_name='Race Tester',major='Computing Science',year_of_study=2,"
             f"campus_id=(select id from public.campuses where slug='burnaby') where id='{user}';")
 
@@ -140,6 +148,28 @@ try:
     assert value(f"select count(*) from public.request_offers where request_id='{request}'") == '1'
     assert value(f"select count(*) from public.offer_notifications where request_id='{request}'") == '1'
     print('PASS concurrent duplicate create: one offer and one event', flush=True)
+
+    first = results[0].stdout.strip().splitlines()[-1]
+    sql(decision(first, 'withdrawn', users[1]))
+    call = as_user(users[1], f"select public.reoffer_my_withdrawn_offer_for_terms('{first}',1,10,'New offer')")
+    results = race(request, [call, call])
+    assert sum(r.returncode == 0 for r in results) == 1, [r.stderr for r in results]
+    current = next(r for r in results if r.returncode == 0).stdout.strip().splitlines()[-1]
+    assert current != first
+    assert value(f"select count(*) from public.request_offers where request_id='{request}' and status='pending' and reoffer_id='{current}'") == '1'
+    assert value(f"select count(*) from public.request_offer_history where offer_id='{first}'") == '3'
+    assert value(f"select count(*) from public.notifications where offer_id='{first}' and event_type='offer_created'") == '2'
+    print('PASS concurrent reoffers after withdrawal: one replacement and one new alert', flush=True)
+
+    sql(decision(current, 'withdrawn', users[1]))
+    call = as_user(users[1], f"select public.reoffer_my_withdrawn_offer_for_terms('{current}',1,10)")
+    results = race(request, [decision(current, 'accepted'), call])
+    assert results[0].returncode != 0 and results[1].returncode == 0, [r.stderr for r in results]
+    assert value(f"select status from public.request_offers where id='{first}'") == 'pending'
+    assert value(f"select count(*) from public.request_point_reservations where request_id='{request}'") == '0'
+    print('PASS concurrent reoffer and stale acceptance: no reservation or accidental assignment', flush=True)
+    if '--reoffer-only' in sys.argv:
+        raise SystemExit(0)
 
     request = create_request()
     first, second = offer(request, users[1]), offer(request, users[2])
@@ -287,11 +317,18 @@ try:
     assert value(f"select count(*) from public.request_point_reservations where request_id='{request}'") == '0'
     print('PASS reward edit versus renewal: refreshed round requires fresh reward confirmation', flush=True)
 finally:
-    sql('delete from public.notifications where recipient_id in (' + ','.join(f"'{u}'" for u in users) + ')')
-    if requests:
-        sql('delete from public.requests where id in (' + ','.join(f"'{r}'" for r in requests) + ')')
-    for user in users:
-        sql(f"delete from points_private.starter_grant_claims where email_fingerprint="
-            f"points_private.email_fingerprint('{user}@offer-test.local')")
-        sql(f"delete from auth.users where id='{user}'")
+    # Restrict cleanup to the exact generated login and its own records.
+    ids = ','.join(f"'{user}'" for user in users)
+    sql(f"""begin;
+        create temporary table fixture_users on commit drop as
+          select id, points_private.email_fingerprint(email) as fingerprint from auth.users
+          where id in ({ids}) and email = 'offer-test-' || id::text || '@sfu.ca';
+        delete from public.notifications where recipient_id in (select id from fixture_users);
+        delete from public.requests where owner_id in (select id from fixture_users);
+        delete from auth.users where id in (select id from fixture_users);
+        delete from realtime.messages where topic in (
+          select 'messages:' || id from fixture_users union all select 'notifications:' || id from fixture_users);
+        delete from points_private.returning_balances where email_fingerprint in (select fingerprint from fixture_users);
+        delete from points_private.starter_grant_claims where email_fingerprint in (select fingerprint from fixture_users);
+        commit;""")
     print('Temporary concurrency fixtures removed.', flush=True)

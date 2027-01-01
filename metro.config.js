@@ -1,4 +1,3 @@
-/* global __dirname */
 const { createHash } = require('node:crypto');
 const { getDefaultConfig } = require('expo/metro-config');
 

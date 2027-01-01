@@ -35,7 +35,7 @@ function load(name, modules) {
   return exports;
 }
 const sessionIdentity = load('sessionIdentity', { 'base64-js': require('base64-js') });
-function device(web = false) {
+function device(web = false, isDemo = () => false) {
   const disk = new Map(), keychain = new Map();
   const local = {
     getAllKeys: async () => [...disk.keys()],
@@ -44,6 +44,7 @@ function device(web = false) {
     removeItem: async key => { disk.delete(key); },
   };
   const modules = {
+    '../demo/mode': { isDemo },
     '@react-native-async-storage/async-storage': local,
     'expo-secure-store': {
       getItemAsync: async key => keychain.get(key) ?? null,
@@ -61,6 +62,73 @@ function device(web = false) {
   const open = () => load('privateDrafts', modules).privateDrafts;
   return { disk, keychain, local, open };
 }
+
+test('classmate retries survive token refresh only within the original login, course and recipient', async () => {
+  const { disk, keychain, open } = device();
+  const manager = open();
+  const login = crypto.randomUUID();
+  await manager.setSession(session(alice, login));
+  const stored = [...disk, ...keychain];
+  const first = manager.introductionsFor(alice, 'cmpt');
+  const attempt = { body: 'An introduction', clientMessageId: crypto.randomUUID() };
+  first.set(bob, attempt);
+  assert.equal(first.get('other'), undefined);
+  assert.equal(manager.introductionsFor(alice, 'math').get(bob), undefined);
+  assert.equal(manager.introductionsFor(bob, 'cmpt'), null);
+  await manager.setSession(session(alice, login, 2));
+  assert.deepEqual(manager.introductionsFor(alice, 'cmpt').get(bob), attempt);
+  assert.deepEqual([...disk, ...keychain], stored, 'introductions stay in memory');
+  await manager.setSession(session(alice));
+  const next = manager.introductionsFor(alice, 'cmpt');
+  assert.equal(next.get(bob), undefined);
+  assert.equal(first.get(bob), undefined);
+  assert.throws(() => first.set(bob, attempt), /session has ended/);
+  next.set(bob, attempt);
+  first.delete(bob);
+  assert.deepEqual(next.get(bob), attempt);
+  await manager.setSession(null);
+  assert.equal(next.get(bob), undefined);
+  assert.equal(manager.introductionsFor(alice, 'cmpt'), null);
+});
+
+test('demo drafts and retry records never touch the signed-out storage', async () => {
+  let demo = false;
+  const { local, disk, keychain, open } = device(false, () => demo);
+  const manager = open();
+  await manager.setSession(null);
+  disk.set(dm(alice), 'live');
+  const before = [...disk];
+  local.getAllKeys = async () => assert.fail('demo read device storage');
+  demo = true;
+  await manager.setSession(session(bob));
+  const drafts = manager.forAccount(bob);
+  for (const key of [dm(bob), report(bob)]) {
+    await drafts.setItem(key, 'sample');
+    assert.equal(await drafts.getItem(key), 'sample');
+  }
+  await manager.clearAccount(alice);
+  await manager.clearAccount(bob);
+  await assert.rejects(drafts.getItem(dm(bob)), /session has ended/);
+  assert.deepEqual([...disk], before);
+  assert.equal(keychain.size, 0);
+});
+
+test('demo request drafts and privacy markers disappear on reload', async () => {
+  let demo = false;
+  const { local, disk } = device();
+  const modules = { './mode': { isDemo: () => demo }, '@react-native-async-storage/async-storage': local };
+  const { sessionDataStore } = load('../demo/storage', modules);
+  assert.equal(sessionDataStore(), local);
+  disk.set(requestDraft, 'live');
+  demo = true;
+  assert.equal(await sessionDataStore().getItem(requestDraft), null);
+  await sessionDataStore().setItem(requestDraft, 'sample');
+  await sessionDataStore().setItem('privacy', 'hide');
+  await sessionDataStore().multiRemove(['privacy']);
+  assert.deepEqual(Array.from(await sessionDataStore().getAllKeys()), [requestDraft]);
+  assert.equal(disk.get(requestDraft), 'live');
+  assert.equal(await load('../demo/storage', modules).sessionDataStore().getItem(requestDraft), null);
+});
 
 test('upgrade protects both drafts, preserves exact pending attempts and removes unopened legacy drafts', async () => {
   const { open, disk, keychain } = device();
@@ -129,6 +197,41 @@ test('late writes cannot recreate a draft after sign-out or an immediate same-ac
   assert.equal(await manager.forAccount(alice).getItem(dm(alice)), null);
   assert.equal(keychain.size, 0);
   assert.equal([...disk.keys()].some(k => k.startsWith(prefix)), false);
+});
+
+test('an in-flight draft read cannot follow a user switch into the next session', async () => {
+  const { open, local, disk } = device();
+  disk.set(deletionReceipt, 'pending fixture');
+  const manager = open();
+  await manager.setSession(session(alice));
+  const a = manager.forAccount(alice);
+  await a.setItem(dm(alice), 'first draft');
+  assert.equal(await a.getItem(dm(alice)), 'first draft');
+
+  let release, started;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const began = new Promise(resolve => { started = resolve; });
+  const read = local.getItem;
+  local.getItem = async key => {
+    const stored = await read(key);
+    if (key.startsWith(prefix) && stored !== null) {
+      started();
+      await waiting;
+    }
+    return stored;
+  };
+  const pending = a.getItem(dm(alice));
+  await began;
+  local.getItem = read;
+  const login = manager.setSession(session(bob));
+  release();
+  await assert.rejects(pending, /session has ended/);
+  await login;
+  const b = manager.forAccount(bob);
+  assert.equal(await b.getItem(dm(bob)), null);
+  await b.setItem(dm(bob), 'next draft');
+  assert.equal(await b.getItem(dm(bob)), 'next draft');
+  assert.equal(disk.get(deletionReceipt), 'pending fixture');
 });
 
 test('switching users and deletion isolate both accounts and preserve a pending deletion receipt', async () => {
@@ -236,6 +339,7 @@ test('moderation retries retain the operation ID after upgrade and refresh, then
     function start() {
       if (!web) return open();
       const api = load('privateDrafts', { '@react-native-async-storage/async-storage':local,
+        '../demo/mode': { isDemo: () => false },
         './sessionIdentity': sessionIdentity,
         'base64-js':require('base64-js'), 'react-native':{Platform:{OS:'web'}},
         './credentialStorage':{}, './env':{env:{supabaseUrl:project}} });

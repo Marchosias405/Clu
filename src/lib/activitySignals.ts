@@ -9,6 +9,10 @@ type Stream = 'messages' | 'notifications';
 // including when Auth still has the previous token after a failed refresh.
 export function connectActivitySignals(stream: Stream, userId: string, accessToken: string): ConnectMessages {
   return callbacks => {
+    if (accessToken.startsWith('demo.')) {
+      callbacks.ready();
+      return () => {};
+    }
     // A dedicated client per login keeps delayed cleanup away from its successor.
     const client = new RealtimeClient(`${env.supabaseUrl.replace(/^http/, 'ws')}/realtime/v1`, {
       params: { apikey: env.supabasePublishableKey },

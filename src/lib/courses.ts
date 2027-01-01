@@ -57,8 +57,10 @@ type CourseMembershipRow = {
     | null;
 };
 
+export type ClassmateCard = Omit<CourseClassmate, "profileId"> & { profileId: string | null };
+
 type CourseClassmateRow = {
-  profile_id: string;
+  profile_id: string | null;
   display_name: string;
   can_view_profile: boolean;
   is_sfu_verified: boolean | null;
@@ -155,21 +157,21 @@ function mapCourse(
 
 function mapClassmate(
   row: CourseClassmateRow
-): CourseClassmate {
-  const canViewProfile = row.can_view_profile === true;
+): ClassmateCard {
+  const canViewProfile = !!row.profile_id && row.can_view_profile === true;
   return {
-    profileId: row.profile_id,
+    profileId: row.profile_id || null,
     canViewProfile,
     isSfuVerified: canViewProfile ? row.is_sfu_verified ?? null : null,
     displayName: canViewProfile ? row.display_name : "Classmate",
-    interests: row.interests ?? [],
+    interests: row.profile_id ? row.interests ?? [] : [],
     major: row.major,
     yearOfStudy: row.year_of_study,
     campusId: canViewProfile ? row.campus_id : null,
     campusDisplayName: canViewProfile ? row.campus_display_name : null,
     avatarPath: canViewProfile ? row.avatar_path : null,
-    sharedInterests: row.shared_interests ?? [],
-    sharedInterestCount: row.shared_interest_count,
+    sharedInterests: row.profile_id ? row.shared_interests ?? [] : [],
+    sharedInterestCount: row.profile_id ? row.shared_interest_count : 0,
     sameCampus: canViewProfile && row.same_campus,
   };
 }
@@ -386,21 +388,26 @@ export async function leaveCourse(
   return data;
 }
 
+// Group invitations only accept identified rows. The roster can also
+// render classmates who have hidden their profiles, with no addressable ID.
+export function getCourseClassmates(courseId: string): Promise<CourseClassmate[]>;
+export function getCourseClassmates(courseId: string, roster: true): Promise<ClassmateCard[]>;
 export async function getCourseClassmates(
-  courseId: string
-): Promise<CourseClassmate[]> {
+  courseId: string,
+  roster = false
+): Promise<ClassmateCard[]> {
   const { data, error } = await supabase.rpc(
-    "get_course_classmates",
-    {
-      p_course_id: courseId,
-    }
+    roster ? "get_course_classmates_v2" : "get_course_classmates",
+    { p_course_id: courseId }
   );
+
+  // Keep discoverable classmates available on servers awaiting the migration.
+  if (roster && error?.code === "PGRST202") return getCourseClassmates(courseId);
 
   if (error) {
     throw error;
   }
 
-  return (
-    (data ?? []) as CourseClassmateRow[]
-  ).map(mapClassmate);
+  const cards = ((data ?? []) as CourseClassmateRow[]).map(mapClassmate);
+  return roster ? cards : cards.filter(card => card.profileId !== null);
 }

@@ -83,9 +83,10 @@ async function checkRequestReport(poster, helper, helperAccount, posterAccount) 
   assert.equal(countStudentFixtureReports(helperAccount, 'request'), before + 1);
   assert.equal(countStudentFixtureReports(posterAccount, 'request'), 0, 'Report remains attached to the reporting account');
   await openRoute(helper, requestUrl);
-  await helper.getByText('Pending', { exact: true }).waitFor();
+  await helper.getByText('Your offer is pending', { exact: true }).waitFor();
   await reloadSignedIn(poster, posterAccount);
-  await poster.getByRole('button', { name: 'Accept helper', exact: true }).waitFor();
+  await require('./browser-request-offer.cjs').openPendingOffer(poster);
+  await poster.getByRole('button', { name: 'Cancel', exact: true }).click();
   console.log('PASS request report without changing the request, offer or owner permissions');
 }
 

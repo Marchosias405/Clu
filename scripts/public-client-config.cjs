@@ -1,3 +1,4 @@
+const { Buffer } = require('node:buffer');
 const fs = require('node:fs');
 const { isIPv4 } = require('node:net');
 
@@ -22,6 +23,11 @@ function publicKey(value) {
   }
 }
 
+function isLocalHost(hostname) {
+  return ['localhost', '[::1]'].includes(hostname) || (isIPv4(hostname) &&
+    /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname));
+}
+
 function checkPublicConfig(env) {
   // Expo inlines EXPO_PUBLIC_* references into the downloadable app.
   for (const name of Object.keys(env)) {
@@ -41,10 +47,8 @@ function checkPublicConfig(env) {
   if (configured) {
     let url;
     try { url = new URL(configured); } catch { throw new Error('Invalid Supabase URL.'); }
-    const localHost = ['localhost', '[::1]'].includes(url.hostname) || (isIPv4(url.hostname) &&
-      /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url.hostname));
     const localDev = env.EXPO_PUBLIC_APP_ENV === 'development' &&
-      !['preview', 'production'].includes(env.EAS_BUILD_PROFILE) && localHost && url.protocol === 'http:';
+      !['preview', 'production'].includes(env.EAS_BUILD_PROFILE) && isLocalHost(url.hostname) && url.protocol === 'http:';
     if ((!localDev && url.protocol !== 'https:') || url.username || url.password ||
         url.search || url.hash || url.pathname !== '/') {
       throw new Error('Use a Supabase HTTPS origin, or a local HTTP address for development.');
@@ -64,4 +68,4 @@ function checkGoogleServicesFile(file, packageName) {
   }
 }
 
-module.exports = { checkPublicConfig, checkGoogleServicesFile };
+module.exports = { checkPublicConfig, checkGoogleServicesFile, isLocalHost };

@@ -12,12 +12,19 @@ import subprocess
 import time
 import uuid
 
+if not __debug__:
+    raise SystemExit('Run the concurrency tests with Python assertions enabled.')
+
 PSQL = shutil.which('psql')
 if not PSQL:
     raise SystemExit('Install PostgreSQL client tools (psql) first.')
-ENV = dict(os.environ, PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith('PG')}
+ENV.update(PGHOSTADDR='127.0.0.1', PGPASSWORD='postgres', PGCONNECT_TIMEOUT='5')
+PORT = os.environ.get('CAMPUSCLUTCH_TEST_DB_PORT', '54322')
+if not PORT.isascii() or not PORT.isdigit() or not 1024 <= int(PORT) <= 65535:
+    raise SystemExit('Invalid local database port.')
 ARGS = [PSQL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
-        '-p', '54322', '-U', 'postgres', '-d', 'postgres']
+        '-p', PORT, '-U', 'postgres', '-d', 'postgres']
 users = [str(uuid.uuid4()) for _ in range(5)]
 requests = []
 
@@ -113,9 +120,68 @@ def wallet_race(user, calls):
     return race(f"select profile_id from public.points_wallets where profile_id='{user}' for update", user, calls)
 
 
+def check_team_deletion_order(owner, helper, other):
+    # The poster cannot delete while points are held. Keep that real deletion
+    # transaction open to observe where each concurrent team action waits.
+    job = create_request(owner, 10)
+    held = offer(job, helper)
+    pending = offer(job, other)
+    sql(as_user(owner, f"select public.change_request_team('{job}','add',1,10,0,'{held}')"))
+    for action, actor, offers in [('remove', owner, f"'{held}'"), ('leave', helper, f"'{held}'"),
+                                  ('replace', owner, f"'{pending}','{held}'")]:
+        session = uuid.uuid4()
+        claims = json.dumps(dict(sub=owner, role='authenticated', session_id=str(session)))
+        env = dict(ENV, PGOPTIONS='-c statement_timeout=15s -c idle_in_transaction_session_timeout=15s')
+        with subprocess.Popen(ARGS, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, env=env) as deletion, \
+             subprocess.Popen(ARGS, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, env=env) as team:
+            def query(process, statement):
+                process.stdin.write(statement + ';\n')
+                process.stdin.flush()
+                line = process.stdout.readline()
+                if not line:
+                    raise AssertionError(process.stderr.read())
+                return line.strip()
+
+            pid = int(query(team, 'select pg_backend_pid()'))
+            assert query(deletion, f"""
+                begin;
+                insert into auth.sessions(id,user_id,created_at,updated_at)
+                  values ('{session}','{owner}',now(),now());
+                set local role authenticated;
+                set local request.jwt.claims = '{claims}';
+                select (public.begin_my_account_deletion(gen_random_uuid(),repeat('a',64),'DELETE')
+                  -> 'blockers') ? 'reserved_points';
+                reset role""") == 't'
+            team.stdin.write(f"""begin; set local role authenticated;
+                set local request.jwt.claim.sub = '{actor}';
+                select public.change_request_team('{job}','{action}',1,10,1,{offers});
+                rollback;\n""")
+            team.stdin.flush()
+            deadline = time.monotonic() + 8
+            while query(deletion, f'select pg_backend_pid() = any(pg_blocking_pids({pid}))') != 't':
+                if team.poll() is not None or time.monotonic() >= deadline:
+                    raise AssertionError(f'{action} did not wait for account deletion')
+                time.sleep(.05)
+            # A wait on the reservation UPDATE is too late: the reverse order
+            # could already leave deletion waiting on the team transaction.
+            assert query(deletion, f"""select not exists (
+                select from pg_locks where pid={pid} and granted and relation in
+                  ('public.requests'::regclass, 'public.request_offers'::regclass,
+                   'public.request_point_reservations'::regclass))""") == 't', action
+            _, err = deletion.communicate('rollback;\n', timeout=10)
+            assert deletion.returncode == 0, err
+            result, err = team.communicate(timeout=15)
+            assert team.returncode == 0 and result.strip() == job, (action, err)
+    assert wallet(owner)[1] == 10
+    print('PASS remove, leave and replace wait for deletion before locking request data', flush=True)
+
+
 try:
     for user in users:
-        sql(f"insert into auth.users(id,email,email_confirmed_at) values('{user}','{user}@points-test.local',now()); "
+        sql(f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) "
+            f"values('{user}','points-test-{user}@sfu.ca',now(),jsonb_build_object('provider','email')); "
             f"update public.profiles set display_name='Points Race Tester',major='Computing Science',year_of_study=2,"
             f"campus_id=(select id from public.campuses where slug='burnaby') where id='{user}';")
         assert wallet(user) == (100, 0)
@@ -200,12 +266,21 @@ try:
     assert value(f"select points from public.requests where id='{edit_target}'") == '10'
     assert value(f"select count(*) from public.requests where owner_id='{users[4]}'") == '2'
     print('PASS posting and editing waiting on acceptance recheck the reduced available balance', flush=True)
+
+    check_team_deletion_order(users[2], users[3], users[1])
 finally:
-    # Include a post unexpectedly created by a failed race assertion in cleanup.
-    sql('delete from public.notifications where recipient_id in (' + ','.join(f"'{u}'" for u in users) + ')')
-    sql('delete from public.requests where owner_id in (' + ','.join(f"'{u}'" for u in users) + ')')
-    for user in users:
-        sql(f"delete from points_private.starter_grant_claims where email_fingerprint="
-            f"points_private.email_fingerprint('{user}@points-test.local')")
-        sql(f"delete from auth.users where id='{user}'")
+    # Restrict cleanup to the exact generated login and its own records.
+    ids = ','.join(f"'{user}'" for user in users)
+    sql(f"""begin;
+        create temporary table fixture_users on commit drop as
+          select id, points_private.email_fingerprint(email) as fingerprint from auth.users
+          where id in ({ids}) and email = 'points-test-' || id::text || '@sfu.ca';
+        delete from public.notifications where recipient_id in (select id from fixture_users);
+        delete from public.requests where owner_id in (select id from fixture_users);
+        delete from auth.users where id in (select id from fixture_users);
+        delete from realtime.messages where topic in (
+          select 'messages:' || id from fixture_users union all select 'notifications:' || id from fixture_users);
+        delete from points_private.returning_balances where email_fingerprint in (select fingerprint from fixture_users);
+        delete from points_private.starter_grant_claims where email_fingerprint in (select fingerprint from fixture_users);
+        commit;""")
     print('Temporary points concurrency fixtures removed.', flush=True)

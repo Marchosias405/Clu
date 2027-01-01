@@ -27,55 +27,59 @@ async function checkRequestColumns(page, first, second) {
   }
 }
 
+// The fixture contains a single, newly created helper with no previous jobs.
+async function openPendingOffer(poster) {
+  await poster.getByRole('heading', { name: 'Offering help', exact: true }).waitFor();
+  await poster.getByRole('button').filter({ has: poster.getByLabel('No published ratings', { exact: true }) }).click();
+  await poster.getByRole('button', { name: /^Add .+ for 5 pts$/ }).waitFor();
+}
+
 async function checkRequestOffer(poster, helper, title) {
   const origin = new URL(poster.url()).origin;
   await poster.getByText('Requests', { exact: true }).click();
   await poster.getByRole('button', { name: 'Post a request', exact: true }).click();
-  for (const [type, details] of [['Delivery', 'Delivery Details'], ['Pickup', 'Pickup Details'],
-    ['Event Help', 'Event Details'], ['Study Help', 'Study Details']]) {
-    const option = poster.getByRole('radio', { name: type, exact: true });
-    await option.click();
-    await poster.getByRole('radio', { name: type, exact: true, checked: true }).waitFor();
-    await poster.getByText(details, { exact: true }).waitFor({ state: 'visible' });
-    assert.equal(await poster.getByText(/^(item\s*\/\s*task size|small|medium|large)$/i).count(), 0, type);
-  }
-  const titleInput = poster.getByLabel('Request title', { exact: true });
-  const roomInput = poster.getByLabel('Room or specific location', { exact: true });
-  const campus = poster.getByRole('button', { name: 'Campus, Burnaby', exact: true });
   const originalViewport = poster.viewportSize();
-  await checkRequestColumns(poster, titleInput, poster.getByLabel('Description', { exact: true }));
-  await poster.getByRole('button', { name: 'Post Request', exact: true }).click();
+  const types = ['Delivery', 'Event help', 'Study help', 'Other'];
+  const input = name => poster.getByLabel(name, { exact: true });
+  const next = poster.getByRole('button', { name: 'Next', exact: true });
+  await next.click();
   await poster.getByRole('alert').filter({ hasText: /title/i }).waitFor();
-  await titleInput.fill(title);
-  const room = 'Library third floor study room beside the elevators';
-  await roomInput.fill(room);
-  await campus.click();
-  await poster.getByRole('button', { name: 'Campus, Burnaby', expanded: true }).waitFor();
-  await poster.getByRole('radio', { name: 'Burnaby', checked: true }).click();
-  await poster.getByRole('button', { name: 'Campus, Burnaby', expanded: false }).waitFor();
-  const wideCampus = await campus.boundingBox();
-  const wideRoom = await roomInput.boundingBox();
-  assert.ok(wideRoom.x >= wideCampus.x + wideCampus.width, 'Campus and room should fit side by side at 480px');
+  for (const type of ['Event help', 'Study help', 'Other', 'Delivery']) {
+    await poster.getByRole('button', { name: /^Request type,/ }).click();
+    const options = poster.getByRole('radio');
+    await options.first().waitFor();
+    assert.equal(await options.count(), types.length);
+    await options.filter({ has: poster.getByText(type, { exact: true }) }).click();
+    await options.first().waitFor({ state: 'hidden' });
+    await poster.getByRole('button', { name: 'Request type, ' + type, exact: true }).waitFor();
+    await input(type === 'Delivery' ? 'From' : 'Location').waitFor();
+    assert.equal(await input('To').count(), type === 'Delivery' ? 1 : 0);
+    assert.equal(await poster.getByRole('button', { name: /^Campus,/ }).count(), 0);
+  }
+  const from = 'SFU Bookstore';
+  const to = 'Library third floor study room beside the elevators';
+  await input('Title').fill(title);
+  await input('From').fill(from);
+  await input('To').fill(to);
+  await input('Description').fill('Please bring a pair of study guides to the library.');
   await poster.setViewportSize({ width: 320, height: originalViewport.height });
-  const narrowCampus = await campus.boundingBox();
-  const narrowRoom = await roomInput.boundingBox();
-  assert.ok(narrowRoom.y >= narrowCampus.y + narrowCampus.height, 'Room should wrap below campus at 320px');
-  assert.ok(narrowRoom.x >= 0 && narrowRoom.x + narrowRoom.width <= 320, 'Room should fit inside the screen');
-  assert.equal(await roomInput.inputValue(), room);
-  assert.equal(await titleInput.inputValue(), title);
-  await poster.getByRole('textbox', { name: 'Course or subject', exact: true }).fill('MATH 151');
-  await poster.getByRole('textbox', { name: 'Topic', exact: true }).fill('Differentiation');
-  await poster.getByRole('textbox', { name: 'Description', exact: true }).fill('Help me practice differentiating polynomials.');
-  await poster.getByRole('button', { name: 'Deadline (end of day), Pick date', exact: true }).click();
-  await poster.getByRole('button', { name: 'Next month' }).click();
-  await poster.getByRole('button').filter({ has: poster.getByText('1', { exact: true }) }).click();
-  await poster.getByLabel('Points offered', { exact: true }).fill('5');
-  await poster.getByRole('button', { name: /^Post Request\b/ }).click();
+  for (const field of ['Title', 'From', 'To', 'Description']) {
+    const bounds = await input(field).boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 321, field + ' fits on a narrow phone');
+  }
+  assert.equal(await input('Title').inputValue(), title);
+  assert.equal(await input('To').inputValue(), to);
+  await next.click();
+  assert.equal(await input('People needed').inputValue(), '1');
+  await input('Points per person').fill('5');
+  await poster.getByRole('button', { name: /^Posting expires, .+, Vancouver time$/ }).waitFor();
+  await poster.getByRole('button', { name: 'Post request', exact: true }).click();
   await poster.waitForURL(/\/requests\/[a-f0-9-]{36}\/?$/i);
   const requestPath = new URL(poster.url()).pathname;
-  await poster.getByText(title, { exact: true }).waitFor({ state: 'visible' });
-  await checkVisibleBounds(poster.getByText('Burnaby Campus, ' + room, { exact: true }), 320);
-  await checkVisibleBounds(poster.getByText(room, { exact: true }), 320);
+  await poster.getByRole('heading', { name: title, exact: true }).waitFor();
+  await poster.getByRole('button', { name: /^Details/ }).click();
+  await checkVisibleBounds(poster.getByText(from, { exact: true }), 320);
+  await checkVisibleBounds(poster.getByText(to, { exact: true }), 320);
   await checkVisibleBounds(poster.getByRole('button', { name: 'Edit Request', exact: true }), 320, 48);
   await checkVisibleBounds(poster.getByRole('button', { name: 'Cancel Request', exact: true }), 320, 48);
   await poster.setViewportSize(originalViewport);
@@ -83,19 +87,25 @@ async function checkRequestOffer(poster, helper, title) {
   await helper.setViewportSize({ width: 320, height: originalViewport.height });
   await helper.getByText('Requests', { exact: true }).click();
   const viewRequest = helper.getByRole('button', { name: 'View ' + title, exact: true });
+  const all = helper.getByRole('button', { name: 'Request type, All types', exact: true });
   await viewRequest.waitFor();
-  await checkRequestColumns(helper, helper.getByRole('button', { name: 'My offers', exact: true }), viewRequest);
-  await helper.setViewportSize({ width: 896, height: originalViewport.height });
-  const categories = helper.locator('#clu-request-categories');
-  const categoryBounds = await categories.boundingBox();
-  for (const category of await categories.getByRole('tab').all()) {
-    const bounds = await category.boundingBox();
-    assert.ok(bounds.x >= categoryBounds.x && bounds.x + bounds.width <= categoryBounds.x + categoryBounds.width + 1,
-      'Every desktop category is available without horizontal scrolling');
+  await checkRequestColumns(helper, all, viewRequest);
+  await checkVisibleBounds(all, 320, 48);
+  await all.click();
+  const choices = helper.getByRole('radio');
+  await choices.first().waitFor();
+  assert.equal(await choices.count(), types.length + 1);
+  for (const label of ['All types', ...types]) {
+    await checkVisibleBounds(choices.filter({ has: helper.getByText(label, { exact: true }) }), 320, 48);
   }
-  await helper.setViewportSize({ width: 320, height: originalViewport.height });
+  await helper.keyboard.press('Escape');
+  await choices.first().waitFor({ state: 'hidden' });
+  await all.click();
+  await helper.getByRole('radio', { name: 'Delivery', exact: true }).click();
+  await choices.first().waitFor({ state: 'hidden' });
+  await helper.getByRole('button', { name: 'Request type, Delivery', exact: true }).waitFor();
   await checkVisibleBounds(viewRequest, 320, 48);
-  await checkVisibleBounds(helper.getByRole('button', { name: 'My offers', exact: true }), 320, 48);
+  await checkVisibleBounds(helper.getByRole('button', { name: /^My offers/ }), 320, 48);
   const requestQuery = '**/rest/v1/requests?*';
   await helper.route(requestQuery, route => {
     const id = new URL(route.request().url()).searchParams.get('id');
@@ -115,28 +125,30 @@ async function checkRequestOffer(poster, helper, title) {
   await retry.click();
   await helper.getByText(title, { exact: true }).filter({ visible: true }).waitFor();
   await helper.setViewportSize(originalViewport);
-  const note = 'I can help with these derivatives.';
-  await helper.getByLabel('Optional offer message').fill(note);
-  const offer = helper.getByRole('button', { name: 'Offer Help', exact: true });
-  await checkRequestColumns(helper, helper.getByText(title, { exact: true }).filter({ visible: true }), offer);
-  for (const accept of [false, true]) {
-    await Promise.all([
-      helper.waitForEvent('dialog', { timeout: 10000 }).then(async dialog => {
-        const message = dialog.message();
-        if (accept) await dialog.accept(); else await dialog.dismiss();
-        assert.equal(dialog.type(), 'confirm');
-        assert.match(message, /offer to help for 5 points/i);
-      }),
-      offer.click(),
-    ]);
-    if (!accept) {
-      await offer.waitFor({ state: 'visible' });
-      assert.equal(await helper.getByLabel('Optional offer message').inputValue(), note);
-    }
-  }
-  await helper.getByText('Pending', { exact: true }).waitFor({ state: 'visible' });
+  const note = 'I can bring the study guides.';
+  const offer = helper.getByRole('button', { name: 'Offer help', exact: true });
+  const message = helper.getByLabel('Optional offer message', { exact: true });
+  const confirm = helper.getByRole('button', { name: 'Confirm offer', exact: true });
+  await offer.click();
+  await helper.getByText('Offer help for 5 pts?', { exact: true }).waitFor();
+  await message.fill(note);
+  await helper.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await message.waitFor({ state: 'hidden' });
+  await offer.click();
+  assert.equal(await message.inputValue(), note);
+  await confirm.click();
+  const pending = helper.getByText('Your offer is pending', { exact: true });
+  await pending.waitFor();
+  await helper.getByRole('button', { name: 'Withdraw offer', exact: true }).click();
+  await helper.getByRole('dialog', { name: 'Withdraw offer?' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const replacement = "I'm available after class.";
+  await helper.getByRole('button', { name: 'Offer again', exact: true }).click();
+  await message.fill(replacement);
+  await confirm.click();
+  await pending.waitFor();
+  assert.equal(await helper.getByRole('button', { name: 'Withdraw offer', exact: true }).count(), 1);
   await helper.getByRole('button', { name: 'Back', exact: true }).click();
-  await helper.getByRole('button', { name: 'My offers', exact: true }).click();
+  await helper.getByRole('button', { name: /^My offers/ }).click();
   const refreshOffers = helper.getByRole('button', { name: 'Refresh offers', exact: true });
   await refreshOffers.waitFor();
   await checkRequestColumns(helper, helper.getByRole('heading', { name: 'My offers', exact: true }), refreshOffers);
@@ -147,8 +159,10 @@ async function checkRequestOffer(poster, helper, title) {
   await poster.getByRole('button', { name: /^New offer to help\./ }).first().click();
   await poster.waitForURL(url => url.pathname === requestPath);
   await poster.getByText(title, { exact: true }).waitFor({ state: 'visible' });
-  await poster.getByText(note, { exact: true }).waitFor({ state: 'visible' });
-  await poster.getByRole('button', { name: 'Accept helper', exact: true }).waitFor({ state: 'visible' });
+  await openPendingOffer(poster);
+  await poster.getByText(replacement, { exact: true }).waitFor({ state: 'visible' });
+  assert.equal(await poster.getByText(note, { exact: true }).count(), 0);
+  await poster.getByRole('button', { name: 'Cancel', exact: true }).click();
 }
 
-module.exports = { checkRequestOffer };
+module.exports = { checkRequestOffer, openPendingOffer };

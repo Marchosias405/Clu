@@ -1,3 +1,4 @@
+import ProfileBioField from "@/components/ProfileBioField";
 import ProfileRegion from "@/components/ProfileRegion";
 import ProfileVisibilitySetting from "@/components/ProfileVisibilitySetting";
 import { useProfileVisibility } from "@/hooks/useProfileVisibility";
@@ -6,11 +7,11 @@ import { MotionPressable as Pressable } from '@/components/motion';
 import { DeleteAccountButton } from "@/context/AccountDeletionProvider";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
+import { useProfileAvatar } from "@/hooks/useProfileAvatar";
 import * as ImagePicker from "expo-image-picker";
 
 import {
   deleteProfileAvatar,
-  getProfileAvatarSignedUrl,
   uploadProfileAvatar,
 } from "@/lib/avatars";
 
@@ -84,17 +85,14 @@ function ProfileForm() {
       .finally(() => { if (active) setInviteLoading(false); });
     return () => { active = false; };
   }, [profileId, socialSignup]);
-  const [avatarSignedUrl, setAvatarSignedUrl] = useState<string | null>(null);
+  const { avatarSignedUrl, isLoadingAvatar, avatarError } = useProfileAvatar(profile?.avatarPath);
   const [selectedAvatar, setSelectedAvatar] =
     useState<ImagePicker.ImagePickerAsset | null>(null);
-  const [isLoadingAvatar, setIsLoadingAvatar] = useState(
-    Boolean(profile?.avatarPath)
-  );
-  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   const [displayName, setDisplayName] = useState("");
   const [major, setMajor] = useState("");
   const [yearOfStudy, setYearOfStudy] = useState<number | null>(null);
+  const [bioDraft, setBioDraft] = useState<string>();
   const visibility = useProfileVisibility(profile);
 
   const { interests, selectedInterestIds, setSelectedInterestIds,
@@ -107,50 +105,6 @@ function ProfileForm() {
   const saving = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    let isActive = true;
-
-    const loadAvatar = async () => {
-      if (!profile?.avatarPath) {
-        if (isActive) {
-          setAvatarSignedUrl(null);
-          setAvatarError(null);
-          setIsLoadingAvatar(false);
-        }
-
-        return;
-      }
-
-      setIsLoadingAvatar(true);
-      setAvatarError(null);
-
-      try {
-        const signedUrl = await getProfileAvatarSignedUrl(
-          profile.avatarPath
-        );
-
-        if (isActive) {
-          setAvatarSignedUrl(signedUrl);
-        }
-      } catch {
-        if (isActive) {
-          setAvatarSignedUrl(null);
-          setAvatarError("Unable to load your profile photo.");
-        }
-      } finally {
-        if (isActive) {
-          setIsLoadingAvatar(false);
-        }
-      }
-    };
-
-    void loadAvatar();
-
-    return () => {
-      isActive = false;
-    };
-  }, [profile?.avatarPath]);
 
   const toggleInterest = (interestId: string) => {
     setSelectedInterestIds((current) => {
@@ -195,7 +149,6 @@ function ProfileForm() {
       }
 
       setSelectedAvatar(asset);
-      setAvatarError(null);
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     }
@@ -274,6 +227,7 @@ function ProfileForm() {
 
       await saveProfile({
         displayName: normalizedName,
+        bio: bioDraft,
         major: normalizedMajor || null,
         yearOfStudy,
         avatarPath: uploadedAvatarPath ?? oldAvatarPath,
@@ -396,7 +350,7 @@ function ProfileForm() {
               JPEG, PNG, or WebP. Maximum 5 MB.
             </Text>
 
-            {avatarError ? (
+            {avatarError && !selectedAvatar ? (
               <Text style={styles.avatarErrorText}>
                 {avatarError}
               </Text>
@@ -478,6 +432,13 @@ function ProfileForm() {
               );
             })}
           </View>
+          {profile?.bio !== undefined && (
+            <ProfileBioField
+              value={bioDraft ?? profile.bio ?? ""}
+              onChange={setBioDraft}
+              disabled={isSubmitting}
+            />
+          )}
         </ProfileRegion>
 
         <ProfileRegion area="interests">

@@ -139,30 +139,60 @@ async function main() {
   console.log('PASS admin-only navigation and direct route gating on the actual moderation shell');
 
   let h = harness(); await h.settle();
-  h.state.reply = { ...dashboard, universities: [...dashboard.universities, { code: 'test', name: 'Test University', timezone: 'UTC' }] };
+  h.state.reply = { ...dashboard, server_now: '2098-11-10T18:00:00Z',
+    universities: [...dashboard.universities, { code: 'test', name: 'Test University', timezone: 'UTC' }] };
   h.press('Refresh status'); await h.settle();
   h.press('Add semester'); h.press('Test University');
-  h.fill('Year', '2099'); h.press('Summer'); h.fill('Start date', '20990501'); h.fill('End date', '20990401');
-  assert.equal(h.button('Save semester').disabled, true);
-  assert.match(h.content(), /end date must follow/);
-  h.fill('End date', '20990831'); h.toggle('Weekly refresh for new semester', true);
+  assert.equal(h.find('TextInput'), undefined);
+  h.press('Later year'); h.press('Summer   May – August');
+  h.toggle('Weekly refresh for new semester', true);
   const schools = h.state.reply;
   h.state.reply = failed('22023');
   h.press('Save semester'); await h.settle();
-  assert.match(h.content(), /overlap another semester/);
-  assert.equal(h.find('TextInput', 'Start date').value, '2099-05-01');
+  assert.match(h.content(), /overlapping months/);
   h.state.reply = schools;
   h.press('Save semester'); await h.settle();
   assert.deepEqual(h.calls.at(-1), { p_action: 'add_term', p_payload: { university: 'test', year: 2099, season: 'summer',
     starts_on: '2099-05-01', ends_on: '2099-08-31', refresh_enabled: true } });
   h.press('Simon Fraser University');
+  assert.equal(h.button('Edit semester'), undefined);
+  h.state.reply = { ...page({ year: 2027, season: 'fall', code: '2027-fall', display_name: 'Fall 2027', editable_id: actor,
+    job: null, offering_count: 0, starts_on: '2027-05-07', ends_on: '2027-08-31' }), server_now: '2026-12-29T10:00:00Z' };
+  h.press('Refresh status'); await h.settle(); h.press('Edit semester');
+  h.press('Summer   May – August');
+  h.press('Save semester'); await h.settle();
+  assert.deepEqual(h.calls.at(-1), { p_action: 'edit_term', p_payload: { university: 'sfu', id: actor, term_code: '2027-fall',
+    expected_start: '2027-05-07', expected_end: '2027-08-31', expected_refresh: false,
+    year: 2027, season: 'summer', starts_on: '2027-05-10', ends_on: '2027-08-22', refresh_enabled: false } });
   h.state.reply = page({ status: 'past', job: null });
   h.press('Refresh status'); await h.settle(); h.press('Show past semesters (1)');
   assert.match(h.content(), /Past/);
   assert.equal(h.find('Switch'), undefined);
   assert.equal(h.button('Fetch from SFU'), undefined);
   h.close();
-  console.log('PASS university selection, mobile date input, schedule preference and read-only history');
+  console.log('PASS university selection, month selection and editing, schedule preference and read-only history');
+
+  for (const firstAction of ['toggle', 'save']) {
+    h = harness(); await h.settle();
+    h.state.reply = { ...dashboard, terms: [], server_now: '2027-04-27T06:59:00Z' }; // 23:59 in Vancouver.
+    h.state.elapsed = 5000;
+    h.press('Refresh status'); h.state.elapsed = 7000; await h.settle();
+    h.press('Add semester');
+    h.state.elapsed = 66999; // Just under a minute since the response arrived.
+    h.toggle('Weekly refresh for new semester', true);
+    assert.match(h.content(), /Spring 2027/);
+    assert.ok(!h.button('Save semester').disabled);
+    h.state.elapsed = 67000;
+    if (firstAction === 'toggle') h.toggle('Weekly refresh for new semester', false);
+    else h.press('Save semester');
+    assert.match(h.content(), /Choose a semester that has not ended/);
+    assert.equal(h.button('Save semester').disabled, true);
+    assert.ok(!h.calls.some(c => c.p_action === 'add_term'));
+    h.press('Summer   May – August');
+    assert.ok(!h.button('Save semester').disabled);
+    h.close();
+  }
+  console.log('PASS the open semester form rechecks Vancouver midnight on render and on Save');
 
   h = harness(); await h.settle();
   h.state.reply = page({ job: null, refresh_enabled: true, next_refresh_at: job.finished_at });
@@ -174,6 +204,9 @@ async function main() {
   fetch(); fetch(); await h.settle();
   assert.equal(h.calls.filter(c => c.p_action === 'fetch').length, 1);
   assert.match(h.content(), /Queued/); assert.equal(h.button('Fetch from SFU'), undefined);
+  assert.match(h.content(), /Waiting for the next worker run/);
+  assert.match(h.content(), /Refresh status only checks progress/);
+  assert.equal(h.find('ActivityIndicator'), undefined);
   h.state.reply = failed('CC_MOD_NETWORK');
   for (let i = 0; i < 2; i++) {
     h.poll(); await h.settle();
@@ -186,6 +219,8 @@ async function main() {
   h.poll(); await h.settle();
   assert.doesNotMatch(h.content(), /retrying automatically/);
   assert.match(h.content(), /Fetching courses/); assert.match(h.content(), /Last worker check/);
+  assert.doesNotMatch(h.content(), /Waiting for the next worker run/);
+  assert.match(h.content(), /Reading course details from SFU/);
   h.state.reply = withJob({ status: 'failed' });
   h.poll(); await h.settle(); assert.equal(h.timers.size, 0);
   h.state.reply = pending('queued');
@@ -202,6 +237,17 @@ async function main() {
   assert.match(h.content(), /Discarded/); assert.equal(h.timers.size, 0);
   h.close();
   console.log('PASS weekly and manual fetches, worker polling, retry, discard and stale poll suppression');
+
+  h = harness(); await h.settle();
+  h.state.reply = page({ year: 2027, season: 'summer', display_name: 'Summer 2027', code: '2027-summer',
+    starts_on: '2027-05-10', ends_on: '2027-08-22', offering_count: 0, job: { ...job, status: 'failed' } });
+  h.press('Refresh status'); await h.settle();
+  assert.match(h.content(), /No courses were added\. SFU may list courses before/);
+  assert.ok(h.button('Retry fetch'));
+  assert.equal(h.button('Review changes'), undefined);
+  assert.equal(h.timers.size, 0);
+  h.close();
+  console.log('PASS empty Summer catalog has retry guidance and no publish action');
 
   for (const closeGate of [false, true]) {
     h = harness(); await h.settle();
@@ -354,5 +400,6 @@ async function main() {
   h = harness(); await h.settle(); h.state.reply = failed('CC_MOD_SESSION');
   h.press('Refresh status'); await h.settle(); assert.equal(h.state.invalidations, 1); h.close();
   console.log('PASS preview retry, out-of-order pages and lost access clear protected content');
+  console.log('Catalog administration screen: 12 groups passed.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

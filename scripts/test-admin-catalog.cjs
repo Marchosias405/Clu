@@ -51,7 +51,7 @@ function client(respond) {
       return structuredClone(await respond(args.p_action, args.p_payload));
     },
   };
-  const api = load('lib/adminCatalog.ts', { './moderation': moderation, './safetyReports': reports });
+  const api = load('lib/adminCatalog.ts', { './semesterDates': load('lib/semesterDates.ts', {}), './serverClock': { serverNow: Date.now }, './moderation': moderation, './safetyReports': reports });
   return { api, calls, moderation };
 }
 module.exports = { load, client, preview, actor, job, school, term, dashboard };
@@ -59,6 +59,16 @@ module.exports = { load, client, preview, actor, job, school, term, dashboard };
 async function main() {
   let reply = dashboard;
   const { api, calls } = client(() => reply);
+  // The early Spring pilot is a worker lease exception, not a calendar default.
+  const { TERMS } = require('./sfu-catalog-terms.cjs');
+  for (const entry of Object.values(TERMS)) {
+    assert.deepEqual({ ...api.semesterDates('sfu', entry.year, entry.season) },
+      { starts_on: entry.starts, ends_on: entry.ends }, entry.code);
+  }
+  assert.deepEqual({ ...api.semesterDates('other', 2027, 'spring') },
+    { starts_on: '2027-01-01', ends_on: '2027-04-30' });
+  console.log('PASS the SFU picker matches reviewed worker dates without applying them to other schools');
+
   const send = action => api.catalogAction(actor, action);
   const target = { university: 'sfu', term_code: term.code };
   const examples = [
@@ -148,5 +158,6 @@ async function main() {
   reply.rows[0].after.section_codes = sections.slice(0, 100);
   assert.equal((await api.previewCatalog(actor, job, 'changed', 0))[0].after.section_codes.length, 100);
   console.log('PASS valid legacy sections remain readable and newly staged offerings keep the 100-section cap');
+  console.log('Catalog administration: 6 groups passed.');
 }
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

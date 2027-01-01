@@ -49,6 +49,11 @@ app-example
 .env.*
 !.env.example
 
+# Private security reports
+strix_runs/
+findings.sarif
+findings.json
+
 # Local signing files and provider credentials
 google-services.json
 GoogleService-Info.plist
@@ -59,4 +64,6 @@ credentials.json
 *-firebase-adminsdk-*.json
 *service-account*.json
 *service_account*.json
+# Google Cloud key downloads can use a project ID and key suffix.
+clu-production-*-????????????.json
 *.env

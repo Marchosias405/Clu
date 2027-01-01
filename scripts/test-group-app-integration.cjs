@@ -33,7 +33,9 @@ function compile(file, reportDiagnostics = false) {
 }
 
 function production(file, modules = {}) {
-  modules = { '@/components/LoadingState': require('./loading-test-mock.cjs'),
+  modules = {
+    '@/context/ConfirmationProvider': { useConfirmation: () => () => {} },
+    '@/components/LoadingState': require('./loading-test-mock.cjs'),
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' }, ...modules };
   const exportsObject = {};
@@ -273,7 +275,6 @@ function threadHarness(summary, groupsEnabled = true) {
     },
     'react-native': {
       ActivityIndicator: 'ActivityIndicator',
-      Alert: { alert() {} },
       AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
       FlatList: 'FlatList',
       KeyboardAvoidingView: 'KeyboardAvoidingView',

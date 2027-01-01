@@ -1,22 +1,16 @@
 /* global __dirname */
 // Exercises the actual typed service through local Auth/PostgREST. Fixtures are removed.
 const fs = require('fs');
-const cp = require('child_process');
 const vm = require('vm');
 const root = require('path').resolve(__dirname, '..');
 const assert = require('node:assert/strict');
 const { createClient } = require(root + '/node_modules/@supabase/supabase-js');
 const ts = require(root + '/node_modules/typescript');
-const env = Object.fromEntries(fs.readFileSync(root + '/.env.local', 'utf8').split(/\r?\n/).filter(l => l.includes('=') && !l.startsWith('#')).map(l => { const i=l.indexOf('='); return [l.slice(0,i),l.slice(i+1).trim().replace(/^['"]|['"]$/g,'')]; }));
-if (env.EXPO_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321') throw Error('Local API required');
-const key = env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-const users = [];
+const { url, key, localSql: sql, createStudentFixture, cleanupStudentFixtures } =
+  require('./local-student-fixtures.cjs').standaloneFixtures();
+const fixtures = [];
 const compiled = ts.transpileModule(fs.readFileSync(root+'/src/lib/offers.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
 const pointsCompiled = ts.transpileModule(fs.readFileSync(root+'/src/lib/points.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
-function sql(query) {
- const out=cp.spawnSync('psql',['-X','-h','127.0.0.1','-p','54322','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c',query],{env:{...process.env,PGPASSWORD:'postgres'},encoding:'utf8'});
- if(out.status!==0) throw Error(out.stderr);
-}
 function service(client) {
  const exports = {};
  vm.runInNewContext(compiled,{exports,require:()=>({supabase:client}),Error});
@@ -28,11 +22,13 @@ function pointsService(client) {
  return exports;
 }
 async function account() {
- const client=createClient(env.EXPO_PUBLIC_SUPABASE_URL,key,{auth:{persistSession:false,autoRefreshToken:false}});
- const email=`offer-api-${require('crypto').randomUUID()}@sfu.ca`,password=require('crypto').randomBytes(24).toString('hex');
+ const client=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+ const fixture = createStudentFixture();
+ fixtures.push(fixture);
+ const { email, password } = fixture;
  const signup=await client.auth.signUp({email,password}); if(signup.error) throw signup.error;
  const id=signup.data.user.id; assert.match(id,/^[0-9a-f-]{36}$/);
- const user={id,client,api:service(client),points:pointsService(client)}; users.push(user);
+ const user={id,client,api:service(client),points:pointsService(client)};
  sql(`update auth.users set email_confirmed_at=now() where id='${id}'; update public.profiles set display_name='Offer API Tester',major='Testing',year_of_study=2,is_discoverable=false,campus_id=(select id from public.campuses where slug='burnaby') where id='${id}';`);
  const signin=await client.auth.signInWithPassword({email,password}); if(signin.error)throw signin.error;
  return user;
@@ -181,8 +177,9 @@ const pass=message=>console.log('PASS '+message);
   assert.deepEqual(retainedHistory.data.map(row=>row.status).sort(),['accepted','pending','rejected']);
   pass('poster archive preserves the helper page and full pending, accepted and closed history');
  } finally {
-  for(const user of users) sql(`delete from public.requests where owner_id='${user.id}';`);
-  for(const user of users) { await user.client.auth.signOut(); sql(`delete from auth.users where id='${user.id}';`); }
+  // Clients never persist or refresh sessions. Remove the disposable Auth users
+  // and their requests together, even when the Auth service is unavailable.
+  cleanupStudentFixtures(fixtures, { waitForLocks: !process.argv.includes('--bounded-cleanup') });
   console.log('Temporary API fixtures removed.');
  }
 })().catch(error=>{console.error(error.message);process.exitCode=1;});

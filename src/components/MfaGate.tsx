@@ -45,6 +45,7 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const recoveryWindow = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -52,32 +53,39 @@ function SessionCheck({ accountId, token, children }: { accountId: string; token
     void signInChallenge(supabase.auth, token, accountId).then(async factors => {
       if (!active) return;
       if (factors.length) {
-        const started = Date.now();
+        recoveryWindow.current = true;
+        const started = performance.now();
         const seconds = await sfuAccessSeconds(supabase, token);
-        if (!active) return;
+        if (!active || !recoveryWindow.current) return;
+        // A background reply must wait for a fresh check on resume.
+        if (AppState.currentState && AppState.currentState !== 'active') return;
         const expiresAt = started + seconds * 1000;
-        if (seconds && expiresAt > Date.now()) {
+        if (seconds && expiresAt > performance.now()) {
           setRecovery(null);
           setState({ expiresAt });
           return;
         }
       }
+      recoveryWindow.current = false;
       select(factors[0]?.id ?? '');
       setState(factors.length ? factors : 'allowed');
     }).catch(() => { if (active) setState('failed'); });
-    return () => { active = false; };
+    return () => { active = false; recoveryWindow.current = false; };
   }, [accountId, token, attempt]);
 
   const until = typeof state === 'object' && !Array.isArray(state) ? state.expiresAt : 0;
   useEffect(() => {
-    if (!until) return;
     const lock = () => {
+      // Invalidate the response immediately, even before effect cleanup runs.
+      recoveryWindow.current = false;
       setState('checking');
       retry(value => value + 1);
     };
-    const timer = setTimeout(lock, Math.max(0, until - Date.now()));
+    const timer = until ? setTimeout(lock, Math.max(0, until - performance.now())) : undefined;
     const resume = AppState.addEventListener('change', status => {
-      if (status === 'active' && Date.now() >= until) lock();
+      // The monotonic clock can pause in deep sleep, including while the
+      // server check is pending. Leave ordinary authenticator input alone.
+      if (status === 'active' && (until || recoveryWindow.current)) lock();
     });
     return () => { clearTimeout(timer); resume.remove(); };
   }, [until]);

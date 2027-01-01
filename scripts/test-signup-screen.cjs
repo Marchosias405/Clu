@@ -24,12 +24,14 @@ function harness(params = {}, appEnvironment = 'preview') {
       return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
     },
   };
+  const entry = require('./auth-entry-fixture.cjs')();
   const mocks = {
     '@/components/AuthPanel': { AuthPanel: 'Fragment', AuthBrand: 'Fragment' },
     '@/components/SocialSignInButtons': { __esModule: true, default: 'SocialSignInButtons' },
     '@/assets/images/splash-icon.png': 1,
     '@/lib/env': { env: { appEnvironment } },
     '@/components/motion': require('./motion-test-mock.cjs'),
+    '@/demo/StudentDemo': entry,
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' },
     react,
@@ -64,7 +66,7 @@ function harness(params = {}, appEnvironment = 'preview') {
     fill('Enter your password again', 'test-fixture-password');
   }
   render();
-  return { state, calls, routes, find, press, fill, settle, enterSignup, text: () => textOf(tree), tree: () => tree };
+  return { enter: entry.useAuthEntry().enter, render, state, calls, routes, find, press, fill, settle, enterSignup, text: () => textOf(tree), tree: () => tree };
 }
 
 (async () => {
@@ -197,12 +199,25 @@ function harness(params = {}, appEnvironment = 'preview') {
   pass('signup and resend distinguish email quota from request throttling without retrying or losing the form');
 
   const pending = harness(); pending.enterSignup();
+  const tapSignup = pending.find(n => n.type === 'Pressable' && textOf(n) === 'Create Account').props.onPress;
+  let finishDemo;
+  const opening = pending.enter(() => new Promise(resolve => { finishDemo = resolve; }));
+  tapSignup();
+  pending.render();
+  assert.equal(pending.find(n => n.type === 'Pressable' && textOf(n) === 'Create Account').props.disabled, true);
+  assert.equal(pending.calls.length, 0);
+  finishDemo();
+  await opening;
+  pending.render();
   let finishSignup;
   pending.state.signup = () => new Promise(resolve => { finishSignup = resolve; });
   pending.press('Create Account');
   pending.find(n => n.props?.placeholder === 'Enter your password again').props.onSubmitEditing();
   assert.equal(pending.calls.length, 1, 'keyboard submit cannot repeat an in-flight signup');
+  await pending.enter(() => assert.fail('demo started during signup'));
   finishSignup(noSession); await pending.settle();
+  assert.ok(pending.text().includes('Resend Verification Email'));
+  pass('signup and demo startup cannot overlap or hide the verification instructions');
   let finishResend;
   pending.state.resend = () => new Promise(resolve => { finishResend = resolve; });
   pending.press('Resend Verification Email'); pending.press('Use a different email');

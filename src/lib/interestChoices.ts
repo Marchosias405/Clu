@@ -1,19 +1,33 @@
 import catalog from '@/constants/interest-catalog.json';
 import type { Interest } from '@/types';
 
-export const interestCategories = catalog.map(({ id, label }) => ({ id, label }));
+const categories = [...catalog.map(({ id, label }) => ({ id, label })), { id: 'other', label: 'More interests' }];
 const categoryBySlug = new Map(catalog.flatMap(group => group.interests.map(item => [item.slug, group.id] as const)));
 
-export function groupInterestChoices(interests: Interest[], query: string, category: string) {
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return [...interestCategories, { id: 'other', label: 'More interests' }].map(group => ({
+type InterestGroup = { id: string; label: string; interests: Interest[] };
+
+export function groupInterestChoices(interests: Interest[]) {
+  const byId = new Map<string, Interest>();
+  const groups = new Map<string, InterestGroup>(categories.map(group => [group.id, { ...group, interests: [] }]));
+  for (const interest of interests) {
+    byId.set(interest.id, interest);
+    if (interest.isActive) groups.get(categoryBySlug.get(interest.slug) ?? 'other')?.interests.push(interest);
+  }
+  const active = [...groups.values()].filter(group => group.interests.length);
+  for (const group of active) group.interests.sort((a, b) => a.displayName.localeCompare(b.displayName));
+  return { byId, categories: active };
+}
+
+export function filterInterestChoices(groups: InterestGroup[], query: string, category: string) {
+  const visible = category === 'all' ? groups : groups.filter(group => group.id === category);
+  if (!query.trim()) return visible;
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/);
+  return visible.map(group => ({
     ...group,
-    interests: interests.filter(interest => {
-      if (!interest.isActive || (category !== 'all' && category !== group.id)) return false;
-      if ((categoryBySlug.get(interest.slug) ?? 'other') !== group.id) return false;
+    interests: group.interests.filter(interest => {
       const searchable = `${interest.displayName} ${interest.slug.replace(/-/g, ' ')} ${group.label}`.toLocaleLowerCase();
       return terms.every(term => searchable.includes(term));
-    }).sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    }),
   })).filter(group => group.interests.length > 0);
 }
 

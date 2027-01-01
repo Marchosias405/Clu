@@ -202,5 +202,31 @@ SELECT throws_ok($$SELECT pg_temp.report(441,'course_review',pg_temp.uid(303))$$
 SELECT throws_ok($$SELECT pg_temp.report(402,'student',pg_temp.uid(303))$$,'22023',NULL,'Deletion does not loosen cross-type operation binding');
 RESET ROLE;
 SELECT is((SELECT count(*) FROM safety_private.reports WHERE reporter_id=pg_temp.uid(1)),10::bigint,'Failed requests and exact retries create no extra reports');
+-- An empty note must not affect triage. Keep the review author out of this
+-- case even when they are the admin, and retain the anonymous review evidence.
+INSERT INTO auth.sessions(id,user_id,created_at,updated_at)
+SELECT pg_temp.uid(n+500),pg_temp.uid(n),now(),now() FROM unnest(ARRAY[1,5]) n;
+SELECT safety_private.assign_staff_role(pg_temp.uid(n),'admin',true,'Rollback-only review report fixture')
+FROM unnest(ARRAY[1,5]) n;
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.login(10);
+INSERT INTO fixtures VALUES ('blank_review_report',
+  (public.submit_safety_report(pg_temp.uid(450),'course_review',pg_temp.uid(304),'spam','')->>'report_id')::uuid);
+SELECT pg_temp.login(1);
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.uid(1),'role','authenticated','session_id',pg_temp.uid(501))::text,true);
+SELECT is(public.get_my_moderation_access()->>'role','admin','Review author has working admin access');
+SELECT ok(NOT EXISTS (SELECT FROM jsonb_array_elements(public.list_moderation_reports('unresolved')) r
+  WHERE r->>'report_id'=pg_temp.fixture('blank_review_report')::text),'Review author cannot see a complaint against their review');
+SELECT throws_ok($$SELECT public.get_moderation_report(pg_temp.fixture('blank_review_report'))$$,'42501',NULL,
+  'Review author cannot inspect the evidence');
+SELECT pg_temp.login(5);
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.uid(5),'role','authenticated','session_id',pg_temp.uid(505))::text,true);
+SELECT ok(EXISTS (SELECT FROM jsonb_array_elements(public.list_moderation_reports('unresolved')) r
+  WHERE r->>'report_id'=pg_temp.fixture('blank_review_report')::text AND r->>'target_type'='course_review'
+    AND r->>'reason'='spam'),'A separate admin sees the blank-note report in Unresolved');
+SELECT ok(public.get_moderation_report(pg_temp.fixture('blank_review_report'))
+  @> '{"details":"","evidence":{"comment":"My own review comment."}}'::jsonb,
+  'The original review can be inspected even without reporter details');
+RESET ROLE;
 SELECT * FROM finish();
 ROLLBACK;

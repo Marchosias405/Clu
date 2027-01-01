@@ -159,10 +159,10 @@ function CourseReviewsScreen({ userId, courseCode }: { userId: string; courseCod
     return () => subscription.remove();
   }, [load]);
 
-  const availableTerms = useMemo(() => summary?.eligibleTerms.filter(
-    (term) => !summary.myReviews.some((review) => review.termId === term.id),
-  ) ?? [], [summary]);
   const reviewedTerms = useMemo(() => new Set(summary?.myReviews.map(review => review.termId)), [summary]);
+  const availableTerms = useMemo(() => summary?.eligibleTerms.filter(
+    term => !reviewedTerms.has(term.id),
+  ) ?? [], [summary, reviewedTerms]);
   const hasPastTerm = summary?.pastTerms.some(term => !reviewedTerms.has(term.id)) ?? false;
 
   const openReviewReport = (reviewId: string) => {
@@ -451,9 +451,8 @@ const GRADE_PLOT_HEIGHT = 144;
 
 function GradeChart({ grades }: { grades: CourseReviewSummary["gradeCounts"] }) {
   const { fontScale } = useWindowDimensions();
-  const counts = new Map(grades.map((item) => [item.grade, item.count]));
   const total = grades.reduce((sum, item) => sum + item.count, 0);
-  const peak = Math.max(0, ...counts.values());
+  const peak = grades.reduce((max, item) => Math.max(max, item.count), 0);
   // A common starting scale makes small samples comparable. Headroom lets even the leading bar grow.
   const ceiling = Math.max(10, peak + 5);
   const magnitude = 10 ** Math.floor(Math.log10(ceiling / 4));
@@ -476,22 +475,21 @@ function GradeChart({ grades }: { grades: CourseReviewSummary["gradeCounts"] }) 
           }]}>{tick}</Text>)}
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator style={styles.gradeScroll} contentContainerStyle={styles.gradeScrollContent}>
-          <View style={{ flex: 1, minWidth: columnWidth * COURSE_GRADES.length }}>
+          <View style={{ flex: 1, minWidth: columnWidth * grades.length }}>
             <View style={[styles.barRow, { height: GRADE_PLOT_HEIGHT + labelSpace }]}>
               {ticks.map(tick => <View key={tick} aria-hidden style={[styles.gridLine, {
                 bottom: GRADE_PLOT_HEIGHT * tick / ceiling,
               }, tick === 0 && styles.baseline]} />)}
-              {COURSE_GRADES.map(grade => {
-                const count = counts.get(grade) ?? 0;
-                return <View key={grade} style={styles.gradeColumn} accessible accessibilityRole="image"
+              {grades.map(({ grade, count }) => (
+                <View key={grade} style={styles.gradeColumn} accessible accessibilityRole="image"
                   accessibilityLabel={`${grade}: ${count} ${count === 1 ? "review" : "reviews"}`}>
                   <Text style={[styles.gradeCount, count === 0 && styles.zeroCount]}>{count}</Text>
                   <View style={[styles.gradeBar, { height: GRADE_PLOT_HEIGHT * count / ceiling }]} />
-                </View>;
-              })}
+                </View>
+              ))}
             </View>
             <View aria-hidden style={styles.gradeLabels}>
-              {COURSE_GRADES.map(grade => <Text key={grade} style={styles.gradeLabel}>{grade}</Text>)}
+              {grades.map(({ grade }) => <Text key={grade} style={styles.gradeLabel}>{grade}</Text>)}
             </View>
           </View>
         </ScrollView>

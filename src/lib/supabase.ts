@@ -4,8 +4,10 @@ import "react-native-url-polyfill/auto";
 import { createClient, navigatorLock, processLock } from "@supabase/supabase-js";
 import { Platform } from "react-native";
 
+import { fetchWithAuthClock, forAuthScheduler, serverNow, startSampleClock } from './serverClock';
 import { env } from "@/lib/env";
 import { credentialStorage, sessionStorageForProject } from './credentialStorage';
+import { activateDemo, enterWhenIdle, isDemo } from '../demo/mode';
 
 // Static rendering has no browser storage. Native runtimes may also have no window.
 const isServerRendering =
@@ -33,7 +35,8 @@ export async function withSocialVerifier<T>(verifier: SocialVerifier, operation:
 const authStorage = storage && {
   async getItem(key: string) {
     if (socialVerifier && key === verifierKey) return socialVerifier.value;
-    return storage.getItem(key);
+    const raw = await storage.getItem(key);
+    return key === storageKey ? forAuthScheduler(raw) : raw;
   },
   async setItem(key: string, value: string) {
     if (socialVerifier && key === verifierKey) socialVerifier.value = value;
@@ -56,10 +59,11 @@ export function onDeletedSession(listener: () => void) {
   return () => channel?.close();
 }
 
-export const supabase = createClient(
+export let supabase = createClient(
   env.supabaseUrl,
   env.supabasePublishableKey,
   {
+    global: { fetch: fetchWithAuthClock },
     auth: {
       storage: authStorage,
       storageKey,
@@ -71,6 +75,25 @@ export const supabase = createClient(
     },
   }
 );
+
+// Selection is one-way for the lifetime of this JS runtime. In particular,
+// a slow sample write can never pick up credentials from a subsequent login.
+export async function startStudentDemo() {
+  if (isDemo()) throw new Error('Sign out first');
+  return enterWhenIdle(openStudentDemo);
+}
+
+async function openStudentDemo() {
+  const { createStudentDemo } = await import('../demo/backend');
+  const live = supabase;
+  const { data, error } = await live.auth.getSession();
+  if (error || data.session || socialVerifier || isDemo()) throw new Error('Sign out first');
+  const sample = createStudentDemo(serverNow);
+  supabase = sample.client;
+  startSampleClock();
+  activateDemo(sample.session, sample.invite);
+  void live.auth.stopAutoRefresh();
+}
 
 // The server has already deleted this account. Retire its cached credential
 // even if the access token has time left. Serialize with the SDK's storage

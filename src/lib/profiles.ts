@@ -13,6 +13,7 @@ import type {
 type ProfileRow = {
   id: string;
   display_name: string | null;
+  bio?: string | null;
   major: string | null;
   year_of_study: number | null;
   campus_id: string | null;
@@ -46,7 +47,7 @@ type ProfileSocialLinkRow = {
   updated_at: string;
 };
 
-const PROFILE_SELECT = `
+const LEGACY_PROFILE_SELECT = `
   id,
   display_name,
   major,
@@ -59,12 +60,18 @@ const PROFILE_SELECT = `
   created_at,
   updated_at
 `;
+const PROFILE_SELECT = `${LEGACY_PROFILE_SELECT}, bio`;
 
+// The web pilot and Production can receive migrations at different times.
+function missingBio(error: { code: string; message: string } | null) {
+  return (error?.code === "42703" || error?.code === "PGRST204") && /\bbio\b/i.test(error.message);
+}
 
 function mapProfile(row: ProfileRow): Profile {
   return {
     id: row.id,
     displayName: row.display_name,
+    bio: row.bio,
     major: row.major,
     yearOfStudy: row.year_of_study,
     campusId: row.campus_id,
@@ -110,11 +117,13 @@ function mapProfileSocialLink(
 export async function getProfileById(
   profileId: string
 ): Promise<Profile | null> {
-  const { data, error } = await supabase
+  const read = (columns: string) => supabase
     .from("profiles")
-    .select(PROFILE_SELECT)
+    .select(columns)
     .eq("id", profileId)
-    .maybeSingle();
+    .maybeSingle<ProfileRow>();
+  const result = await read(PROFILE_SELECT);
+  const { data, error } = missingBio(result.error) ? await read(LEGACY_PROFILE_SELECT) : result;
 
   if (error) {
     throw error;
@@ -151,6 +160,10 @@ export async function updateProfile(
     payload.display_name = input.displayName;
   }
 
+  if (input.bio !== undefined) {
+    payload.bio = input.bio?.trim() || null;
+  }
+
   if (input.major !== undefined) {
     payload.major = input.major;
   }
@@ -175,12 +188,16 @@ export async function updateProfile(
     payload.is_discoverable = input.isDiscoverable;
   }
 
-  const { data, error } = await supabase
+  const write = (columns: string) => supabase
     .from("profiles")
     .update(payload)
     .eq("id", profileId)
-    .select(PROFILE_SELECT)
-    .single();
+    .select(columns)
+    .single<ProfileRow>();
+  const result = await write(PROFILE_SELECT);
+  // Only retry a rejected projection. Never drop a student's bio edit.
+  const { data, error } = input.bio === undefined && missingBio(result.error)
+    ? await write(LEGACY_PROFILE_SELECT) : result;
 
   if (error) {
     throw error;

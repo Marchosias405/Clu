@@ -28,7 +28,7 @@ function deferred() {
 }
 
 // Render the real providers and screens with controllable storage and network timing.
-function mount(script, mocks, draw) {
+function mount(script, mocks, draw, timers = {}) {
   const slots = [], effects = [];
   let cursor = 0;
   function memo(factory, deps) {
@@ -59,6 +59,10 @@ function mount(script, mocks, draw) {
   const element = (type, props) => renderedComponents.has(type) ? type(props) : ({ type, props });
   const modules = { '@/context/AccountDeletionProvider': { DeleteAccountButton: 'DeleteAccountButton', AccountDeletionProvider: 'AccountDeletionProvider' }, ...mocks, react, 'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' } };
   function requireModule(name) {
+    if (name === '@/hooks/useProfileAvatar' && !(name in modules)) {
+      modules[name] = {};
+      compile('hooks/useProfileAvatar.ts').runInNewContext({ exports: modules[name], require: requireModule });
+    }
     if (name.endsWith('/ProfileActionRow') && !(name in modules)) {
       const row = {};
       compile('components/ProfileActionRow.tsx').runInNewContext({ exports: row, require: requireModule });
@@ -69,15 +73,93 @@ function mount(script, mocks, draw) {
     return modules[name];
   }
   const exports = {};
-  script.runInNewContext({ exports, require: requireModule, Error });
+  script.runInNewContext({ exports, require: requireModule, Error, ...timers });
   function render() {
     cursor = 0;
     const tree = draw(exports);
     while (effects.length) effects.shift()();
     return tree;
   }
+  render.unmount = () => slots.forEach(slot => slot?.cleanup?.());
   return render;
 }
+async function visibilityTimer(remaining) {
+  const deadline = Date.parse('2026-12-27T20:00:00Z');
+  let now = deadline - remaining, focus;
+  const listeners = new Set();
+  const pending = new Map();
+  const render = mount(compile('hooks/useProfileVisibility.ts'), {
+    '../lib/serverClock': {
+      serverNow: () => now,
+      subscribeServerClock(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    },
+    'expo-router': { useFocusEffect: fn => { focus = fn; } },
+    'react-native': { AppState: { addEventListener: () => ({ remove() {} }) } },
+    '@/lib/profiles': { getOwnProfileVisibility: async () => ({
+      revision: 'saved', isDiscoverable: true, hideAvailableAt: new Date(deadline).toISOString(),
+    }) },
+  }, api => api.useProfileVisibility(bo), {
+    setTimeout(fn, delay) { const handle = { fn }; pending.set(handle, delay); return handle; },
+    clearTimeout(handle) { pending.delete(handle); },
+  });
+  function fire(delay, time) {
+    assert.deepEqual([...pending.values()], [delay]);
+    const [handle] = pending.keys();
+    pending.delete(handle);
+    now = time;
+    handle.fn();
+    return render();
+  }
+  function calibrate(time) {
+    now = time;
+    listeners.forEach(listener => listener());
+    return render();
+  }
+  render();
+  const blur = focus();
+  await tick();
+  assert.equal(render().disabled, true);
+  function cleanup() {
+    blur();
+    render.unmount();
+    assert.equal(listeners.size, 0);
+    assert.equal(pending.size, 0);
+  }
+  return { fire, calibrate, deadline, pending, render, cleanup };
+}
+
+test('a server sample corrects a slow device and re-arms the profile deadline while focused', async () => {
+  const minute = 60_000;
+  const { fire, calibrate, deadline, pending, cleanup } = await visibilityTimer(70 * minute);
+  assert.deepEqual([...pending.values()], [70 * minute]);
+  assert.equal(calibrate(deadline - 10 * minute).disabled, true);
+  assert.equal(fire(10 * minute, deadline).disabled, false);
+  assert.equal(calibrate(deadline - 1000).disabled, true);
+  assert.equal(calibrate(deadline + 1000).disabled, false);
+  assert.equal(pending.size, 0);
+  assert.equal(calibrate(deadline - 1000).disabled, true);
+  cleanup();
+});
+
+test('profile hiding waits out a backwards clock correction and unlocks without refocusing', async () => {
+  const { fire, deadline, pending, render, cleanup } = await visibilityTimer(1000);
+  assert.equal(fire(1000, deadline - 1500.25).disabled, true);
+  assert.equal(fire(1501, deadline - 0.25).disabled, true);
+  const unlocked = fire(1, deadline);
+  assert.equal(unlocked.disabled, false);
+  assert.equal(pending.size, 0);
+  unlocked.change(false);
+  assert.equal(render().update, false);
+  cleanup();
+});
+
+test('a slow device more than a month behind does not overflow the profile timer', async () => {
+  const { calibrate, deadline, pending, cleanup } = await visibilityTimer(40 * 86_400_000);
+  assert.deepEqual([...pending.values()], [2_147_483_647]);
+  assert.equal(calibrate(deadline).disabled, false);
+  cleanup();
+});
+
 function account(id = 'a', restoring = false) {
   const auth = { user: id ? { id } : null, isRestoringSession: restoring };
   const reads = [], saves = [];
@@ -411,6 +493,7 @@ function ownTab(profile, auth, signAvatar = async () => null, verification = 'un
     '@/components/ProfileRegion': 'ProfileRegion',
     '../../components/PointsBalance': 'Points', '../../components/RatingSummary': 'Rating',
     '../../components/ModerationEntry': 'ModerationEntry',
+    '@/demo/StudentDemo': { useStudentDemo: () => undefined, DemoButton: 'DemoButton' },
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
   }, module => module.default());
   return { render, navigation };
@@ -428,6 +511,61 @@ test('own profile shows a badge only for a known SFU verification result, even w
   }
 });
 
+function profileApi() {
+  const calls = [], results = [];
+  const api = {};
+  const supabase = {
+    from(table) {
+      assert.equal(table, 'profiles');
+      const call = {};
+      calls.push(call);
+      return {
+        update(values) { call.values = values; return this; },
+        eq(key, id) { assert.equal(key, 'id'); assert.equal(id, 'a'); return this; },
+        select(columns) { call.withBio = /\bbio\b/.test(columns); return this; },
+        maybeSingle() { return results.shift(); },
+        single() { return results.shift(); },
+      };
+    },
+  };
+  compile('lib/profiles.ts').runInNewContext({ exports: api, require(name) {
+    assert.equal(name, '@/lib/supabase');
+    return { supabase };
+  } });
+  return { api, calls, results };
+}
+
+test('bios round-trip, clear to null and survive unrelated profile writes', async () => {
+  const { api, calls, results } = profileApi();
+  const saved = { data: { id: 'a', bio: 'Art\n🦝' }, error: null };
+  results.push(saved, saved, saved, { data: { id: 'a', bio: null }, error: null });
+  assert.equal((await api.updateProfile('a', { bio: ' Art\n🦝 ' })).bio, 'Art\n🦝');
+  assert.equal(calls[0].values.bio, 'Art\n🦝');
+  assert.equal((await api.getProfileById('a')).bio, 'Art\n🦝');
+  await api.updateProfile('a', { major: 'Computing' });
+  assert.equal('bio' in calls[2].values, false);
+  assert.equal((await api.updateProfile('a', { bio: ' \n ' })).bio, null);
+  assert.equal(calls[3].values.bio, null);
+  assert.ok(calls.every(call => call.withBio));
+});
+
+test('only missing bio columns permit legacy profile reads and unrelated saves', async () => {
+  const { api, calls, results } = profileApi();
+  const missing = { error: { code: '42703', message: 'column profiles.bio does not exist' } };
+  const old = { data: { id: 'a', display_name: 'Alex' }, error: null };
+  results.push(missing, old, missing, old, missing, { error: { code: '42501', message: 'bio denied' } });
+  assert.equal((await api.getProfileById('a')).bio, undefined);
+  assert.equal((await api.updateProfile('a', { displayName: 'Alex' })).displayName, 'Alex');
+  await assert.rejects(api.updateProfile('a', { bio: 'Art' }), { code: '42703' });
+  await assert.rejects(api.getProfileById('a'), { code: '42501' });
+  assert.deepEqual(calls.map(call => call.withBio), [true, false, true, false, true, true]);
+});
+
+test('the owner sees their own bio even when the profile is hidden', () => {
+  const app = ownTab({ ...alice, bio: 'Hiking and ceramics' }, { user: { id: alice.id } });
+  assert.match(textOf(app.render()), /Hiking and ceramics/);
+});
+
 test('Profile shows the student name, visibility, own interests and rating, and opens Edit Profile', () => {
   for (const profile of [alice, bo]) {
     const app = ownTab(profile, { user: { id: profile.id } });
@@ -441,6 +579,35 @@ test('Profile shows the student name, visibility, own interests and rating, and 
     settings.props.onPress();
     assert.deepEqual(app.navigation, ['/profile/settings']);
   }
+});
+
+test('a late photo response cannot replace a newer photo or restore a removed one', async () => {
+  const profile = { ...alice, avatarPath: 'a/first' };
+  const first = deferred(), last = deferred();
+  const calls = [];
+  const app = ownTab(profile, { user: { id: alice.id } }, async path => {
+    calls.push(path);
+    if (path === 'a/first') return first.promise;
+    if (path === 'a/last') return last.promise;
+    return 'second-url';
+  });
+  const image = () => nodes(app.render()).find(n => n.type === 'Image')?.props.source.uri;
+  assert.equal(image(), undefined);
+  profile.avatarPath = 'a/second';
+  assert.equal(image(), undefined);
+  await tick();
+  assert.equal(image(), 'second-url');
+  first.resolve('first-url');
+  await tick();
+  assert.equal(image(), 'second-url');
+  profile.avatarPath = 'a/last';
+  assert.equal(image(), undefined);
+  profile.avatarPath = null;
+  assert.equal(image(), undefined);
+  last.resolve('last-url');
+  await tick();
+  assert.equal(image(), undefined);
+  assert.deepEqual(calls, ['a/first', 'a/second', 'a/last']);
 });
 
 test('a failed avatar request falls back from the spinner to the student’s initials', async () => {
@@ -458,7 +625,9 @@ function rootProfile(profile, auth) {
   const Stack = { Screen: 'Screen', Protected: 'Protected' };
   return mount(layout, {
     '@/components/LoadingState': require('./loading-test-mock.cjs'),
+    '@/demo/StudentDemo': { useStudentDemo: () => undefined, DemoButton: 'DemoButton' },
     '@/components/LegalLinks': { default: 'LegalLinks', __esModule: true },
+    '@/context/ConfirmationProvider': { ConfirmationProvider: 'ConfirmationProvider' },
     '@/context/LegalDocumentsProvider': { LegalDocumentsProvider: 'LegalDocumentsProvider' },
     '@react-navigation/native': { ThemeProvider: 'Theme' }, 'expo-router': { Stack },
     'expo-status-bar': { StatusBar: 'StatusBar' }, 'react-native': native, 'react-native-reanimated': {},
@@ -470,13 +639,14 @@ function rootProfile(profile, auth) {
     '@/context/NotificationsContext': { NotificationsProvider: 'Notifications' },
     '@/context/UnreadMessagesContext': { UnreadMessagesProvider: 'Unread' },
     '@/lib/useAndroidPush': { useAndroidPush() {} }, '@/lib/messagingFeatures': { GROUP_MESSAGING_ENABLED: false },
+    '@/components/CommunityRulesGate': { default: 'CommunityRulesGate', __esModule: true },
     '@/components/AccountStandingGate': { default: 'AccountStandingGate', __esModule: true },
     '@/components/MfaGate': { default: 'MfaGate', __esModule: true },
     '@/components/SharedWebLink': { default: 'SharedWebLink', __esModule: true },
   }, module => {
     const boundary = nodes(module.default()).find(n => typeof n.type === 'function');
     assert.ok(boundary);
-    return boundary.type();
+    return boundary.type(boundary.props);
   });
 }
 test('the profile loading, offline and missing screens hide private routes and offer the correct retry', () => {

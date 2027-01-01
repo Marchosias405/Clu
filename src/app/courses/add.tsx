@@ -1,10 +1,12 @@
+import { serverNow } from '../../lib/serverClock';
+import { useConfirmation } from "@/context/ConfirmationProvider";
 import { LoadingSkeleton, LoadingNotice } from '@/components/LoadingState';
 import { MotionPressable as Pressable } from '@/components/motion';
 import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import CoursePage from "@/components/CoursePage";
 import ScreenHeader from "../../components/ScreenHeader";
@@ -13,6 +15,7 @@ import {
   courseDetailsLabel, getAcademicTerms, getMyCourses, isCurrentCourse,
   joinCourse, searchCourseCatalog,
 } from "@/lib/courses";
+import { coursePeriods } from "@/lib/courseList";
 import type { CourseCatalogCursor } from "@/lib/courses";
 import type { AcademicTerm, CourseCatalogItem, MyCourse } from "@/types";
 
@@ -27,7 +30,9 @@ export default function AddCourseRoute() {
 }
 
 function AddCourseScreen({ userId }: { userId: string }) {
+  const confirmAction = useConfirmation();
   const router = useRouter();
+  const { period } = useLocalSearchParams<{ period?: string }>();
   const insets = useSafeAreaInsets();
   const active = useRef(false);
   const dataEpoch = useRef(0);
@@ -35,11 +40,11 @@ function AddCourseScreen({ userId }: { userId: string }) {
   const submitEpoch = useRef(0);
   const pageBusy = useRef(false);
   const submitBusy = useRef(false);
-  const joinedCourseIds = useRef<string[]>([]);
   const [query, setQuery] = useState("");
   const [terms, setTerms] = useState<AcademicTerm[]>([]);
-  const [courses, setCourses] = useState<CourseCatalogItem[]>([]);
-  const [myCourses, setMyCourses] = useState<MyCourse[]>([]);
+  const [courses, setCourses] = useState(() => new Map<string, CourseCatalogItem>());
+  const [myCourses, setMyCourses] = useState(() => new Map<string, MyCourse>());
+  const latestMemberships = useRef(myCourses);
   const [actionCourseId, setActionCourseId] = useState<string | null>(null);
   const [selectedTermId, setSelectedTermId] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<CourseCatalogCursor | null>(null);
@@ -53,7 +58,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
   const resetSearch = useCallback(() => {
     searchEpoch.current += 1;
     pageBusy.current = false;
-    setCourses([]);
+    setCourses(new Map());
     setNextCursor(null);
     setActionCourseId(null);
     setSearchError(null);
@@ -70,12 +75,14 @@ function AddCourseScreen({ userId }: { userId: string }) {
       const [termResult, memberships] = await Promise.all([getAcademicTerms(), getMyCourses(userId)]);
       if (!active.current || ticket !== dataEpoch.current) return;
       setTerms(termResult);
-      joinedCourseIds.current = memberships.map((course) => course.id);
-      setMyCourses(memberships);
-      // Terms arrive newest first. During a break, prefer the next semester
-      // even if the catalog already contains several later semesters.
-      const defaultTerm = termResult.find((term) => term.status === "current")
-        ?? [...termResult].reverse().find((term) => term.status === "upcoming") ?? termResult[0];
+      latestMemberships.current = new Map(memberships.map(course => [course.id, course]));
+      setMyCourses(latestMemberships.current);
+      const { current, previous, upcoming } = coursePeriods(termResult);
+      const requested = period === "previous" ? previous : period === "upcoming" ? upcoming
+        : period === "current" ? current : undefined;
+      // Home has no selected tab. During a break, prefer the next semester there.
+      const preferred = current?.status === "past" ? upcoming : current;
+      const defaultTerm = requested ?? preferred ?? current ?? upcoming;
       setSelectedTermId((id) => termResult.some((term) => term.id === id) ? id : defaultTerm?.id ?? null);
     } catch {
       if (!active.current || ticket !== dataEpoch.current) return;
@@ -83,7 +90,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
     } finally {
       if (active.current && ticket === dataEpoch.current) setIsLoading(false);
     }
-  }, [resetSearch, userId]);
+  }, [period, resetSearch, userId]);
 
   useFocusEffect(useCallback(() => {
     active.current = true;
@@ -109,8 +116,11 @@ function AddCourseScreen({ userId }: { userId: string }) {
       const page = await searchCourseCatalog(selectedTerm, query, after);
       if (!active.current || ticket !== searchEpoch.current) return;
       setCourses((previous) => {
-        const rows = after ? [...previous, ...page.courses] : page.courses;
-        return rows.filter((course, index) => rows.findIndex((item) => item.id === course.id) === index);
+        const rows = after ? new Map(previous) : new Map<string, CourseCatalogItem>();
+        for (const course of page.courses) {
+          if (!rows.has(course.id)) rows.set(course.id, course);
+        }
+        return rows;
       });
       setNextCursor(page.nextCursor);
     } catch {
@@ -152,7 +162,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
   const addCourse = async (course: CourseCatalogItem) => {
     if (!active.current || isLoading || submitBusy.current
       || renderedSearchEpoch !== searchEpoch.current
-      || joinedCourseIds.current.includes(course.id)) return;
+      || latestMemberships.current.has(course.id)) return;
     setActionCourseId(course.id);
     submitBusy.current = true;
     const ticket = ++submitEpoch.current;
@@ -161,12 +171,11 @@ function AddCourseScreen({ userId }: { userId: string }) {
     try {
       const result = await joinCourse(course.id, userId);
       if (!active.current || ticket !== submitEpoch.current) return;
-      joinedCourseIds.current = [...joinedCourseIds.current, course.id];
       // Keep the confirmed membership visible on this screen, including upcoming terms.
-      setMyCourses((previous) => [
-        ...previous.filter((membership) => membership.id !== course.id),
-        { ...course, membershipStatus: "enrolled", joinedAt: new Date().toISOString(), endedAt: null },
-      ]);
+      latestMemberships.current = new Map(latestMemberships.current).set(course.id, {
+        ...course, membershipStatus: "enrolled", joinedAt: new Date(serverNow()).toISOString(), endedAt: null,
+      });
+      setMyCourses(latestMemberships.current);
       setSubmitMessage(result === "already_enrolled"
         ? "This course is already in your Clu courses."
         : course.term.status === "upcoming"
@@ -184,17 +193,10 @@ function AddCourseScreen({ userId }: { userId: string }) {
   };
 
   const confirmAdd = (course: CourseCatalogItem) => {
-    if (!active.current || submitBusy.current || renderedSearchEpoch !== searchEpoch.current || joinedCourseIds.current.includes(course.id)) return;
+    if (!active.current || submitBusy.current || renderedSearchEpoch !== searchEpoch.current || latestMemberships.current.has(course.id)) return;
     const title = `Add ${course.code} to My Courses?`;
     const details = [course.title, course.term.displayName, courseDetailsLabel(course)].filter(Boolean).join(" · ");
-    if (Platform.OS === "web") {
-      if (window.confirm(`${title}\n\n${details}`)) void addCourse(course);
-    } else {
-      Alert.alert(title, details, [
-        { text: "Cancel", style: "cancel" },
-        { text: "Add course", onPress: () => void addCourse(course) },
-      ], { cancelable: true });
-    }
+    confirmAction(title, details, "Cancel", { text: "Add course", onPress: () => void addCourse(course) });
   };
 
   return (
@@ -238,15 +240,18 @@ function AddCourseScreen({ userId }: { userId: string }) {
           </View>}
           <Text style={styles.catalogHint}>Tap a course to read reviews. Adding it saves it to Clu, not your SFU registration.</Text>
           <Text style={styles.smallLabel}>RESULTS</Text>
-          {courses.length === 0 && !isSearching && !searchError && <Text style={styles.emptyText} accessibilityLiveRegion="polite">
-            {query.trim() ? "Course not found. Check the course code or try another term." : selectedTerm
-              ? `No active courses are available for ${selectedTerm.displayName}.` : "No courses are available."}
+          {courses.size === 0 && !isSearching && !searchError && <Text style={styles.emptyText} accessibilityLiveRegion="polite">
+            {query.trim() ? "Course not found. Check the course code or try another term."
+              : selectedTerm?.status === "upcoming"
+                ? `${selectedTerm.displayName} courses haven’t been published in Clu yet. Check back later.`
+                : selectedTerm ? `No active courses are available for ${selectedTerm.displayName}.` : "No courses are available."}
           </Text>}
           <View nativeID="clu-catalog-cards" style={styles.resultList}>
-            {courses.map((course) => {
-              const membership = myCourses.find((item) => item.id === course.id);
+            {Array.from(courses.values(), (course) => {
+              const membership = myCourses.get(course.id);
               const adding = isSubmitting && actionCourseId === course.id;
-              const details = `${course.code}, ${course.term.displayName}, ${courseDetailsLabel(course)}`;
+              const metadata = courseDetailsLabel(course);
+              const details = `${course.code}, ${course.term.displayName}, ${metadata}`;
               return <View key={course.id} style={styles.resultRow}>
                 <Pressable style={styles.resultInfo} disabled={isSubmitting}
                   accessibilityRole="button" accessibilityLabel={`Read reviews for ${details}`}
@@ -257,7 +262,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
                   }}>
                   <Text style={styles.resultCode}>{course.code}</Text>
                   <Text style={styles.resultTitle}>{course.title}</Text>
-                  {!!courseDetailsLabel(course) && <Text style={styles.resultTitle}>{courseDetailsLabel(course, "\n")}</Text>}
+                  {!!metadata && <Text style={styles.resultTitle}>{courseDetailsLabel(course, "\n")}</Text>}
                   <Text style={styles.reviewLink}>Read reviews from all terms ›</Text>
                 </Pressable>
                 <View style={styles.cardActions}>
@@ -286,7 +291,7 @@ function AddCourseScreen({ userId }: { userId: string }) {
               </View>;
             })}
           </View>
-          {isSearching && !searchError && (courses.length === 0
+          {isSearching && !searchError && (courses.size === 0
             ? <LoadingSkeleton variant="courses" label="Searching courses…" />
             : <LoadingNotice label="Loading more courses…" />)}
           {searchError && <View style={styles.messageBox} accessibilityLiveRegion="polite">

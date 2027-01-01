@@ -1,7 +1,8 @@
+import { serverNow } from '../lib/serverClock';
 import ProfileActionRow from '../components/ProfileActionRow';
 import { LoadingState, LoadingNotice } from '@/components/LoadingState';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { reconcileDeletedSession } from '../lib/supabase';
 import { useAuth } from './AuthContext';
@@ -75,7 +76,7 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
       setAuthenticator(null);
       setConfirmation('');
       if (!running.current) setError('Verification expired. Verify your account again.');
-    }, Math.max(0, verification.expiresAt - Date.now()));
+    }, Math.max(0, verification.expiresAt - serverNow()));
     return () => { clearTimeout(timer); verification.dispose(); };
   }, [verification]);
   async function verify(provider: SocialProvider) {
@@ -142,9 +143,16 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
       setPassword(''); setAuthenticator(null); running.current = false; setBusy(false);
     }
   }
-  const showing = open || receipt || !loaded;
-  return <Context.Provider value={() => { Keyboard.dismiss(); setOpen(true); setDone(false); setError(''); setConfirmation(''); setPassword(''); }}>
-    {showing ? <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+  function keepAccount() {
+    if (running.current || receipt) return;
+    Keyboard.dismiss();
+    setVerification(null); setPassword(''); setAuthenticator(null);
+    setConfirmation(''); setError(''); setOpen(false);
+  }
+  // Keep the current tab (or onboarding/standing gate) mounted during a
+  // cancellable confirmation. A saved receipt still blocks normal app access.
+  const confirming = loaded && open && !done && !receipt;
+  const screen = <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <ScrollView nativeID="clu-profile-scroll-deletion" style={{ flex: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.content, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }, !loaded && { flexGrow: 1, justifyContent: 'center' }]}>
         {loaded && <Text accessibilityRole="header" style={styles.heading}>{done ? 'Account deleted' : recovery === 'unavailable' ? 'Deletion status unavailable' : receipt ? 'Finishing account deletion' : 'Delete your account?'}</Text>}
         {!loaded ? error ? <>
@@ -209,11 +217,16 @@ export function AccountDeletionProvider({ children }: { children: React.ReactNod
             {user?.id === receipt.userId && <ModerationButton title="Retry confirmation" disabled={busy} onPress={() => { setError(''); setRecovery('retry'); }} />}
             <ModerationButton title="Remove saved receipt" disabled={busy} onPress={() => { void forgetUnavailableReceipt(); }} />
           </>}
-          {!receipt && <ModerationButton title="Keep my account" disabled={busy} onPress={() => { Keyboard.dismiss(); setVerification(null); setPassword(''); setAuthenticator(null); setConfirmation(''); setOpen(false); setError(''); }} />}
+          {!receipt && <ModerationButton title="Keep my account" disabled={busy} onPress={keepAccount} />}
           {busy && <LoadingNotice label={verifying ? 'Verifying with ' + providerNames[verifying] : receipt ? 'Checking deletion status' : 'Deleting account'} />}
         </>}
         {loaded && !!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       </ScrollView>
-    </KeyboardAvoidingView> : children}
+    </KeyboardAvoidingView>;
+  return <Context.Provider value={() => { Keyboard.dismiss(); setOpen(true); setDone(false); setError(''); setConfirmation(''); setPassword(''); }}>
+    {loaded && !receipt && !done ? children : screen}
+    {confirming && <Modal visible animationType="slide" onRequestClose={keepAccount}>
+      {screen}
+    </Modal>}
   </Context.Provider>;
 }

@@ -137,26 +137,14 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
 
   const query = search.trim().toLowerCase();
 
-  const filteredCourses = useMemo(() => {
-    const source = courses.filter(course => course.list === selectedFilter);
-
-    if (!query) {
-      return source;
-    }
-
-    return source.filter(
-      (course) =>
-        course.code.toLowerCase().includes(query) ||
-        course.title.toLowerCase().includes(query) ||
-        course.term.displayName
-          .toLowerCase()
-          .includes(query)
-    );
-  }, [
-    courses,
-    query,
-    selectedFilter,
-  ]);
+  const filteredCourses = useMemo(() => courses.filter(course =>
+    course.list === selectedFilter && (
+      !query ||
+      course.code.toLowerCase().includes(query) ||
+      course.title.toLowerCase().includes(query) ||
+      course.term.displayName.toLowerCase().includes(query)
+    )
+  ), [courses, query, selectedFilter]);
 
   const currentTermLabel =
     courses.find(course => course.list === "current")?.term.displayName ?? "Current Courses";
@@ -232,7 +220,7 @@ function CoursesIndexScreen({ userId }: { userId: string }) {
               accessibilityLabel="Add a course"
               hitSlop={10}
               onPress={() =>
-                router.push("/courses/add" as any)
+                router.push({ pathname: "/courses/add", params: { period: selectedFilter } })
               }
             >
               <Ionicons

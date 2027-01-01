@@ -2,24 +2,25 @@ import { LoadingSkeleton } from '@/components/LoadingState';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenHeader from '../components/ScreenHeader';
 import { NotificationPage } from '../components/NotificationLayout';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationsContext';
 import { createNotificationInbox } from '../lib/notificationInbox';
-import { getNotificationTarget } from '../lib/notifications';
+import { onAndroidPushReconnect } from '../lib/androidPush';
+import { getNotificationTarget, loadPushSettings } from '../lib/notifications';
 import type { NotificationItem } from '../types/notifications';
 
 const COLORS = { primary: '#9B1C31', text: '#2B2525', muted: '#635C5C', border: '#ECE3E3', pink: '#FBECEC' };
 
 export default function NotificationsScreen() {
-  const { user } = useAuth();
-  return user ? <AccountNotifications key={user.id} userId={user.id} /> : null;
+  const { user, isDemo } = useAuth();
+  return user ? <AccountNotifications key={user.id} userId={user.id} android={!isDemo && Platform.OS === 'android'} /> : null;
 }
 
-function AccountNotifications({ userId }: { userId: string }) {
+function AccountNotifications({ userId, android }: { userId: string; android: boolean }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { refreshUnread, subscribeNotifications } = useNotifications();
@@ -29,8 +30,26 @@ function AccountNotifications({ userId }: { userId: string }) {
   const foreground = useRef(AppState.currentState === 'active');
   const navigationTicket = useRef(0);
   const opening = useRef(false);
+  const [pushHint, setPushHint] = useState('');
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [navigationError, setNavigationError] = useState<string | null>(null);
+
+  useFocusEffect(useCallback(() => {
+    if (!android) return;
+    let revision = 0;
+    const reload = () => {
+      const ticket = ++revision;
+      setPushHint('');
+      void loadPushSettings(userId).then(settings => {
+        if (ticket !== revision) return;
+        if (!settings.push_enabled) setPushHint('Turn on background alerts');
+        else if (!settings.registered) setPushHint('Connect this phone for background alerts');
+      }).catch(() => { /* The inbox still works if settings are offline. */ });
+    };
+    const unsubscribe = onAndroidPushReconnect(userId, reload);
+    reload();
+    return () => { ++revision; unsubscribe(); };
+  }, [android, userId]));
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
@@ -81,6 +100,7 @@ function AccountNotifications({ userId }: { userId: string }) {
     void refreshUnread();
   };
   const busy = state.markingAllRead || state.mutatingIds.length > 0;
+  const time = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
   return <NotificationPage nativeID="clu-notifications" style={styles.screen}>
     <ScreenHeader rowID="clu-notifications-header">
@@ -116,6 +136,10 @@ function AccountNotifications({ userId }: { userId: string }) {
             <Text style={styles.action}>{state.markingAllRead ? 'Saving…' : 'Mark all read'}</Text>
           </Pressable>
         </View>
+        {!!pushHint && <Pressable accessibilityRole="button" style={styles.textButton}
+          onPress={() => router.push('/notification-preferences')}>
+          <Text style={styles.action}>{pushHint} ›</Text>
+        </Pressable>}
         {!!(state.error || navigationError) && <View style={styles.notice}>
           <Text accessibilityRole="alert" style={styles.error}>{navigationError || state.error}</Text>
           {state.items.length > 0 && <Text style={styles.muted}>Showing your last loaded notifications.</Text>}
@@ -140,7 +164,7 @@ function AccountNotifications({ userId }: { userId: string }) {
         <View testID="notification-content" style={styles.body}>
           <Text testID="notification-title" style={styles.rowTitle}>{item.title}</Text>
           <Text testID="notification-description" style={styles.bodyText}>{item.body}</Text>
-          <Text testID="notification-time" style={styles.time}>{new Date(item.created_at.replace(/\.\d+/, fraction => fraction.slice(0, 4))).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</Text>
+          <Text testID="notification-time" style={styles.time}>{time.format(new Date(item.created_at.replace(/\.\d+/, fraction => fraction.slice(0, 4))))}</Text>
           <Text testID="notification-destination" style={styles.actionHint}>{item.navigation_key === 'account_notice' ? 'View decision & warning count'
             : !getNotificationTarget(item) ? 'No longer available' : item.navigation_key === 'conversation' ? 'Open conversation' : 'View request'}</Text>
         </View>
