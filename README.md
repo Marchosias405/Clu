@@ -6,7 +6,7 @@
 
 Find classmates at Simon Fraser University, compare courses and trade help for points. Need a second pair of eyes on a Python loop or a hand picking up club supplies? Post a request with a reward or earn points by helping another student.
 
-**Android Preview v50** passed all 13 main checks and both optional checks on a Pixel 7. The signed Production bundle is ready for Google Play. Closed testing has not started. On iPhone, open the [web pilot](https://clu--pilot.expo.app/sign-up) in Safari.
+**Android Preview v50** passed all 13 main checks and both optional checks on a Pixel 7. Google Play has the signed Production bundle in a Canada-only closed testing draft. Testing through Play has not started. On iPhone, open the [web pilot](https://clu--pilot.expo.app/sign-up) in Safari.
 
 The web pilot and Android Preview share accounts, messages and points. Production is separate. The pilot and the [v50 web test](https://clu--u9xiw7gbhp.expo.app/sign-in) can run different versions.
 
@@ -106,7 +106,7 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | **12. Automated tests** | Added [continuous integration](.github/workflows/ci.yml) for app behavior, database permissions, two-student browser flows and security checks. Tested competing offers and points transfers. |
 | **13. Accessibility and usability** | Improved large-text layouts, keyboard handling, loading states, reduced motion, confirmation dialogs and Android Back navigation. TalkBack coverage remains separate from the v50 results. |
 | **14. Privacy and moderation** | Added blocking, reporting, appeals, account deletion, [admin corrections](docs/admin-profile-reviews.md) and account recovery safeguards. |
-| **15. Release preparation** (in progress) | Published [Join Clu](https://joinclu.app/) and the [web pilot](https://clu--pilot.expo.app/). Tested the demo and Android Preview v50. Updated Production and configured separate Android signing and Firebase messaging. Closed testing is next. |
+| **15. Release preparation** (in progress) | Published [Join Clu](https://joinclu.app/) and the [web pilot](https://clu--pilot.expo.app/). Tested the demo and Android Preview v50. Updated Production and configured separate Android signing and Firebase messaging. Uploaded the signed bundle and saved a closed testing draft for Canada. |
 
 ## Release status
 
@@ -118,7 +118,7 @@ Clu started as a five-tab prototype. Phases 1–14 are implemented in Preview. P
 | v50 Pixel 7 | **13 of 13 main checks passed**, including all **8** carryovers. **2 of 2 optional checks passed**. Zero failed or waiting. All 19 original cases are covered across v49 and v50. |
 | Android Production 1.0.0 (2) | Signed for Google Play. Verified the Production backend, Firebase registration, upload certificate, target API 36, permissions and 16 KB alignment of the 64-bit libraries. The bundle still needs testing on a phone. |
 | Production database | 1,530 assertions in 25 local SQL suites passed. Production retained its student records. The final request reader permission check passed. |
-| Google Play | App setup and the policy declarations are complete. Canada is selected. The release still needs a tester list, an uploaded bundle and Google review. |
+| Google Play | All 11 setup tasks are complete. Google processed build 2 and saved the draft. The release still needs a tester list and Google review. |
 | v50 web | The hosted sign-in handoff and cancellation paths returned to the v50 callback in simulated tests. Full Google and Discord account sign-ins still need confirmation. |
 
 <details>
@@ -159,7 +159,8 @@ SHA-256  8820d0c383e8de7caee688ce8aa1adfeb6127a5634a3f4334db658ca6c2d8049
 - [ ] Confirm an authorized Production moderator can review and resolve a test report. Compare the store images with the release candidate.
 - [x] Save restricted reviewer access, audience ages 16–17 and 18+, and [child safety standards](https://joinclu.app/privacy/#safety) in the Google Play draft.
 - [x] Compare the approved Data safety answers with the signed Android bundle and save them in Play Console. Recheck the [privacy and terms guide](docs/privacy-and-terms-review.md) if data practices change.
-- [ ] Collect Play account emails privately from Canadian testers. After approval, distribute the bundle on the closed track. Keep at least 12 testers opted in continuously for 14 days, collect feedback and [apply for production access](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
+- [x] Upload Production 1.0.0 (2) to the Canadian closed testing track and save the release notes as a draft.
+- [ ] Collect Google Play account emails privately from all testers, including the owner. Confirm each account uses Canada as its Play country. Assign the tester list and send the release for review. After approval, distribute the opt-in link privately. Keep at least 12 testers opted in continuously for 14 days, collect feedback and [apply for production access](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
 
 ## Manual phone tests
 
